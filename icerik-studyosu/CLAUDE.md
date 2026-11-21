@@ -56,14 +56,19 @@ Her yeni videoda öncekilerden öğren.
    (ElevenLabs voice_id `IuRRIAcbQK5AQk1XevPj`, en çok kullanılan Türkçe erkek ses), model `eleven_v3`,
    stability 0.5, gerekirse `atempo` 1.05–1.10. Kadın ses gerekirse ayrı ses. Karakterli içerikte her karaktere ayrı ses,
    kadın karakter kadın sesle.
-5. **Noktalama:** Seslendirmede doğal noktalama; "yaaa dur" gibi yapmacık dolgu yok.
-6. **Etkileşim:** Her videoda samimi bir çağrı: konuya uygun "… arkadaşına gönder" etiketi, gerekirse "♥ … için bir beğeni"
+5. **Anlatım tarzı:** Çok ilginç bir teknolojiyi anlatan bir arkadaş gibi: ders anlatır gibi sıkıcı değil,
+   bağırarak reklam yapar gibi değil. Önemli yerlerde heyecanlanır, şaşırtıcı bilgide sesini hafif yükseltir.
+   Robotik değil; boğuk/aşırı kalın değil; çocuksu değil; spiker gibi resmi değil; gereksiz hızlı değil;
+   dinamik, akıcı, anlaşılır, düzgün Türkçe telaffuz. v3 duygu etiketleri ([curious], [excited], [surprised]) yalnızca
+   kilit cümlelerde ve az kullanılır.
+6. **Noktalama:** Seslendirmede doğal noktalama; "yaaa dur" gibi yapmacık dolgu yok.
+7. **Etkileşim:** Her videoda samimi bir çağrı: konuya uygun "… arkadaşına gönder" etiketi, gerekirse "♥ … için bir beğeni"
    ve kapanışta doğal bir yorum sorusu.
-7. **Görüntü dili:** Koyu, sinematik, kontrollü parlama (aşırı parlak/patlamış görüntü yok), ACES tonlama,
+8. **Görüntü dili:** Koyu, sinematik, kontrollü parlama (aşırı parlak/patlamış görüntü yok), ACES tonlama,
    hafif film greni, vinyet. Vurgu rengi bölüme göre (asansörde sarı #ffd23f, teknolojide buz mavisi #7fd8ff).
-8. **Telif ve özgünlük:** Başka kanalın sahnesi birebir kopyalanmaz; format alınır, sahne/nesne özgün yapılır.
+9. **Telif ve özgünlük:** Başka kanalın sahnesi birebir kopyalanmaz; format alınır, sahne/nesne özgün yapılır.
    Marka logoları gösterilmez. Kan/ceset/grafik yaralanma yok (reklam uygunluğu); yaralanma bölgeleri temsili gösterilir.
-9. **Canlı yayın:** Döngüyle önceden kayıtlı video oynatan yayın önerilmez (TikTok/YouTube kuralları).
+10. **Canlı yayın:** Döngüyle önceden kayıtlı video oynatan yayın önerilmez (TikTok/YouTube kuralları).
    Uygun model: izleyici hediyeleriyle canlı tetiklenen etkileşimli simülasyon.
 
 ## Teknik üretim hattı (özet)
