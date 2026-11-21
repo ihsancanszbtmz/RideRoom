@@ -52,10 +52,10 @@ Her yeni videoda öncekilerden öğren.
    (QR → "kü ar", EBP → "e be pe", ABS → "a be se", cc → "se se", 1919 → "bin dokuz yüz on dokuz",
    km/h → "saatte … kilometre"). Ekrandaki altyazıda doğru yazım kalır.
 3. **Birim:** Türkçede "km/s" saniye demektir; hız için **km/h** (veya km/sa) yazılır.
-4. **Sesler:** Bu bilgi videolarında **popüler** sesler kullanılır. Varsayılan anlatıcı: **Doga**
-   (ElevenLabs voice_id `IuRRIAcbQK5AQk1XevPj`, en çok kullanılan Türkçe erkek ses), model `eleven_v3`,
-   stability 0.5, gerekirse `atempo` 1.05–1.10. Kadın ses gerekirse ayrı ses. Karakterli içerikte her karaktere ayrı ses,
-   kadın karakter kadın sesle.
+4. **Sesler:** Bu bilgi videolarında **popüler** sesler kullanılır. Varsayılan anlatıcı: **Fatih Yıldırım**
+   (ElevenLabs voice_id `7VqWGAWwo2HMrylfKrcm`, genç, net, dinamik), model `eleven_v3`, stability 0.5, doğal hız (atempo 1.0).
+   Kilit cümlelerde az sayıda duygu etiketi: [curious], [excited], [surprised]. Önceki anlatıcı Doga (`IuRRIAcbQK5AQk1XevPj`).
+   Karakterli içerikte her karaktere ayrı ses, kadın karakter kadın sesle.
 5. **Anlatım tarzı:** Çok ilginç bir teknolojiyi anlatan bir arkadaş gibi: ders anlatır gibi sıkıcı değil,
    bağırarak reklam yapar gibi değil. Önemli yerlerde heyecanlanır, şaşırtıcı bilgide sesini hafif yükseltir.
    Robotik değil; boğuk/aşırı kalın değil; çocuksu değil; spiker gibi resmi değil; gereksiz hızlı değil;
