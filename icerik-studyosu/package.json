@@ -1,0 +1,6 @@
+{
+  "name": "icerik-studyosu",
+  "private": true,
+  "description": "CrashZoneX bilgi videolari icin 3D uretim hatti",
+  "dependencies": { "three": "0.160.0" }
+}

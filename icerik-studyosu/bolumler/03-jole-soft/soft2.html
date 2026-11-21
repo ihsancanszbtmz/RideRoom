@@ -1,0 +1,114 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+canvas{position:absolute;inset:0}
+#lab{position:absolute;left:0;right:0;top:120px;text-align:center;font-size:80px;font-weight:bold;color:#fff;text-shadow:0 3px 14px rgba(90,50,30,.35)}
+</style>
+<canvas id="c" width="720" height="1280"></canvas>
+<div id="lab"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const T = THREE, W = 720, H = 1280;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene(); scene.background = new T.Color(0xe7c9b2);
+scene.environment = new T.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new T.PerspectiveCamera(30, W / H, 0.1, 100);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, eOut = v => 1 - Math.pow(1 - clamp(v, 0, 1), 3), lerp = (a, b, k) => a + (b - a) * k;
+let seed = 21; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+scene.add(new T.HemisphereLight(0xfff4ea, 0xb08a70, 0.8));
+const key = new T.DirectionalLight(0xffffff, 2.4); key.position.set(-4, 9, 5); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -4, right: 4, top: 6, bottom: -2 }); key.shadow.radius = 5; key.shadow.bias = -0.0005; scene.add(key);
+const floor = new T.Mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ color: 0xd9b89f, roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const back = new T.Mesh(new T.PlaneGeometry(40, 20), new T.MeshStandardMaterial({ color: 0xe7c9b2, roughness: 1 })); back.position.set(0, 10, -6); scene.add(back);
+
+/* ---------- mermer kaide, delik ---------- */
+const Y0 = 1.2, RH = 0.2, PR = 1.05;
+const marble = (() => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d'); g.fillStyle = '#f1eee9'; g.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(${120 + rnd() * 40},${115 + rnd() * 40},${110 + rnd() * 40},${0.15 + rnd() * 0.3})`; g.lineWidth = 0.8 + rnd() * 2.5; g.beginPath(); let x = rnd() * 1024, y = rnd() * 512; g.moveTo(x, y); for (let k = 0; k < 14; k++) { x += (rnd() - 0.3) * 90; y += (rnd() - 0.5) * 60; g.lineTo(x, y); } g.stroke(); }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
+const marM = new T.MeshPhysicalMaterial({ map: marble, roughness: 0.25, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+const shape = new T.Shape(); shape.absarc(0, 0, PR, 0, Math.PI * 2, false);
+const hole = new T.Path(); hole.absarc(0, 0, RH, 0, Math.PI * 2, true); shape.holes.push(hole);
+const pedG = new T.ExtrudeGeometry(shape, { depth: Y0, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 4, curveSegments: 96 });
+pedG.rotateX(-Math.PI / 2); const ped = new T.Mesh(pedG, marM); ped.position.y = 0; ped.castShadow = ped.receiveShadow = true; scene.add(ped);
+// deliğin içi karanlık
+const inner = new T.Mesh(new T.CylinderGeometry(RH - 0.005, RH - 0.005, Y0, 48, 1, true), new T.MeshStandardMaterial({ color: 0x1a1412, side: T.BackSide, roughness: 1 })); inner.position.y = Y0 / 2; scene.add(inner);
+const rim = new T.Mesh(new T.TorusGeometry(RH + 0.03, 0.03, 16, 64), new T.MeshStandardMaterial({ color: 0xc9cdd3, metalness: 1, roughness: 0.2 })); rim.rotation.x = Math.PI / 2; rim.position.y = Y0 + 0.035; scene.add(rim);
+// cam boru
+const TR = 0.6, TB = Y0 + 0.9, TT = Y0 + 4.2;
+const glass = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, side: T.DoubleSide, clearcoat: 1, envMapIntensity: 2.5, depthWrite: false });
+const tube = new T.Mesh(new T.CylinderGeometry(TR, TR, TT - TB, 64, 1, true), glass); tube.position.y = (TB + TT) / 2; tube.renderOrder = 5; scene.add(tube);
+for (const y of [TB, TT]) { const r = new T.Mesh(new T.TorusGeometry(TR, 0.022, 12, 64), glass); r.rotation.x = Math.PI / 2; r.position.y = y; scene.add(r); }
+// boruyu tutan ince metal ayaklar
+for (const a of [0.6, 2.7, 4.8]) { const m = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, TB - Y0 + 0.02, 10), rim.material); m.position.set(Math.cos(a) * (TR + 0.03), (TB + Y0) / 2, Math.sin(a) * (TR + 0.03)); scene.add(m); }
+
+/* ---------- jöle küp ---------- */
+const A = 0.42; // yarı genişlik
+const jelly = new T.MeshPhysicalMaterial({ color: 0x5fd35a, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03, transmission: 0.55, thickness: 0.9, ior: 1.36, attenuationColor: new T.Color(0x1f8a24), attenuationDistance: 0.6, specularIntensity: 1 });
+const cubeG = new RoundedBoxGeometry(A * 2, A * 2, A * 2, 10, 0.16);
+const cubeT = cubeG.toNonIndexed ? cubeG : cubeG; // kenar sayısını arttır
+const geo = new T.BoxGeometry(A * 2, A * 2, A * 2, 24, 24, 24);
+{ // kutuyu yuvarlat (rounded box, yoğun ızgara)
+  const p = geo.attributes.position, r = 0.16, inn = A - r;
+  for (let i = 0; i < p.count; i++) { const v = new T.Vector3(p.getX(i), p.getY(i), p.getZ(i)); const c = new T.Vector3(clamp(v.x, -inn, inn), clamp(v.y, -inn, inn), clamp(v.z, -inn, inn)); const d = v.clone().sub(c); if (d.length() > 1e-6) d.setLength(r); v.copy(c.add(d)); p.setXYZ(i, v.x, v.y, v.z); }
+  geo.computeVertexNormals();
+}
+const ORIG = Float32Array.from(geo.attributes.position.array);
+const cube = new T.Mesh(geo, jelly); cube.castShadow = true; scene.add(cube);
+
+// yc: küpün merkez yüksekliği (deforme olmamış). s: yumuşaklık. sq: çarpma ezilmesi. wob: sallanma
+const SR = (RH * 0.95) / A;
+function deform(yc, s, sq, wob, t) {
+  const p = geo.attributes.position, o = ORIG;
+  for (let i = 0; i < p.count; i++) {
+    let x = o[i * 3], y = o[i * 3 + 1], z = o[i * 3 + 2];
+    // çarpma ezilmesi (alt taraftan)
+    if (sq) { const k = 1 - sq; y = (y + A) * k - A; const e = 1 + sq * 0.55; x *= e; z *= e; }
+    let yw = yc + y;
+    const r = Math.hypot(x, z);
+    if (s > 0) {
+      const b = ease((Y0 + 0.28 - yw) / 0.28);            // deliğe giriş geçişi (alt)
+      const sc = lerp(1, SR, b * s);
+      if (r > 1e-6) { x *= sc; z *= sc; }
+      if (yw < Y0) yw = Y0 - (Y0 - yw) * lerp(1, 1 / (SR * SR) * 0.55, s);   // delikte uzama
+      const pr = s * clamp(1 - Math.abs(yw - (Y0 + 0.4)) / 0.35, 0, 1);      // deliğin üstünde şişkinlik
+      x *= 1 + 0.12 * pr; z *= 1 + 0.12 * pr;
+    }
+    // sallanma
+    const wv = wob * Math.sin(t * 22 + yw * 5); x *= 1 + wv * 0.5; z *= 1 - wv * 0.3;
+    p.setXYZ(i, x, yw, z);
+  }
+  p.needsUpdate = true; geo.computeVertexNormals();
+}
+
+/* ---------- zaman çizelgesi ---------- */
+const LV = [0, 0.25, 0.5, 0.75, 1], SEGL = 5.6, DUR = LV.length * SEGL; window.DUR = DUR; window.SEGL = SEGL;
+const YS = TT + 0.9, YREST = Y0 + A, G = 9.8 * 0.55;
+const TFALL = Math.sqrt(2 * (YS - YREST) / G) + 0.25;
+const PEN = [0, 0.07, 0.22, 0.46, 99];                      // deliğe giren derinlik
+window.TIMES = { SEGL, TFALL };
+window.renderAt = function (t) {
+  const si = Math.min(LV.length - 1, Math.floor(t / SEGL)), lt = t - si * SEGL, s = LV[si];
+  document.getElementById('lab').textContent = `Soft ${Math.round(s * 100)}%`;
+  let yc, sq = 0, wob = 0;
+  if (lt < 0.25) yc = YS;
+  else if (lt < TFALL) { const u = lt - 0.25; yc = YS - 0.5 * G * u * u; }
+  else {
+    const u = lt - TFALL;
+    if (s === 0) { yc = YREST + 0.18 * Math.abs(Math.sin(u * 7)) * Math.exp(-u * 4); sq = 0.06 * Math.exp(-u * 10); }
+    else if (s < 1) { const pm = PEN[si]; yc = YREST - pm * eOut(u / (0.6 + s * 1.4)); sq = 0.18 * s * Math.exp(-u * 6); wob = 0.04 * s * Math.sin(u * 9) * Math.exp(-u * 1.5); }
+    else { yc = YREST - Math.pow(u, 1.4) * 1.1; sq = 0.2 * Math.exp(-u * 6); wob = 0.05 * Math.exp(-u * 1.2); }
+  }
+  cube.visible = yc > -2.5;
+  deform(yc, s, sq, wob, t);
+  camera.position.set(2.5, 3.6, 7.2); camera.lookAt(0, 2.45, 0);
+  renderer.render(scene, camera);
+};
+window.ready = true;
+</script>

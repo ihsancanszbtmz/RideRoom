@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8">
+<style>body{margin:0;background:#eef4fa;font-family:"DejaVu Sans",sans-serif}
+#wrap{position:relative;width:1600px;height:720px}
+.lab{position:absolute;top:640px;width:400px;text-align:center;font-weight:bold;font-size:24px;color:#22364d}
+#title{position:absolute;left:24px;top:16px;font-size:34px;font-weight:bold;color:#1a2533}
+#sub{position:absolute;left:24px;top:58px;font-size:18px;color:#57657a}</style>
+<div id="wrap"><canvas id="c" width="1600" height="720"></canvas><div id="title"></div><div id="sub"></div></div>
+<script src="node_modules/three/build/three.min.js"></script><script src="chars.js"></script>
+<script>
+const q=new URLSearchParams(location.search), key=q.get('c')||'bulut';
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});
+r.setClearColor(0xeef4fa); r.outputColorSpace=THREE.SRGBColorSpace;
+const views=[["ÖN",0],["SAĞ",-Math.PI/2],["SOL",Math.PI/2],["ARKA",Math.PI]];
+const scene=new THREE.Scene(); addStudioLights(scene);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(1.1,48),new THREE.MeshBasicMaterial({color:0xd5e2ef}));floor.rotation.x=-Math.PI/2;scene.add(floor);
+const ch=CHARACTERS[key](); scene.add(ch.root); ch.update({t:0.5,expr:'normal'});
+const box=new THREE.Box3().setFromObject(ch.root); const h=box.max.y, cy=h*0.5;
+const cam=new THREE.PerspectiveCamera(30,400/600,0.1,100); const d=h*1.95+1.2;
+cam.position.set(0,cy+0.25,d); cam.lookAt(0,cy,0);
+r.setScissorTest(true);
+views.forEach(([n,a],i)=>{ ch.root.rotation.y=a; r.setViewport(i*400,100,400,540); r.setScissor(i*400,0,400,720); r.render(scene,cam);
+ const l=document.createElement('div');l.className='lab';l.style.left=(i*400)+'px';l.textContent=n;document.getElementById('wrap').appendChild(l);});
+document.getElementById('title').textContent=ch.name;
+document.getElementById('sub').textContent=q.get('s')||'';
+window.done=true;
+</script>

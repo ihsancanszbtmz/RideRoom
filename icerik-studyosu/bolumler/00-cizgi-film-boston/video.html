@@ -1,0 +1,229 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+#c{position:absolute;inset:0}
+.ov{position:absolute;left:0;right:0;pointer-events:none}
+#sub{bottom:90px;display:flex;justify-content:center;padding:0 40px}
+#sub .box{background:rgba(10,16,24,.78);color:#fff;border-radius:22px;padding:18px 26px;font-size:34px;line-height:1.28;font-weight:bold;text-align:center;max-width:620px}
+#sub .who{display:block;font-size:22px;letter-spacing:.08em;margin-bottom:6px}
+#title{top:120px;text-align:center}
+#title .t{display:inline-block;background:#f3ead7;color:#3a2412;font-weight:bold;font-size:38px;letter-spacing:.08em;padding:14px 26px;border:4px solid #3a2412;border-radius:8px}
+#flash{inset:0;top:0;bottom:0;opacity:0}
+#end{inset:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;opacity:0;background:linear-gradient(180deg,#6fafe3,#a9d0f0)}
+#end .n{font-size:64px;text-align:center;font-weight:bold;color:#fff;text-shadow:0 5px 0 #2f6ea8}
+#end .s{font-size:34px;font-weight:bold;color:#14304d;background:#fff;border-radius:999px;padding:14px 34px}
+#hook{top:90px;text-align:center}
+#hook span{display:inline-block;font-size:46px;font-weight:bold;color:#fff;-webkit-text-stroke:2px #14304d;text-shadow:0 5px 0 #14304d;padding:0 30px;line-height:1.15}
+</style>
+<canvas id="c" width="720" height="1280"></canvas>
+<div id="hook" class="ov"><span>BİR ŞEHRİ ŞURUP BASTI</span></div>
+<div id="title" class="ov"><span class="t">BOSTON · 15 OCAK 1919</span></div>
+<div id="sub" class="ov"><div class="box"><span class="who"></span><span class="tx"></span></div></div>
+<div id="flash" class="ov"></div>
+<div id="end" class="ov"><div class="n">Bulut ile Rüzgâr</div><div class="s">Abone ol · her hafta yeni olay</div></div>
+<script src="node_modules/three/build/three.min.js"></script><script src="chars.js"></script>
+<script>
+const T = THREE;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.outputColorSpace = T.SRGBColorSpace;
+renderer.setSize(720, 1280, false);
+
+function gradTex(top, bottom) {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+  const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+// deterministik rastgele
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+/* ================= SAHNE A: stüdyo ================= */
+const A = new T.Scene(); A.background = gradTex('#6fafe3', '#d7eaf8');
+addStudioLights(A);
+const floorA = new T.Mesh(new T.CircleGeometry(6, 64), new T.MeshToonMaterial({ color: 0xe7f0f8 })); floorA.rotation.x = -Math.PI / 2; A.add(floorA);
+const ringA = new T.Mesh(new T.RingGeometry(2.2, 2.35, 64), new T.MeshBasicMaterial({ color: 0xbcd3ea })); ringA.rotation.x = -Math.PI / 2; ringA.position.y = 0.005; A.add(ringA);
+// bulutlar (dekor)
+function cloud(scene, x, y, z, s) {
+  const g = new T.Group(); const m = new T.MeshToonMaterial({ color: 0xffffff });
+  [[0, 0, 1], [0.9, -0.1, 0.8], [-0.9, -0.15, 0.75], [0.4, 0.45, 0.7]].forEach(([a, b, r]) => { const k = new T.Mesh(new T.SphereGeometry(r, 24, 16), m); k.position.set(a, b, 0); g.add(k); });
+  g.position.set(x, y, z); g.scale.setScalar(s); scene.add(g); return g;
+}
+const cl = [cloud(A, -3.2, 5.6, -6, 0.9), cloud(A, 3.4, 6.4, -7, 1.1), cloud(A, 0.6, 7.6, -9, 0.8)];
+
+const bA = CHARACTERS.bulut(), rA = CHARACTERS.ruzgar(), pA = CHARACTERS.patpat(), tA = CHARACTERS.tik();
+bA.root.position.set(-0.72, 0, 0); rA.root.position.set(0.72, 0, 0);
+bA.root.rotation.y = 0.18; rA.root.rotation.y = -0.18;
+pA.root.position.set(-0.05, 0, 1.15); pA.root.scale.setScalar(0.72);
+tA.root.scale.setScalar(0.62);
+[bA, rA, pA, tA].forEach(c => A.add(c.root));
+const camA = new T.PerspectiveCamera(38, 720 / 1280, 0.1, 100);
+
+/* ================= SAHNE B: Boston 1919 ================= */
+const Bs = new T.Scene(); Bs.background = gradTex('#9fb3c6', '#e9e4d8'); Bs.fog = new T.Fog(0xdcd8cc, 34, 70);
+addStudioLights(Bs, true);
+const cobble = (() => {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#8d8a84'; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) for (let x = (y / 16 % 2) * 12; x < 256; x += 24) { g.fillStyle = ['#7f7c77', '#9a968f', '#86837d'][(x + y) % 3]; g.fillRect(x + 1, y + 1, 22, 14); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(6, 16); t.colorSpace = T.SRGBColorSpace; return t;
+})();
+const ground = new T.Mesh(new T.PlaneGeometry(14, 80), new T.MeshToonMaterial({ color: 0xffffff, map: cobble })); ground.rotation.x = -Math.PI / 2; ground.position.z = -20; Bs.add(ground);
+const sideW = new T.Mesh(new T.PlaneGeometry(40, 80), new T.MeshToonMaterial({ color: 0xb9b2a4 })); sideW.rotation.x = -Math.PI / 2; sideW.position.set(0, -0.01, -20); Bs.add(sideW);
+function brickTex(base) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 128, 256);
+  g.strokeStyle = 'rgba(0,0,0,.12)'; for (let y = 0; y < 256; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
+  for (let fy = 0; fy < 3; fy++) for (let fx = 0; fx < 2; fx++) { g.fillStyle = '#2b3440'; g.fillRect(18 + fx * 56, 26 + fy * 80, 36, 50); g.fillStyle = '#f0e6d0'; g.fillRect(16 + fx * 56, 76 + fy * 80, 40, 5); g.fillRect(34 + fx * 56, 26 + fy * 80, 3, 50); }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
+}
+const bricks = ['#9b4a32', '#8a5a3c', '#a8634a', '#7b4433'].map(brickTex);
+for (let side of [-1, 1]) for (let i = 0; i < 7; i++) {
+  const h = 6 + rnd() * 3, w = 4.2;
+  const m = new T.Mesh(new T.BoxGeometry(3, h, w), new T.MeshToonMaterial({ color: 0xffffff, map: bricks[(i + (side > 0 ? 1 : 0)) % 4] }));
+  m.position.set(side * 6.2, h / 2, 2 - i * 4.4); Bs.add(m);
+  const roof = new T.Mesh(new T.BoxGeometry(3.3, 0.3, w + 0.1), new T.MeshToonMaterial({ color: 0x3b2c24 })); roof.position.set(side * 6.2, h + 0.15, 2 - i * 4.4); Bs.add(roof);
+}
+// demiryolu köprüsü/rıhtım silüeti
+const elev = new T.Mesh(new T.BoxGeometry(14, 0.6, 1), new T.MeshToonMaterial({ color: 0x3e3a36 })); elev.position.set(0, 5.2, -20); Bs.add(elev);
+for (const x of [-4.5, 0, 4.5]) { const p = new T.Mesh(new T.BoxGeometry(0.4, 5.2, 0.4), new T.MeshToonMaterial({ color: 0x3e3a36 })); p.position.set(x, 2.6, -20); Bs.add(p); }
+// melas tankı
+const tankG = new T.Group(); tankG.position.set(0, 0, -26); Bs.add(tankG);
+const tankMat = new T.MeshToonMaterial({ color: 0x5b3a26 });
+const panels = [];
+const NP = 8;
+for (let i = 0; i < NP; i++) {
+  const geo = new T.CylinderGeometry(4.5, 4.5, 9, 10, 1, true, (i / NP) * Math.PI * 2, (Math.PI * 2) / NP);
+  const m = new T.Mesh(geo, new T.MeshToonMaterial({ color: 0x5b3a26, side: T.DoubleSide }));
+  m.position.y = 4.5; tankG.add(m);
+  const a = (i + 0.5) / NP * Math.PI * 2;
+  m.userData = { dir: new T.Vector3(Math.sin(a), 0, Math.cos(a)), spin: (rnd() - 0.5) * 3 };
+  panels.push(m);
+}
+const lid = new T.Mesh(new T.ConeGeometry(4.6, 1.4, 32), tankMat); lid.position.y = 9.7; tankG.add(lid);
+const bands=[];for (const y of [1.5, 4.5, 7.5]) { const b = new T.Mesh(new T.TorusGeometry(4.55, 0.07, 6, 48), new T.MeshToonMaterial({ color: 0x3a2416 })); b.rotation.x = Math.PI / 2; b.position.y = y; tankG.add(b); bands.push(b); }
+// sızıntı izleri (tankın gövdesinde koyu şeritler)
+for (let i = 0; i < 5; i++) { const s = new T.Mesh(new T.BoxGeometry(0.25, 2 + rnd() * 3, 0.05), new T.MeshBasicMaterial({ color: 0x2a160b })); const a = -0.5 + i * 0.25; s.position.set(Math.sin(a) * 4.52, 2, Math.cos(a) * 4.52); s.rotation.y = a; tankG.add(s); bands.push(s); }
+// perçinler (fırlayacak)
+const rivets = [];
+for (let i = 0; i < 26; i++) { const r = new T.Mesh(new T.SphereGeometry(0.12, 8, 6), new T.MeshToonMaterial({ color: 0x2a1a10 })); const a = -0.9 + rnd() * 1.8; const y = 1 + rnd() * 7; r.position.set(Math.sin(a) * 4.6, y, Math.cos(a) * 4.6); r.userData = { p0: r.position.clone(), v: new T.Vector3(Math.sin(a) * (2 + rnd() * 3), 2 + rnd() * 3, Math.cos(a) * (3 + rnd() * 4)), t0: 15.9 + rnd() * 1.5 }; tankG.add(r); rivets.push(r); }
+// melas dalgası
+const molasses = new T.MeshPhongMaterial({ color: 0x3b1a08, specular: 0x9a6a3a, shininess: 90 });
+const waveG = new T.Group(); Bs.add(waveG);
+const waveBody = new T.Mesh(new T.BoxGeometry(14, 1, 30), molasses); waveBody.position.set(0, 0.5, -15); waveG.add(waveBody);
+const crest = new T.Mesh(new T.CylinderGeometry(1, 1, 14, 32, 1, false, 0, Math.PI), molasses); crest.rotation.z = Math.PI / 2; crest.rotation.y = Math.PI / 2; waveG.add(crest);
+const blobs = [];
+for (let i = 0; i < 18; i++) { const b = new T.Mesh(new T.SphereGeometry(0.5 + rnd() * 0.6, 16, 12), molasses); b.userData = { x: -6.5 + rnd() * 13, ph: rnd() * 6, y: rnd() }; waveG.add(b); blobs.push(b); }
+const bB = CHARACTERS.bulut(), rB = CHARACTERS.ruzgar();
+bB.root.position.set(-0.7, 0, 4); rB.root.position.set(0.7, 0, 4);
+Bs.add(bB.root); Bs.add(rB.root);
+const camB = new T.PerspectiveCamera(42, 720 / 1280, 0.1, 120);
+
+/* ================= zaman çizelgesi (ses sürelerinden) ================= */
+const D = window.LINE_DUR || {B1:2.93,R1:4.21,R2:5.38,B2:2.82,R3:1.85,R4:6.09,R5:4.86,R6:7.65,R7:5.02,B3:3.42};
+const TXT = {
+  B1:'Bir şehri şeker şurubu bastı desem, inanır mısın?',
+  R1:"İnanacaksın. Tik, bizi 1919'a götür!",
+  R2:'Boston limanı. Şu dev tankın içinde 8,7 milyon litre melas var.',
+  B2:'Melas mı? Şekerden yapılan o koyu şurup mu?',
+  R3:'Evet. Ve tank birazdan…',
+  R4:'Dalga 7,5 metreye ulaştı. Sokaklara saatte yaklaşık 56 km hızla yayıldı.',
+  R5:'Bu felakette 21 kişi hayatını kaybetti, 150 kişi yaralandı.',
+  R6:'En tuhafı ne biliyor musun? Tank zaten sızdırıyordu. Sızıntı görünmesin diye kahverengiye boyamışlar.',
+  R7:'Bu olaydan sonra büyük yapılarda mühendis hesabı ve imzası zorunlu oldu.',
+  B3:'Sen orada olsan sızıntıyı fark eder miydin? Yorumlara yaz!'
+};
+const K = {}; const SUBS = [];
+function put(id, start) { K[id] = start; K[id + 'e'] = start + D[id]; SUBS.push([start, start + D[id], id[0], TXT[id], id]); return start + D[id]; }
+let x = put('B1', 0.5);
+x = put('R1', x + 0.35);
+K.tikIn = K.R1 + 0.9; K.tikSpin = K.R1 + 1.8; K.flash = x + 0.8;          // beyaz flaş tepe = Boston başlangıcı
+K.boston = K.flash;
+x = put('R2', K.boston + 0.9);
+x = put('B2', x + 0.3);
+x = put('R3', x + 0.3);
+K.shake = K.R3; K.burst = x + 0.3; K.turn = K.burst + 0.1; K.glDown = K.burst + 0.7;
+x = put('R4', K.burst + 0.9);
+K.brown = x + 0.5; K.studio2 = K.brown;
+x = put('R5', K.studio2 + 0.5);
+x = put('R6', x + 0.4);
+x = put('R7', x + 0.4);
+x = put('B3', x + 0.5);
+K.glUp = K.B3 - 0.1; K.wave = x - 0.6; K.end = x + 0.4;
+const DUR = K.end + 2.4;
+window.TIMELINE = { K, SUBS, DUR };
+
+const WHO = { B: ['BULUT', '#8fc3ff'], R: ['RÜZGÂR', '#ff9aa2'] };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
+const lerp = (a, b, k) => a + (b - a) * k;
+function speaking(t, who) { return SUBS.some(s => s[2] === who && t >= s[0] && t <= s[1]); }
+function exprAt(t, table) { let e = 'normal'; for (const [st, v] of table) if (t >= st) e = v; return e; }
+const B_EXPR = [[0, 'normal'], [K.R1, 'saskin'], [K.R1 + 1.2, 'gulen'], [K.boston, 'normal'], [K.B2, 'dusunceli'], [K.R3, 'normal'], [K.burst, 'saskin'], [K.R5, 'uzgun'], [K.R6 + 2.5, 'saskin'], [K.R7, 'dusunceli'], [K.B3, 'normal'], [K.B3e - 0.6, 'gulen']];
+const R_EXPR = [[0, 'dusunceli'], [K.R1, 'normal'], [K.R1 + 2.4, 'gulen'], [K.boston, 'normal'], [K.R3, 'dusunceli'], [K.burst, 'saskin'], [K.R5, 'uzgun'], [K.R6, 'normal'], [K.B3, 'gulen']];
+
+const el = id => document.getElementById(id);
+function overlays(t) {
+  const sb = SUBS.find(q => t >= q[0] - 0.05 && t <= q[1] + 0.25);
+  el('sub').style.opacity = sb ? 1 : 0;
+  if (sb) { const w = el('sub').querySelector('.who'); w.textContent = WHO[sb[2]][0]; w.style.color = WHO[sb[2]][1]; el('sub').querySelector('.tx').textContent = sb[3]; }
+  el('hook').style.opacity = t < K.B1e + 0.3 ? 1 : 0;
+  el('title').style.opacity = (t > K.boston + 0.3 && t < K.R2e) ? 1 : 0;
+  let f = 0, col = '#ffffff';
+  if (t > K.flash - 0.8 && t < K.flash + 0.7) f = t < K.flash ? ease((t - K.flash + 0.8) / 0.8) : 1 - ease((t - K.flash) / 0.7);
+  if (t > K.brown - 0.9 && t < K.brown + 0.8) { col = '#2a1206'; f = t < K.brown ? ease((t - K.brown + 0.9) / 0.9) : 1 - ease((t - K.brown) / 0.8); }
+  if (t < 0.4) { col = '#000'; f = 1 - t / 0.4; }
+  el('flash').style.background = col; el('flash').style.opacity = f;
+  el('end').style.opacity = t > K.end ? ease((t - K.end) / 0.6) : 0;
+}
+
+window.renderAt = function (t) {
+  overlays(t);
+  const inBoston = t >= K.boston && t < K.studio2;
+  const bE = exprAt(t, B_EXPR), rE = exprAt(t, R_EXPR);
+  const bTalk = speaking(t, 'B'), rTalk = speaking(t, 'R');
+  if (!inBoston) {
+    const gl = t < K.studio2 ? 0 : (t < K.glUp ? 1 : 1 - ease((t - K.glUp) / 0.5));
+    const lookB = rTalk ? 0.35 : 0, lookR = bTalk ? -0.35 : 0;
+    bA.update({ t, expr: bE, talk: bTalk, glasses: gl, look: lookB, wave: t > K.wave && t < K.wave + 1.2 });
+    rA.update({ t, expr: rE, talk: rTalk, look: lookR, windStrength: 1 });
+    const tikIn = t > K.tikIn && t < K.flash + 0.2;
+    tA.root.visible = tikIn;
+    if (tikIn) { const k = ease((t - K.tikIn) / 0.8); tA.root.position.set(0, lerp(7, 3.0, k), 0.3); tA.update({ t, hover: true, spin: t > K.tikSpin ? 4 + (t - K.tikSpin) * 12 : 0 }); }
+    pA.update({ t, look: tikIn ? 0 : Math.sin(t * 0.5) * 0.3 });
+    pA.headPivot.rotation.x = tikIn ? -0.45 : 0;
+    cl.forEach((c, i) => c.position.x = [-3.2, 3.4, 0.6][i] + Math.sin(t * 0.15 + i) * 0.4);
+    let z = 9.2 - t * 0.05;
+    if (t >= K.studio2) z = 8.4 - (t - K.studio2) * 0.04;
+    camA.position.set(Math.sin(t * 0.2) * 0.15, 2.1, z); camA.lookAt(0, 1.15, 0);
+    renderer.render(A, camA);
+    return;
+  }
+  const tb = t - K.boston, burst = K.burst;
+  const turn = ease((t - K.turn) / 0.45);
+  bB.root.rotation.y = lerp(Math.PI, 0.15, turn); rB.root.rotation.y = lerp(Math.PI, -0.15, turn);
+  const lookBB = (t > K.B2 && t < K.B2e) ? -0.9 : 0, lookRB = ((t > K.R2 && t < K.R2e) || (t > K.R3 && t < K.R3e)) ? 0.9 : 0;
+  bB.update({ t, expr: bE, talk: bTalk, glasses: t > K.glDown ? ease((t - K.glDown) / 0.35) : 0, look: t < K.turn ? lookBB : 0 });
+  rB.update({ t, expr: rE, talk: rTalk, look: t < K.turn ? lookRB : 0, windStrength: t > burst ? 2.2 : 1 });
+  const shake = t > K.shake && t < burst ? Math.sin(t * 60) * 0.06 * ease((t - K.shake) / (burst - K.shake)) : 0;
+  tankG.position.x = shake;
+  rivets.forEach(r => { const d = t - (K.shake + (r.userData.t0 - 15.9)); if (d > 0) { r.position.copy(r.userData.p0).addScaledVector(r.userData.v, d); r.position.y -= 4.9 * d * d; } else r.position.copy(r.userData.p0); r.visible = r.position.y > -1; });
+  const pb = Math.max(0, t - burst);
+  panels.forEach(p => { p.position.set(p.userData.dir.x * pb * 6, 4.5 + pb * 3 - 4.9 * pb * pb * 0.6, p.userData.dir.z * pb * 6); p.rotation.set(pb * p.userData.spin * 0.4, 0, pb * p.userData.spin); });
+  lid.position.y = 9.7 + pb * 16; lid.position.z = -pb * 6; lid.rotation.x = pb * 1.5;
+  bands.forEach(b => b.visible = t < burst);
+  const wk = clamp((t - burst) / (K.brown - 0.1 - burst), 0, 1);
+  waveG.visible = t > burst;
+  const front = lerp(-24, 3.5, Math.pow(wk, 1.1));
+  const H = lerp(0.5, 5.2, ease(Math.min(1, wk * 2.2)));
+  waveBody.scale.y = H; waveBody.position.set(0, H / 2, front - 15);
+  crest.position.set(0, H * 0.82, front); crest.scale.set(H * 0.55, 1, H * 0.55);
+  blobs.forEach((bl, i) => { bl.position.set(bl.userData.x, H * (0.7 + 0.35 * Math.sin(t * 6 + bl.userData.ph)), front - 0.2 + Math.sin(t * 4 + i) * 0.4); bl.scale.setScalar(0.45 + H * 0.07); });
+  let cz = 15 - tb * 0.1, cy = 3.0, lookZ = -12, lookY = 2.2;
+  if (t >= K.turn) { cz = 13.5 - (t - K.turn) * 0.3; cy = 2.6; lookZ = -6; lookY = 2.6; }
+  const ck = t > burst ? (Math.sin(t * 47) * 0.05 + Math.sin(t * 31) * 0.04) * (1 + wk) : 0;
+  camB.position.set(ck, cy + ck * 0.6, cz); camB.lookAt(0, lookY, lookZ);
+  renderer.render(Bs, camB);
+};
+window.DUR = DUR;
+window.ready = true;
+</script>
