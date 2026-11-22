@@ -28,7 +28,7 @@ html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#05080c;
 .side div{display:flex;justify-content:space-between;white-space:nowrap;overflow:hidden;padding:1px 0}
 #gifters{left:12px}#points{right:12px}#points h4{color:#4fe3c1}
 #queue{position:absolute;left:12px;top:84px;z-index:10;font-size:15px;background:rgba(8,12,18,.66);border-radius:10px;padding:6px 10px;max-width:340px;display:none}
-#feed{position:absolute;right:12px;top:84px;width:300px;z-index:9;font-size:15px}
+#feed{position:absolute;left:12px;bottom:300px;width:330px;z-index:9;font-size:15px}
 #feed div{background:rgba(8,12,18,.55);border-radius:8px;padding:3px 8px;margin-top:4px}#feed b{color:#4fe3c1}
 #bubble{position:absolute;left:24px;right:24px;bottom:260px;z-index:14;background:#fff;color:#0a1118;border-radius:16px;padding:12px 16px;font-weight:bold;font-size:21px;line-height:1.35;opacity:0;transition:opacity .3s}
 #likebar{position:absolute;left:24px;right:24px;bottom:66px;height:36px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;z-index:10}
@@ -37,6 +37,18 @@ html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#05080c;
 #ticker{position:absolute;left:0;right:0;bottom:16px;height:40px;z-index:10;background:#ffd23f;color:#111;font-weight:bold;font-size:19px;display:flex;align-items:center;overflow:hidden;white-space:nowrap}
 #ticker span{display:inline-block;padding-left:100%;animation:tick 28s linear infinite}
 @keyframes tick{to{transform:translateX(-100%)}}
+
+#cmd{position:absolute;left:24px;right:24px;top:150px;z-index:11;background:rgba(8,12,18,.86);border:2px solid #4fe3c1;border-radius:16px;padding:12px 16px;display:none}
+#cmd .k{font-size:30px;font-weight:bold;color:#4fe3c1}#cmd .k b{background:#4fe3c1;color:#06121a;padding:2px 12px;border-radius:8px;margin-right:8px}
+#cmd .d{font-size:19px;margin-top:4px;opacity:.9}#cmd .g{font-size:16px;margin-top:6px;color:#ffd23f}
+#list{position:absolute;right:12px;top:270px;z-index:10;width:240px;background:rgba(8,12,18,.72);border-radius:12px;padding:8px 10px;font-size:15px}
+#list h4{margin:0 0 4px;font-size:13px;letter-spacing:.1em;color:#ffd23f}#list div{padding:2px 0;white-space:nowrap;overflow:hidden}#list .on{color:#4fe3c1;font-weight:bold}#list .pk{color:#ffd23f}
+#deney{position:absolute;inset:0;z-index:13;display:none;background:radial-gradient(circle at 50% 40%,#13202e,#05080c 75%)}
+#deney canvas{position:absolute;left:0;top:0;width:720px;height:1280px}
+#dtitle{position:absolute;left:0;right:0;top:110px;text-align:center;z-index:14;font-weight:bold}
+#dtitle .u{display:inline-block;background:rgba(8,12,18,.9);border:2px solid #ffd23f;border-radius:12px;padding:8px 18px;font-size:28px}#dtitle .u b{color:#ffd23f}
+#dtitle .e{font-size:18px;letter-spacing:.14em;color:#4fe3c1;margin-bottom:8px}
+#dres{display:none !important;position:absolute;left:28px;right:28px;bottom:250px;z-index:14;background:rgba(8,12,18,.92);border-left:6px solid #4fe3c1;border-radius:12px;padding:14px 16px;font-size:22px;line-height:1.35;font-weight:bold;opacity:0;transition:opacity .4s}
 #start{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:bold;cursor:pointer;text-align:center;padding:40px}
 </style>
 <video id="vid" playsinline></video>
@@ -46,11 +58,14 @@ html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#05080c;
 <div id="queue"></div>
 <div id="feed"></div>
 <div id="card"></div>
+<div id="cmd"></div>
+<div id="list"></div>
+<div id="deney"><canvas id="dc" width="720" height="1280"></canvas><div id="dtitle"></div><div id="dres"></div></div>
 <div class="side" id="gifters"><h4>EN ÇOK DESTEK</h4></div>
 <div class="side" id="points"><h4>BİLGİ USTALARI</h4></div>
 <div id="bubble"></div>
 <div id="likebar"><i></i><span></span></div>
-<div id="ticker"><span>🎁 Hediye gönder → video bitince araban senin hızınla duvara çarpar (yoruma hızını yaz, en fazla 999 km/h) &nbsp;•&nbsp; ❓ Videodan sonra soru: ilk bilen en çok puanı alır &nbsp;•&nbsp; 🗳️ Sıradaki videoyu oylamayla sen seç &nbsp;•&nbsp; ❤️ Beğeni hedefinde herkese bedava çarpışma &nbsp;•&nbsp; ➕ Takip et, her hafta yeni bilgi videosu</span></div>
+<div id="ticker"><span>🧪 Ekrandaki komutu yaz → video bitince deneyin adınla oynar &nbsp;•&nbsp; 🎁 Hediye atanın deneyi öne geçer &nbsp;•&nbsp; 🎬 Hediye at + VİDEO 3 yaz → sıradaki video senin seçimin &nbsp;•&nbsp; ❓ Videodan sonra soru: ilk bilen en çok puanı alır &nbsp;•&nbsp; 🗳️ Hediyesiz de oylamayla seçebilirsin &nbsp;•&nbsp; ❤️ Beğeni hedefinde herkese bedava çarpışma</span></div>
 <div id="start">Başlatmak için bir kez tıklayın<br><small style="font-size:18px;opacity:.7">(tarayıcı sesli oynatmaya ancak tıklamayla izin veriyor; OBS / LIVE Studio'da gerekmez)</small></div>
 <script>
 const $ = id => document.getElementById(id), V = $('vid'), CR = $('crash');
@@ -69,11 +84,16 @@ let bT = 0; function bubble(t) { $('bubble').textContent = t; $('bubble').style.
 function feed(u, t) { const f = $('feed'), d = document.createElement('div'); d.innerHTML = `<b>${esc(u)}</b> ${esc(t)}`; f.appendChild(d); while (f.children.length > 5) f.firstChild.remove(); }
 const L = 'ABC';
 function render() {
-  const s = st, c = $('card'); const P = { video: '▶ VİDEO', soru: '❓ BİLGİ YARIŞMASI', cevap: '✅ CEVAP', carpisma: '💥 ÇARPIŞMA ARASI', oylama: '🗳️ OYLAMA' };
+  const s = st, c = $('card'); const P = { video: '▶ VİDEO', soru: '❓ BİLGİ YARIŞMASI', cevap: '✅ CEVAP', carpisma: '🧪 DENEY ARASI', oylama: '🗳️ OYLAMA' };
   $('phase').textContent = (P[s.phase] || '') + (s.video && s.phase === 'video' ? ' · ' + s.video.baslik : '');
   $('vw').textContent = s.viewers ? '👁 ' + s.viewers : '';
   V.classList.toggle('dim', s.phase !== 'video'); if (s.phase !== 'video' && !V.paused) V.pause();
-  CR.style.display = s.phase === 'carpisma' ? 'block' : 'none'; V.style.visibility = s.phase === 'carpisma' ? 'hidden' : 'visible';
+  const crashNow = s.phase === 'carpisma' && s.current && s.current.vid === 'carpisma';
+  CR.style.display = crashNow ? 'block' : 'none'; V.style.visibility = s.phase === 'carpisma' ? 'hidden' : 'visible';
+  if (s.phase !== 'carpisma') $('deney').style.display = 'none';
+  const k = s.komut, cm = $('cmd'); if (k && s.phase === 'video') { cm.style.display = 'block';
+    cm.innerHTML = `<div class="k"><b>${k.komut} ${k.ornek}</b>yaz</div><div class="d">${esc(k.etiket)}: ${esc(k.kisa)} (${k.min}–${k.max} ${k.birim})</div><div class="g">Video bitince adınla oynar · 🎁 hediye atanın deneyi öne geçer</div>`; } else cm.style.display = 'none';
+  $('list').innerHTML = '<h4>VİDEOLAR · 🎁 + VİDEO no</h4>' + s.liste.map(v => `<div class="${s.video && s.video.id === v.id ? 'on' : ''} ${s.nextPick && s.nextPick.no === v.no ? 'pk' : ''}">${v.no}. ${esc(v.etiket)}${s.nextPick && s.nextPick.no === v.no ? ' ← sıradaki' : ''}</div>`).join('');
   if (s.phase === 'soru' || s.phase === 'cevap') { const q = s.quiz; c.style.display = 'block';
     c.innerHTML = `<h2>BİLGİ YARIŞMASI</h2>${s.phase === 'soru' ? `<div class="timer">⏱ ${s.left}</div>` : ''}<h3>${esc(q.soru)}</h3>` +
       q.secenek.map((o, i) => `<div class="opt ${q.dogru ? (q.dogru === L[i] ? 'ok' : 'no') : ''}"><b>${L[i]}</b><span>${esc(o)}</span></div>`).join('') +
@@ -84,19 +104,84 @@ function render() {
       v.secenek.map((o, i) => `<div class="opt"><div class="bar" style="width:${v.oy[i] / tot * 100}%"></div><b>${i + 1}</b><span>${esc(o)}</span><i>${v.oy[i]} oy</i></div>`).join('') +
       `<div class="hint">${v.zorla ? '🎁 ' + esc(v.zorla.user) + ' büyük hediyeyle seçiyor!' : '🎁 99 jeton ve üstü hediye gönderen doğrudan seçer'}</div>`; }
   else c.style.display = 'none';
-  const q = $('queue'); if (s.crashQ && s.crashQ.length && s.phase !== 'carpisma') { q.style.display = 'block'; q.innerHTML = '💥 Video bitince: ' + s.crashQ.map(x => `<b>${esc(x.user)}</b> ${x.speed}`).join(' · '); } else q.style.display = 'none';
+  const q = $('queue'); if (s.crashQ && s.crashQ.length && s.phase !== 'carpisma') { q.style.display = 'block'; q.innerHTML = '🧪 Video bitince: ' + s.crashQ.map(x => `${x.prio ? '🎁' : ''}<b>${esc(x.user)}</b> ${s.deneyler[x.vid].komut} ${x.val}`).join(' · '); } else q.style.display = 'none';
   $('gifters').innerHTML = '<h4>EN ÇOK DESTEK</h4>' + (s.gifters.length ? s.gifters.map(([n, v], i) => `<div><span>${i + 1}. ${esc(n)}</span><b>${v}</b></div>`).join('') : '<div style="opacity:.6">İlk sen ol!</div>');
   $('points').innerHTML = '<h4>BİLGİ USTALARI</h4>' + (s.points.length ? s.points.map(([n, v], i) => `<div><span>${i + 1}. ${esc(n)}</span><b>${v} puan</b></div>`).join('') : '<div style="opacity:.6">Soruyu bil, buraya gir!</div>');
   const done = s.likeGoal - (s.likeNext - s.likes); $('likebar').querySelector('i').style.width = Math.max(0, Math.min(100, done / s.likeGoal * 100)) + '%';
   $('likebar').querySelector('span').textContent = `♥ Beğeni hedefi ${Math.max(0, done)} / ${s.likeGoal} → bedava çarpışma`;
+}
+
+/* ================= DENEY ANİMASYONLARI (2D) ================= */
+const DC = $('dc'), G = DC.getContext('2d'); let DX = null;
+const nf = (x, d = 0) => Number(x).toLocaleString('tr-TR', { maximumFractionDigits: d, minimumFractionDigits: d });
+function startDeney(m) { DX = { ...m, t0: performance.now() }; $('deney').style.display = m.vid === 'carpisma' ? 'none' : 'block';
+  $('dtitle').innerHTML = `<div class="e">🧪 DENEY · ${esc(m.def.etiket.toLocaleUpperCase('tr-TR'))}</div><div class="u"><b>${esc(m.user)}</b> → ${m.def.komut} ${m.val} ${m.def.birim}</div>`;
+  $('dres').textContent = m.sonuc.metin; $('dres').style.opacity = 0; }
+function txt(t, x, y, sz, c, al) { G.font = `bold ${sz}px "Segoe UI","DejaVu Sans",sans-serif`; G.fillStyle = c || '#fff'; G.textAlign = al || 'center'; G.fillText(t, x, y); }
+function rr(x, y, w, h, r, c) { G.fillStyle = c; G.beginPath(); G.roundRect(x, y, w, h, r); G.fill(); }
+const E = k => k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
+function drawDeney(now) {
+  if (!DX || DX.vid === 'carpisma') return; const t = (now - DX.t0) / 1000, R = DX.sonuc, v = DX.val; G.clearRect(0, 0, 720, 1280);
+  if (t > 3.2) $('dres').style.opacity = 1;
+  if (DX.vid === 'asansor') {                                    // kuyu, kabin, hız göstergesi
+    G.fillStyle = '#1a222c'; G.fillRect(200, 220, 320, 760); G.fillStyle = '#3a4552'; G.fillRect(212, 220, 8, 760); G.fillRect(500, 220, 8, 760);
+    const trip = R.trip; let spd, y, snap = v > trip && t > 0.6;
+    if (v <= trip) { spd = v; y = 300 + ((t * v * 40) % 400); }
+    else if (t < 0.6) { spd = 0; y = 300; }
+    else if (t < 1.8) { const k = (t - 0.6) / 1.2; spd = trip * k; y = 300 + 220 * k * k; }
+    else { const k = Math.min(1, (t - 1.8) / 0.8); spd = trip * (1 - k); y = 520 + 40 * (1 - (1 - k) * (1 - k)); }
+    G.strokeStyle = '#8e9196'; G.lineWidth = 3; for (let i = 0; i < 6; i++) { const x = 330 + i * 12; G.beginPath(); G.moveTo(x, 220); G.lineTo(x, snap ? 260 + i * 6 : y); G.stroke(); if (snap) { G.beginPath(); G.moveTo(x, y); G.lineTo(x + Math.sin(i) * 8, y - 30); G.stroke(); } }
+    if (snap && t < 1.1) { txt('HALATLAR KOPTU!', 360, 200, 28, '#ff6b6b'); }
+    y = Math.min(y, 760); rr(240, y, 240, 200, 10, '#c3c8ce'); rr(250, y + 12, 105, 176, 4, '#9aa1aa'); rr(365, y + 12, 105, 176, 4, '#9aa1aa');
+    const locked = v > trip && t > 1.8; if (locked) { rr(212, y + 190, 30, 26, 4, '#e3262f'); rr(478, y + 190, 30, 26, 4, '#e3262f');
+      for (let i = 0; i < 14; i++) { const a = (i * 2.3 + t * 9) % 6.28; G.fillStyle = `rgba(255,${180 + i * 5},80,${0.8 - (t * 3 + i / 14) % 1})`; G.beginPath(); G.arc(216 + (i % 2) * 290 + Math.cos(a) * 30 * ((t * 3 + i / 14) % 1), y + 205 + Math.sin(a) * 20, 3, 0, 7); G.fill(); } }
+    rr(60, 1010, 600, 110, 12, 'rgba(8,12,18,.9)'); txt('KABİN HIZI', 80, 1045, 18, '#ffd23f', 'left');
+    const mx = Math.max(v, trip * 1.5); G.fillStyle = 'rgba(255,255,255,.12)'; G.fillRect(80, 1060, 560, 28);
+    G.fillStyle = locked ? '#ff4b4b' : '#ffd23f'; G.fillRect(80, 1060, 560 * Math.min(1, spd / mx), 28);
+    const lx = 80 + 560 * trip / mx; G.fillStyle = '#fff'; G.fillRect(lx - 2, 1052, 4, 44); txt('regülatör', lx, 1112, 15, '#ccc');
+    const vx = 80 + 560 * Math.min(1, v / mx); G.fillStyle = '#4fe3c1'; G.fillRect(vx - 2, 1052, 4, 44); txt(`istenen ${nf(v)}`, Math.min(600, vx), 1048, 15, '#4fe3c1');
+    txt(`${nf(spd, 1)} m/s`, 640, 1045, 22, '#fff', 'right'); if (locked) txt('KİLİTLENDİ · LOCKED', 360, 990, 30, '#ff4b4b');
+  }
+  if (DX.vid === 'kart') {                                       // okuyucu, mesafe, alan çubuğu
+    rr(250, 640, 220, 330, 22, '#15181b'); rr(275, 665, 170, 150, 10, '#071311');
+    const ok = R.ok, weak = R.weak, d = Math.min(v, 30), gap = 30 + d * 12, cy = 640 - gap - 140 * E(t / 1.2) + 140;
+    for (let i = 0; i < 6; i++) { const ph = (t * 1.2 + i / 6) % 1; G.strokeStyle = `rgba(79,227,193,${(1 - ph) * 0.6})`; G.lineWidth = 4; G.beginPath(); G.ellipse(360, 640, 60 + ph * 220, 18 + ph * 60, 0, Math.PI, 0); G.stroke(); }
+    rr(230, cy - 160, 260, 160, 14, '#173a42'); rr(262, cy - 115, 44, 34, 5, '#d9b04a'); txt('•••• 4821', 400, cy - 30, 20, '#cfe');
+    G.setLineDash([8, 8]); G.strokeStyle = '#ffd23f'; G.lineWidth = 3; G.beginPath(); G.moveTo(540, cy); G.lineTo(540, 640); G.stroke(); G.setLineDash([]); txt(`${nf(v)} cm`, 600, (cy + 640) / 2 + 8, 28, '#ffd23f');
+    if (t > 2.2) { if (ok) { G.fillStyle = '#2ec878'; G.beginPath(); G.arc(360, 740, 50, 0, 7); G.fill(); txt('✓', 360, 760, 56, '#06121a'); txt('ONAYLANDI', 360, 838, 24, '#cfe'); }
+      else { txt('✕', 360, 765, 70, '#ff5050'); txt(weak ? 'OKUNAMADI (sınırda)' : 'OKUNAMADI', 360, 838, 22, '#ffb0b0'); } }
+    rr(60, 1010, 600, 100, 12, 'rgba(8,12,18,.9)'); txt('ALAN GÜCÜ (karta ulaşan)', 80, 1045, 18, '#4fe3c1', 'left');
+    G.fillStyle = 'rgba(255,255,255,.12)'; G.fillRect(80, 1060, 560, 26); G.fillStyle = ok ? '#2ec878' : weak ? '#ffd23f' : '#ff5050'; G.fillRect(80, 1060, 560 * Math.min(1, R.rel / 100) * E(t / 1.5), 26);
+  }
+  if (DX.vid === 'abs') {                                        // iki şerit: ABS'li / ABS'siz
+    const maxD = Math.max(20, R.dAbs * 1.25), sx = x => 80 + 560 * Math.min(1, x / maxD), dur = 2.6, k = E(t / dur);
+    [['ABS VAR', '#2ec878', 420, true], ['ABS YOK', '#ff5050', 640, false]].forEach(([n, c, y, abs]) => {
+      G.fillStyle = '#20272f'; G.fillRect(60, y - 40, 600, 120); G.fillStyle = '#3b4652'; for (let x = 70; x < 660; x += 60) G.fillRect(x, y + 16, 30, 6);
+      txt(n, 80, y - 50, 22, c, 'left'); const dist = abs ? R.dAbs * k : R.dAbs * 0.35 * Math.min(1, t / 1.2); const x = sx(dist);
+      if (abs) { rr(x - 50, y - 18, 100, 44, 10, '#d9dce0'); G.fillStyle = '#111'; G.beginPath(); G.arc(x - 30, y + 28, 14, 0, 7); G.arc(x + 30, y + 28, 14, 0, 7); G.fill(); if (t > dur) txt(`≈ ${nf(R.dAbs)} m`, x, y - 30, 22, '#fff'); }
+      else { G.save(); G.translate(x, y + 10); G.rotate(Math.min(1.4, Math.max(0, t - 1.0) * 1.6)); rr(-50, -28, 100, 44, 10, '#d9dce0'); G.restore();
+        G.strokeStyle = '#111'; G.lineWidth = 6; G.beginPath(); G.moveTo(80, y + 40); G.lineTo(x, y + 40); G.stroke(); if (t > 2.0) txt('DEVRİLDİ', x + 40, y - 30, 22, '#ff8080'); } });
+    rr(60, 860, 600, 90, 12, 'rgba(8,12,18,.9)'); txt(`Islak yol · ${nf(v)} km/h · tepki mesafesi ≈ ${nf(R.dReact)} m`, 360, 915, 21, '#fff');
+  }
+  if (DX.vid === 'radar') {                                      // direk, dalgalar, okuma
+    G.fillStyle = '#5c636d'; G.fillRect(120, 300, 10, 520); rr(90, 290, 80, 50, 6, '#6e737b'); G.fillStyle = '#ff2b4a'; G.beginPath(); G.arc(160, 300, 6, 0, 7); G.fill();
+    const mx = 560 - Math.min(1, t / 2.5) * 300; rr(mx, 760, 90, 40, 10, '#e9ecef'); G.fillStyle = '#111'; G.beginPath(); G.arc(mx + 15, 805, 14, 0, 7); G.arc(mx + 75, 805, 14, 0, 7); G.fill();
+    for (let i = 0; i < 8; i++) { const ph = (t * 1.4 + i / 8) % 1, out = i % 2 === 0; G.strokeStyle = out ? `rgba(127,216,255,${1 - ph})` : `rgba(255,179,71,${1 - ph})`; G.lineWidth = 3;
+      G.beginPath(); if (out) G.arc(170, 320, 30 + ph * (mx - 170), -0.2, 1.1); else G.arc(mx, 780, 20 + ph * (mx - 170) * 0.8, Math.PI - 1.1, Math.PI + 0.3); G.stroke(); }
+    rr(160, 470, 400, 170, 14, '#071018'); txt(t > 1.8 ? `${nf(v)}` : '---', 360, 575, 90, R.over ? '#ff4b4b' : '#4fe3c1'); txt('km/h', 520, 620, 22, '#9ab');
+    if (t > 2.4) txt(R.over ? 'SINIR 50 · AŞILDI!' : 'SINIR 50 · TAMAM', 360, 690, 30, R.over ? '#ff4b4b' : '#2ec878');
+    rr(60, 1010, 600, 80, 12, 'rgba(8,12,18,.9)'); txt(`Ölçülen frekans farkı ≈ ${nf(R.df)} Hz (24 GHz radar)`, 360, 1060, 21, '#fff');
+  }
 }
 function conn() { ws = new WebSocket(`ws://${location.host}`);
   ws.onmessage = e => { const m = JSON.parse(e.data);
     if (m.type === 'state') { st = m; render(); }
     if (m.type === 'play') { if (curFile !== m.dosya) { curFile = m.dosya; V.src = 'videolar/' + m.dosya; } V.currentTime = 0; V.play().catch(() => {}); }
     if (m.type === 'say') { bubble(m.text); if (m.speak) { TTS.push(m.text); speakNext(); } }
-    if (m.type === 'chat') feed(m.user, m.text); };
+    if (m.type === 'chat') feed(m.user, m.text);
+    if (m.type === 'deney') startDeney(m); };
   ws.onclose = () => setTimeout(conn, 2000); }
+(function loop(n) { drawDeney(n); requestAnimationFrame(loop); })(performance.now());
 V.onended = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'video-bitti' }));
 conn();
 </script>

@@ -44,7 +44,7 @@ Bir yere takılırsanız bu dosyayı ve hata mesajını Claude'a gönderin.
    ```
    Tarayıcıda açın:
    - http://localhost:8080/sov.html → yayın ekranı (bir kez tıklayın, ses için)
-   - http://localhost:8080/panel.html → test paneli: hediye gönderin, `999` yazın, soruya A/B/C, oylamaya 1/2/3 cevap verin.
+   - http://localhost:8080/panel.html → test paneli: `HIZ 50` gibi deney yazın, hediye gönderip `VİDEO 3` yazın, soruya A/B/C, oylamaya 1/2/3 cevap verin.
    Sahte izleyicilerle kendi kendine dönen deneme için: `npm run sim`
    Kapatmak için PowerShell'de **Ctrl + C**.
 
@@ -77,33 +77,50 @@ Bir yere takılırsanız bu dosyayı ve hata mesajını Claude'a gönderin.
 ## Şov nasıl akıyor?
 
 ```
-VİDEO (≈1 dk) → BİLGİ YARIŞMASI (20 sn) → CEVAP (8 sn) → [hediye geldiyse] ÇARPIŞMA ARASI → OYLAMA (20 sn) → VİDEO …
+VİDEO → BİLGİ YARIŞMASI → CEVAP → DENEY ARASI (yazılan deneyler) → OYLAMA / hediyeyle seçilen video → VİDEO …
 ```
 
-| Aşama | Ekranda | İzleyici ne yapar | Bot ne yapar |
-|---|---|---|---|
-| **Video** | Seçilen bilgi videosu | İzler, sohbet eder, hediye atar | Hediyeyi "video bitince çarpışman oynanacak" diye kuyruğa alır |
-| **Bilgi yarışması** | O videoyla ilgili soru, A/B/C, geri sayım | Yoruma A, B ya da C yazar | İlk 3 doğru bilene 3–2–1 puan; "BİLGİ USTALARI" sıralaması |
-| **Cevap** | Doğru şık yeşil, açıklama, ilk bilenler | — | Doğru cevabı ve kazananları sesli okur |
-| **Çarpışma arası** | Hediye gönderenlerin çarpışmaları, adlarıyla | Hediye gönderen yoruma hız yazar | Sırayla çarpıştırır (en fazla 999 km/h, 300 üstü "hayali") |
-| **Oylama** | 3 video seçeneği, canlı oy çubukları | Yoruma 1, 2 ya da 3 yazar | Çok oy alanı oynatır. **99 jeton ve üstü** hediye gönderen doğrudan seçer |
+### İzleyici ne yapabileceğini nereden biliyor?
+1. **Yayına girince adıyla karşılanır:** *"Ahmet hoş geldin! Şu an Asansör videosu. Yoruma HIZ 50 yaz, kabin o hızla düşmeye
+   başlarsa ne olur? Video bitince adınla oynatırız. Hediye atıp VİDEO ve numara yazarsan istediğin video sıradaki olur."*
+2. **Ekranın üstünde komut kutusu** o videoya göre değişir (örn. **HIZ 50 yaz**).
+3. **Sağda video listesi** numaralarıyla durur (1. Asansör düşerse, 2. Kart kaç cm'den okunur …).
+4. **Altta kayan bant** tüm kuralları tekrar eder; bot 3 dakikada bir hatırlatır.
 
-**Örnek:** Halat videosu oynarken Ahmet hediye atıp `999` yazar → bot: *"Ahmet, hızın 999 kilometre oldu! Hayali hız! Çarpışman video bitince."*
-Video ve soru biter → çarpışma arasında **Ahmet → 999 km/h** oynar → sonra oylama.
+### Her videonun deneyi (ücretsiz, herkes yazabilir)
+| Video | Komut | Ne olur |
+|---|---|---|
+| Asansör | `HIZ 50` (m/s) | Halatlar kopar, kabin düşer, regülatör kilitler; "50 m/s'ye ulaşmak için 42 kat serbest düşüş gerekir, o hıza hiç ulaşamaz!" |
+| Temassız kart | `MESAFE 8` (cm) | Kart o mesafeden okutulur: ✓ ONAYLANDI ya da ✕ OKUNAMADI, alan gücü çubuğu |
+| ABS | `FREN 90` (km/h) | Islak yolda ABS'li motor kaç metrede durur, ABS'siz motor devrilir |
+| Radar | `HIZ 120` (km/h) | Radar ekranı hızı gösterir, şehir içi 50 sınırı aşıldı mı, ölçülen frekans farkı |
+| Çarpışma | `HIZ 999` (km/h) | 3D araba o hızla duvara çarpar, hasar bölgeleri ve kat karşılığı |
 
-**Her zaman çalışanlar:** girenleri selamlama, "nasıl oluyor / gerçek mi / puan nasıl" gibi sorulara cevap, takip ve paylaşım teşekkürü,
-beğeni hedefi (her 1.000 beğenide herkese bedava çarpışma), alt bantta kayan kurallar, küfür filtresi.
-**İzleyiciyi tutan şeyler:** sıradaki soruyu kaçırmama isteği, puan sıralamasında yükselme, kendi adının ekranda görünmesi, sıradaki videoyu kendisinin seçmesi.
+Sadece sayı yazmak da yeter (o anki videonun deneyi olur). Deneyler video bitince **"DENEY ARASI"**nda adıyla oynar (her arada en fazla 4).
+Aynı kişi 60 saniyede bir deney yazabilir.
+
+### Hediye ne kazandırır?
+- **Deneyi sıranın en önüne geçer** (5 dakika boyunca öncelikli).
+- **`VİDEO 3`** yazarsa sıradaki video onun seçimi olur (oylama atlanır).
+- Oylama sırasında **99 jeton ve üstü** hediye oylamayı doğrudan kazandırır.
+- Adı **"EN ÇOK DESTEK"** listesine girer.
+
+### Bilgi yarışması
+Her videodan sonra o videonun sorusu: yoruma **A / B / C**. İlk 3 doğru bilen 3–2–1 puan alır, **"BİLGİ USTALARI"** listesine girer.
+
+### Her zaman
+Selamlama, "nasıl oluyor / gerçek mi / puan / sıradaki video" sorularına cevap, takip–paylaşım teşekkürü,
+beğeni hedefi (her 1.000 beğenide herkese bedava çarpışma), küfür filtresi.
 
 ## Ayarlar (`config.json`)
 
 | Ayar | Anlamı |
 |---|---|
 | `videolar` | Yayında dönecek videolar (dosya adı, başlık, süre) |
-| `hediyeHizlari` | `[jeton, hız]` eşleşmeleri. Örn. `[30, 100]` → 30 jeton ve üstü 100 km/h |
+| `deneyler` | Her videonun komutu, birimi, alt-üst sınırı ve örnek değeri |
+| `deneyArasiMaks`, `kisiBasiBekleme` | Bir arada en fazla kaç deney, kişi başı bekleme (sn) |
 | `soruSuresiSn`, `oylamaSuresiSn` | Soru ve oylama süreleri |
 | `oylamaKazandiranJeton` | Oylamayı doğrudan kazandıran hediye büyüklüğü (99) |
-| `hizDegistirmeSn` | Hediyeden sonra yoruma hız yazma süresi |
 | `sorular.json` | Her videonun bilgi yarışması soruları (her seferinde rastgele biri) |
 | `begeniHedefi` | Bedava çarpışma için beğeni sayısı |
 | `otomatikMesajlar`, `otomatikMesajDk` | Hatırlatma mesajları ve sıklığı |

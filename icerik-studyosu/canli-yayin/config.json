@@ -59,9 +59,10 @@
       "anahtar": [
         "nasıl",
         "nasil",
-        "ne yapmam"
+        "ne yapmam",
+        "ne yazay"
       ],
-      "cevap": "hediye gönderince video bitince araban duvara çarpıyor. Hediyeden sonra yoruma kendi hızını yazabilirsin."
+      "cevap": "ekrandaki komutu yaz: mesela HIZ 50. Video bitince senin deneyin adınla oynar. Hediye atanın deneyi öne geçer."
     },
     {
       "anahtar": [
@@ -69,16 +70,24 @@
         "gercek mi",
         "oyun mu"
       ],
-      "cevap": "bu bir fizik simülasyonu. Hızlar ve kat karşılıkları gerçek fizik formülüyle hesaplanıyor."
+      "cevap": "deneyler gerçek fizik formülleriyle hesaplanıyor, görüntüler canlandırma."
     },
     {
       "anahtar": [
-        "kaç km",
-        "kac km",
-        "hız",
-        "hiz"
+        "puan",
+        "sıralama",
+        "siralama"
       ],
-      "cevap": "en fazla 999 kilometre deneyebilirsin. 300'ün üstü hayali hız olarak gösteriliyor."
+      "cevap": "videodan sonraki soruyu ilk bilenler puan alıyor, en çok puan alan Bilgi Ustası olur."
+    },
+    {
+      "anahtar": [
+        "hangi video",
+        "sıradaki",
+        "video seç",
+        "videolar"
+      ],
+      "cevap": "videolar ekranın sağında. Hediye atıp VİDEO ve numarasını yazarsan istediğin video sıradaki olur, yoksa oylamayla seçiyoruz."
     },
     {
       "anahtar": [
@@ -89,34 +98,19 @@
     },
     {
       "anahtar": [
-        "puan",
-        "nasıl kazan",
-        "sıralama"
-      ],
-      "cevap": "her videodan sonra gelen soruyu ilk bilenler puan alıyor. En çok puan alan Bilgi Ustası olur!"
-    },
-    {
-      "anahtar": [
-        "hangi video",
-        "sıradaki"
-      ],
-      "cevap": "sıradaki videoyu oylamayla siz seçiyorsunuz. Büyük hediye gönderen doğrudan seçer!"
-    },
-    {
-      "anahtar": [
         "merhaba",
         "selam",
         "sa "
       ],
-      "cevap": "hoş geldin! Videodan sonraki soruyu kaçırma."
+      "cevap": "hoş geldin! Ekrandaki komutu yaz, deneyin video bitince adınla oynasın."
     }
   ],
   "otomatikMesajlar": [
-    "Videodan sonra soru geliyor, ilk bilen en çok puanı alır!",
-    "Hediye gönder, video bitince senin hızınla araba duvara çarpsın. En fazla 999 km/h!",
-    "Sıradaki videoyu oylamayla sen seçeceksin, 99 jeton ve üstü hediye doğrudan seçtirir.",
-    "Takip et, her hafta yeni bilgi videosu geliyor.",
-    "Beğeni hedefine ulaşınca herkese bedava çarpışma!"
+    "Ekrandaki komutu yaz, video bitince senin deneyin adınla oynasın!",
+    "Hediye atanın deneyi sıranın önüne geçer.",
+    "Hediye atıp VİDEO ve numara yazarsan sıradaki videoyu sen seçersin.",
+    "Videodan sonra soru var, ilk bilen en çok puanı alır!",
+    "Takip et, her hafta yeni bilgi videosu geliyor."
   ],
   "videolar": [
     {
@@ -155,9 +149,55 @@
   "oylamaSuresiSn": 20,
   "oylamaKazandiranJeton": 99,
   "hizDegistirmeSn": 120,
-  "hosgeldinEki": [
-    "Videodan sonra soru var, bilen puan kazanıyor!",
-    "Hediye gönder, video bitince araban duvara çarpsın!",
-    "Sıradaki videoyu oylamayla sen seçeceksin!"
-  ]
+  "hosgeldinEki": [],
+  "deneyler": {
+    "asansor": {
+      "komut": "HIZ",
+      "birim": "m/s",
+      "min": 1,
+      "max": 100,
+      "ornek": 50,
+      "kisa": "kabin o hızla düşmeye başlarsa ne olur?",
+      "etiket": "Asansör düşerse"
+    },
+    "kart": {
+      "komut": "MESAFE",
+      "birim": "cm",
+      "min": 0,
+      "max": 100,
+      "ornek": 8,
+      "kisa": "kart o mesafeden okunur mu?",
+      "etiket": "Kart kaç cm'den okunur"
+    },
+    "abs": {
+      "komut": "FREN",
+      "birim": "km/h",
+      "min": 10,
+      "max": 300,
+      "ornek": 90,
+      "kisa": "ıslak yolda ABS'li ve ABS'siz fren karşılaştırması",
+      "etiket": "ABS ile fren"
+    },
+    "radar": {
+      "komut": "HIZ",
+      "birim": "km/h",
+      "min": 5,
+      "max": 400,
+      "ornek": 120,
+      "kisa": "radar senin hızını nasıl ölçer, sınırı aştın mı?",
+      "etiket": "Radar ölçümü"
+    },
+    "carpisma": {
+      "komut": "HIZ",
+      "birim": "km/h",
+      "min": 5,
+      "max": 999,
+      "ornek": 999,
+      "kisa": "araba o hızla duvara çarpar!",
+      "etiket": "Duvara çarpış"
+    }
+  },
+  "deneyArasiMaks": 4,
+  "deneySuresiSn": 10,
+  "kisiBasiBekleme": 60
 }
