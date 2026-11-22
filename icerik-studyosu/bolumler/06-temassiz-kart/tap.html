@@ -153,11 +153,11 @@ window.renderAt = function (t, cover) {
     const d = lerp(0.6, 0.12, ease(lt / 3)); placeCard(d); xray(1); const on = lt > 0.3; fieldAnim(t, on, ease(lt / 0.6)); const ind = lt > 5.8; current(t, ind, 1 + (lt - 5.8));
     cam = [1.15, 1.45, 1.9]; look = [0, 1.0, 0.35]; fov = 36;
     camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
-    if (lt > 1.0) label(pos, [0, 1.12, 0.3], '13,56 MHz MANYETİK ALAN', '13.56 MHz magnetic field', -40, 160);
+    if (lt > 1.0) label(pos, [0, 1.12, 0.3], '13,56 MHz MANYETİK ALAN', '13.56 MHz magnetic field', -40, -150);
     if (ind) label(card, [CW / 2, 0, 0], 'İNDÜKSİYON AKIMI', 'induced current', -60, 110);
   } else if (sh.id === 4) {                // çip uyanır + cevap
     placeCard(0.12); xray(1); fieldAnim(t, true, 1); current(t, true, 2); chipGlow.scale.setScalar(0.12 + 0.03 * Math.sin(t * 20));
-    const resp = lt > 6.0; if (resp) back.forEach((m, i) => { const ph = ((t * 2.4 + i / back.length) % 1); const bit = Math.floor(t * 8 + i) % 3 !== 0; m.position.set(0, 1.12, 0.12 + 0.12 - ph * 0.12); m.scale.setScalar(1.0 - ph * 0.5); m.material.opacity = bit ? (1 - ph) * 0.9 : 0.08; });
+    const L6 = TL.lines.find(l => l.id === 'L6'); const resp = t > L6.start + 0.2; if (resp) back.forEach((m, i) => { const ph = ((t * 2.4 + i / back.length) % 1); const bit = Math.floor(t * 8 + i) % 3 !== 0; m.position.set(0, 1.12, 0.12 + 0.12 - ph * 0.12); m.scale.setScalar(1.0 - ph * 0.5); m.material.opacity = bit ? (1 - ph) * 0.9 : 0.08; });
     const c = card.position; cam = [c.x - 0.75, c.y + 0.55, c.z + 1.25]; look = [c.x - 0.1, c.y, c.z - 0.05]; fov = 36;
     camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
     if (lt > 0.6) label(card, [-0.26, 0.06, 0], 'ÇİP UYANDI', 'chip powered', 0, -90);

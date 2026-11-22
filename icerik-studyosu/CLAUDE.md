@@ -71,6 +71,24 @@ Her yeni videoda öncekilerden öğren.
 10. **Canlı yayın:** Döngüyle önceden kayıtlı video oynatan yayın önerilmez (TikTok/YouTube kuralları).
    Uygun model: izleyici hediyeleriyle canlı tetiklenen etkileşimli simülasyon.
 
+## ETKİLEŞİM TAKTİKLERİ (başarılı Türk kanallarından çıkarıldı, ör. meraklimotorcu)
+11. **Kapanışta fikir sorusu:** Videonun bilgisiyle bağlantılı, taraf tutturan bir soru sor.
+    Örn. "Tek tekerin cezası 46.000 TL. Sence bu ceza az mı, çok mu?" — "Sence de böyle mi? Eklemek istediğin var mı?"
+12. **Kişiye gönderme:** Konuya özel "bunu … arkadaşına gönder" (ör. "tek teker yapan arkadaşına gönder").
+    Gerekirse "yorumlarda arkadaşını etiketle". Genel "paylaş" yerine **belirli bir kişiyi** hedefle.
+13. **Sonraki konuyu izleyici seçsin:** Sonda iki seçenek sun: "Sıradaki video: A mı, B mi? Yorumlara yaz."
+    Hem yorum toplar hem konu bulmayı kolaylaştırır; gelen yorumlar bir sonraki konu listesine eklenir.
+14. **Tartışma serileri:** "Suçlu kim?", "Kim hatalı?", "A mı B mi?" gibi taraf tutturan, seri hâline gelen formatlar
+    (o kanalda en çok izlenenler bunlar). Kural/ceza/hukuk bilgisi verilecekse güncel kaynaktan doğrula.
+15. **Somut sayı kancası:** Başlık ve kapakta somut, şaşırtan bir sayı ("46.000 TL", "2 kat", "13 milyon").
+16. **Kapak düzeni:** Üstte küçük etiket satırı ("• YENİ KANUN · 2026"), altında 2 satır büyük başlık
+    (1. satır beyaz, 2. satır vurgu rengi), ana nesne net, yazılar güvenli orta alanda.
+17. Çağrılar bıktırmayacak kadar kısa ve doğal: videonun içinde en fazla 1 etiket + kapanışta 1 soru + 1 gönderme çağrısı.
+
+## TESLİM FORMATI (her video için klasör/zip)
+`video.mp4` (1080×1920) · `kapak.jpg` · `paket.md` içinde: başlık (+2 alternatif), YouTube/Instagram/TikTok açıklamaları,
+**sabitlenecek yorum** metni (yorum toplamak için), hashtag ve YouTube etiketleri, anahtar kelimeler, kaynaklar.
+
 ## Teknik üretim hattı (özet)
 - 3D: three.js r160 (`npm i three@0.160.0`), Playwright + Chromium (SwiftShader) ile kare kare render, ffmpeg ile birleştirme.
 - Ses: `pipeline/build_voice.py <voice_id> <tempo> [yeniden_üretilecek_satırlar]` → `lines.json`'dan seslendirme + kelime

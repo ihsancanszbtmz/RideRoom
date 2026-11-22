@@ -47,3 +47,9 @@ okuyucunun alanını hafifçe değiştirir. Peki biri bilgilerini kopyalarsa? He
 - Her işlem için benzersiz kriptogram, çalınan verinin başka işlemde kullanılamaması: Mastercard Contactless Security Fact Sheet (2015), Secure Technology Alliance Contactless Payment Security FAQ.
 - Çalışma mesafesi kaynaklarda net değil (0–10 cm) → videoda santim verilmedi.
 - Temassız ödeme limiti ülkeye ve döneme göre değiştiği için videoda verilmedi.
+
+## Sabitlenecek yorum (yorum toplamak için)
+Sıradaki videoyu siz seçin 👇
+🅰️ Uçak modunu açmazsan uçağa ne olur?
+🅱️ Trafik ışığı geldiğini nasıl anlıyor?
+Yorumlara A ya da B yaz, en çok oy alan çekilecek!
