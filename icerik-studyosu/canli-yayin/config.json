@@ -33,9 +33,7 @@
   ],
   "minHiz": 5,
   "maxHiz": 999,
-  "yorumlaHizSuresiSn": 90,
   "carpismaSuresiSn": 13,
-  "bostaDenemeSn": 75,
   "begeniHedefi": 1000,
   "hosgeldinAraligiSn": 12,
   "otomatikMesajDk": 3,
@@ -63,7 +61,7 @@
         "nasil",
         "ne yapmam"
       ],
-      "cevap": "hediye gönderince araba hediyenin büyüklüğüne göre duvara çarpıyor. Hediyeden sonra yoruma kendi hızını da yazabilirsin."
+      "cevap": "hediye gönderince video bitince araban duvara çarpıyor. Hediyeden sonra yoruma kendi hızını yazabilirsin."
     },
     {
       "anahtar": [
@@ -91,19 +89,75 @@
     },
     {
       "anahtar": [
+        "puan",
+        "nasıl kazan",
+        "sıralama"
+      ],
+      "cevap": "her videodan sonra gelen soruyu ilk bilenler puan alıyor. En çok puan alan Bilgi Ustası olur!"
+    },
+    {
+      "anahtar": [
+        "hangi video",
+        "sıradaki"
+      ],
+      "cevap": "sıradaki videoyu oylamayla siz seçiyorsunuz. Büyük hediye gönderen doğrudan seçer!"
+    },
+    {
+      "anahtar": [
         "merhaba",
         "selam",
         "sa "
       ],
-      "cevap": "hoş geldin! Hediye gönder, arabayı sen çarpıştır."
+      "cevap": "hoş geldin! Videodan sonraki soruyu kaçırma."
     }
   ],
   "otomatikMesajlar": [
-    "Hediye gönder, araba senin hızınla duvara çarpsın! Hediyeden sonra yoruma hızını yaz.",
-    "Gül 25, büyük hediyeler 100 ve üstü kilometre. En fazla 999 kilometre!",
+    "Videodan sonra soru geliyor, ilk bilen en çok puanı alır!",
+    "Hediye gönder, video bitince senin hızınla araba duvara çarpsın. En fazla 999 km/h!",
+    "Sıradaki videoyu oylamayla sen seçeceksin, 99 jeton ve üstü hediye doğrudan seçtirir.",
     "Takip et, her hafta yeni bilgi videosu geliyor.",
-    "Beğeni hedefine ulaşınca herkese bedava çarpışma var!",
-    "Sence en tehlikeli hız kaç? Yorumlara yaz."
+    "Beğeni hedefine ulaşınca herkese bedava çarpışma!"
   ],
-  "hizSecimSn": 8
+  "videolar": [
+    {
+      "id": "asansor",
+      "dosya": "asansor.mp4",
+      "baslik": "Asansörün halatı koparsa düşer misin?",
+      "sure": 57
+    },
+    {
+      "id": "kart",
+      "dosya": "kart.mp4",
+      "baslik": "Temassız kart pilsiz nasıl çalışıyor?",
+      "sure": 53
+    },
+    {
+      "id": "abs",
+      "dosya": "abs.mp4",
+      "baslik": "ABS nasıl çalışır?",
+      "sure": 88
+    },
+    {
+      "id": "radar",
+      "dosya": "radar.mp4",
+      "baslik": "Radar hızını nasıl ölçer?",
+      "sure": 51
+    },
+    {
+      "id": "carpisma",
+      "dosya": "carpisma.mp4",
+      "baslik": "Araba duvara 25–100 km/h çarparsa",
+      "sure": 61
+    }
+  ],
+  "soruSuresiSn": 20,
+  "cevapGosterSn": 8,
+  "oylamaSuresiSn": 20,
+  "oylamaKazandiranJeton": 99,
+  "hizDegistirmeSn": 120,
+  "hosgeldinEki": [
+    "Videodan sonra soru var, bilen puan kazanıyor!",
+    "Hediye gönder, video bitince araban duvara çarpsın!",
+    "Sıradaki videoyu oylamayla sen seçeceksin!"
+  ]
 }

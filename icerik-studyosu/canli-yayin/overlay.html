@@ -350,7 +350,8 @@ window.renderAt = function (t) {
 };
 
 /* ================= CANLI YAYIN KATMANI ================= */
-const LIVE = { cur: null, start: 0 };
+const LIVE = { cur: null, start: 0 }; const EMBED = location.search.includes('embed');
+if (EMBED) document.querySelectorAll('#live-top,#queue,#leaders,#idle,#feed,#bubble,#likebar').forEach(e => e.style.display = 'none');
 const LM = [[369, 'Çamlıca Kulesi'], [828, 'Burj Khalifa'], [2543, 'Uludağ zirvesi'], [3917, 'Erciyes zirvesi'], [5137, 'Ağrı Dağı zirvesi']];
 function eqText(v) { const ms = v / 3.6, h = ms * ms / 19.62;
   if (h < 3) return [`≈ like falling from ${h.toFixed(1)} m`, `≈ ${h.toFixed(1).replace('.', ',')} m yükseklikten düşmek gibi`];
@@ -384,14 +385,16 @@ function startCrash(m) { SEG[0] = makeSeg(m.speed); LIVE.cur = m; LIVE.start = p
   const w = $('who'); w.querySelector('span').innerHTML = `<b>${m.user}</b> → ${m.speed} km/h${m.speed > 300 ? '<i>HAYALİ HIZ · IMAGINARY SPEED</i>' : ''}`; w.style.opacity = 1; }
 function connect() { const ws = new WebSocket(`ws://${location.host}`);
   ws.onmessage = e => { const m = JSON.parse(e.data);
-    if (m.type === 'crash') startCrash(m); if (m.type === 'state') setState(m); if (m.type === 'chat') feed(m.user, m.text);
-    if (m.type === 'say') { bubble(m.text); if (m.speak) { TTS.push(m.text); speakNext(); } } };
+    if (m.type === 'crash') startCrash(m); if (m.type === 'state' && !EMBED) setState(m); if (m.type === 'chat' && !EMBED) feed(m.user, m.text);
+    if (!EMBED && m.type === 'say') { bubble(m.text); if (m.speak) { TTS.push(m.text); speakNext(); } } };
   ws.onclose = () => setTimeout(connect, 2000); }
 connect();
 let idleT = 0, lastF = performance.now();
 function frame(now) { const dt = Math.min(0.1, (now - lastF) / 1000); lastF = now;
-  if (LIVE.cur) { const lt = (now - LIVE.start) / 1000; if (lt > SL) { LIVE.cur = null; $('who').style.opacity = 0; } else window.renderAt(INTRO + lt); }
-  if (!LIVE.cur) { idleT += dt; window.__idleA = idleT; window.renderAt(1.0); }
+  const minGap = 1000 / (window.FPS_LIMIT || 30);
+  if (now - (frame.lastR || 0) >= minGap) { frame.lastR = now;
+    if (LIVE.cur) { const lt = (now - LIVE.start) / 1000; if (lt > SL) { LIVE.cur = null; $('who').style.opacity = 0; } else window.renderAt(INTRO + lt); }
+    if (!LIVE.cur && !EMBED) { idleT += dt; window.__idleA = idleT; window.renderAt(1.0); } }
   $('idle').style.opacity = LIVE.cur ? 0 : 1;
   if (bubbleT && now > bubbleT) { $('bubble').style.opacity = 0; bubbleT = 0; }
   requestAnimationFrame(frame); }

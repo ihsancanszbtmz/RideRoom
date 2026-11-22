@@ -1,0 +1,40 @@
+{
+  "asansor": {
+    "baslik": "Asansörün halatı koparsa düşer misin?",
+    "sorular": [
+      { "soru": "Bir asansörde genelde kaç çelik halat var?", "secenek": ["1", "4–8", "20 ve üstü"], "dogru": "B", "aciklama": "Genelde 4 ila 8 halat var, çoğu zaman tek biri bile kabini taşır." },
+      { "soru": "Kabin fazla hızlanınca onu ne durdurur?", "secenek": ["Fren takozları", "Paraşüt", "Hava yastığı"], "dogru": "A", "aciklama": "Hız regülatörü halatı kilitler, fren takozları raylara kenetlenir." },
+      { "soru": "Güvenlik frenini halkın önünde kim gösterdi?", "secenek": ["Edison", "Elisha Otis", "Tesla"], "dogru": "B", "aciklama": "Elisha Otis 1850'lerde halatı kestirerek gösterdi." }
+    ]
+  },
+  "kart": {
+    "baslik": "Temassız kart pilsiz nasıl çalışıyor?",
+    "sorular": [
+      { "soru": "Temassız kart enerjisini nereden alır?", "secenek": ["İçindeki pilden", "Okuyucunun manyetik alanından", "Güneş ışığından"], "dogru": "B", "aciklama": "Okuyucunun alanı karttaki bobinde elektrik üretir: indüksiyon." },
+      { "soru": "Karttaki anten nerede?", "secenek": ["Çipin içinde", "Kartın kenarlarında", "Manyetik şeritte"], "dogru": "B", "aciklama": "İnce bir tel bobini kartın kenarlarını dolaşır." },
+      { "soru": "Kopyalanan ödeme kodu ikinci kez çalışır mı?", "secenek": ["Evet", "Hayır", "Sadece gece"], "dogru": "B", "aciklama": "Her ödemede tek kullanımlık şifreli kod üretilir." }
+    ]
+  },
+  "abs": {
+    "baslik": "ABS nasıl çalışır?",
+    "sorular": [
+      { "soru": "ABS olmayan motorda sert frende ön tekerlek ne olur?", "secenek": ["Kilitlenir", "Hızlanır", "Havalanır"], "dogru": "A", "aciklama": "Kilitli tekerlek yön veremez, motor dengesini kaybeder." },
+      { "soru": "ABS tekerleğin kilitlendiğini neyle anlar?", "secenek": ["Kamera", "Hız sensörü", "Mikrofon"], "dogru": "B", "aciklama": "Dişli halka ve hız sensörü dönüş hızını ölçer." },
+      { "soru": "AB'de 125 cc üstü yeni motorlarda ABS ne zamandan beri zorunlu?", "secenek": ["2006", "2016", "2026"], "dogru": "B", "aciklama": "2016'dan beri zorunlu." }
+    ]
+  },
+  "radar": {
+    "baslik": "Radar hızını nasıl ölçer?",
+    "sorular": [
+      { "soru": "Radar hızı hangi etkiyle ölçer?", "secenek": ["Doppler etkisi", "Fotoğraf", "GPS"], "dogru": "A", "aciklama": "Dönen dalganın frekans farkından hız hesaplanır." },
+      { "soru": "Yaklaşan ambulansın sireni nasıl duyulur?", "secenek": ["Daha kalın", "Daha tiz", "Hiç değişmez"], "dogru": "B", "aciklama": "Ses dalgaları önünde sıkışır, frekans artar." }
+    ]
+  },
+  "carpisma": {
+    "baslik": "Araba duvara 25–100 km/h çarparsa",
+    "sorular": [
+      { "soru": "100 km/h ile çarpmak kaçıncı kattan düşmek gibi?", "secenek": ["3. kat", "7. kat", "13. kat"], "dogru": "C", "aciklama": "Yaklaşık 39 metre, 13. kat." },
+      { "soru": "Hız 2 katına çıkınca çarpma enerjisi kaç katına çıkar?", "secenek": ["2", "4", "8"], "dogru": "B", "aciklama": "Enerji hızın karesiyle artar." }
+    ]
+  }
+}

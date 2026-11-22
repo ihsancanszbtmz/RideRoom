@@ -1,0 +1,102 @@
+<!doctype html><meta charset="utf-8"><title>Biliyor muydun? – Canlı Şov</title>
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#05080c;font-family:"Segoe UI","DejaVu Sans",sans-serif;color:#fff}
+#vid,#crash{position:absolute;inset:0;width:720px;height:1280px;border:0}
+#vid{object-fit:cover;background:#000;transition:filter .5s}
+#vid.dim{filter:brightness(.3) blur(3px)}
+#crash{display:none}
+.top{position:absolute;left:14px;right:14px;top:12px;display:flex;align-items:center;gap:10px;font-weight:bold;font-size:20px;z-index:10}
+.top .live{background:#ff2b4a;padding:3px 10px;border-radius:6px;font-size:16px;letter-spacing:.08em}
+.top .vw{margin-left:auto;font-size:16px;opacity:.85}
+#phase{position:absolute;left:14px;top:48px;z-index:10;font-size:15px;font-weight:bold;background:rgba(8,12,18,.7);padding:4px 10px;border-radius:6px;color:#ffd23f}
+/* kart paneli (soru / oylama / tablo) */
+#card{position:absolute;left:28px;right:28px;top:330px;z-index:12;background:rgba(8,12,18,.93);border:2px solid #ffd23f;border-radius:18px;padding:22px;display:none;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+#card h2{margin:0 0 6px;font-size:16px;letter-spacing:.14em;color:#ffd23f}
+#card h3{margin:0 0 16px;font-size:31px;line-height:1.2}
+.opt{display:flex;align-items:center;gap:14px;margin:10px 0;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.07);font-size:25px;font-weight:bold;position:relative;overflow:hidden}
+.opt b{flex:none;width:44px;height:44px;border-radius:10px;background:#ffd23f;color:#111;display:flex;align-items:center;justify-content:center;font-size:24px}
+.opt .bar{position:absolute;left:0;top:0;bottom:0;background:rgba(79,227,193,.22);z-index:0}
+.opt span,.opt b,.opt i{position:relative;z-index:1}.opt i{margin-left:auto;font-style:normal;font-size:20px;opacity:.85}
+.opt.ok{background:rgba(46,200,120,.35);outline:3px solid #2ec878}.opt.no{opacity:.45}
+#card .hint{margin-top:12px;font-size:19px;opacity:.85;text-align:center}
+#card .timer{position:absolute;right:20px;top:18px;font-size:26px;font-weight:bold;color:#4fe3c1}
+#card .exp{margin-top:12px;font-size:21px;line-height:1.35;color:#cfeee6}
+#card .win{margin-top:10px;font-size:20px;color:#ffd23f}
+/* yan paneller */
+.side{position:absolute;bottom:120px;width:300px;z-index:10;background:rgba(8,12,18,.72);border-radius:12px;padding:8px 12px;font-size:16px}
+.side h4{margin:0 0 4px;font-size:13px;letter-spacing:.1em;color:#ffd23f}
+.side div{display:flex;justify-content:space-between;white-space:nowrap;overflow:hidden;padding:1px 0}
+#gifters{left:12px}#points{right:12px}#points h4{color:#4fe3c1}
+#queue{position:absolute;left:12px;top:84px;z-index:10;font-size:15px;background:rgba(8,12,18,.66);border-radius:10px;padding:6px 10px;max-width:340px;display:none}
+#feed{position:absolute;right:12px;top:84px;width:300px;z-index:9;font-size:15px}
+#feed div{background:rgba(8,12,18,.55);border-radius:8px;padding:3px 8px;margin-top:4px}#feed b{color:#4fe3c1}
+#bubble{position:absolute;left:24px;right:24px;bottom:260px;z-index:14;background:#fff;color:#0a1118;border-radius:16px;padding:12px 16px;font-weight:bold;font-size:21px;line-height:1.35;opacity:0;transition:opacity .3s}
+#likebar{position:absolute;left:24px;right:24px;bottom:66px;height:36px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;z-index:10}
+#likebar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#ff3b5c,#ffd23f)}
+#likebar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:17px;text-shadow:0 1px 4px #000}
+#ticker{position:absolute;left:0;right:0;bottom:16px;height:40px;z-index:10;background:#ffd23f;color:#111;font-weight:bold;font-size:19px;display:flex;align-items:center;overflow:hidden;white-space:nowrap}
+#ticker span{display:inline-block;padding-left:100%;animation:tick 28s linear infinite}
+@keyframes tick{to{transform:translateX(-100%)}}
+#start{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:bold;cursor:pointer;text-align:center;padding:40px}
+</style>
+<video id="vid" playsinline></video>
+<iframe id="crash" src="overlay.html?embed=1"></iframe>
+<div class="top"><span class="live">● CANLI</span><span>Biliyor muydun?</span><span class="vw" id="vw"></span></div>
+<div id="phase"></div>
+<div id="queue"></div>
+<div id="feed"></div>
+<div id="card"></div>
+<div class="side" id="gifters"><h4>EN ÇOK DESTEK</h4></div>
+<div class="side" id="points"><h4>BİLGİ USTALARI</h4></div>
+<div id="bubble"></div>
+<div id="likebar"><i></i><span></span></div>
+<div id="ticker"><span>🎁 Hediye gönder → video bitince araban senin hızınla duvara çarpar (yoruma hızını yaz, en fazla 999 km/h) &nbsp;•&nbsp; ❓ Videodan sonra soru: ilk bilen en çok puanı alır &nbsp;•&nbsp; 🗳️ Sıradaki videoyu oylamayla sen seç &nbsp;•&nbsp; ❤️ Beğeni hedefinde herkese bedava çarpışma &nbsp;•&nbsp; ➕ Takip et, her hafta yeni bilgi videosu</span></div>
+<div id="start">Başlatmak için bir kez tıklayın<br><small style="font-size:18px;opacity:.7">(tarayıcı sesli oynatmaya ancak tıklamayla izin veriyor; OBS / LIVE Studio'da gerekmez)</small></div>
+<script>
+const $ = id => document.getElementById(id), V = $('vid'), CR = $('crash');
+const esc = s => String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+let ws, st = {}, curFile = '';
+// tarayıcı otomatik oynatma izni: OBS/LIVE Studio içinde direkt başlar
+V.muted = false; V.play().catch(() => {}); setTimeout(() => { if (!navigator.userActivation || navigator.userActivation.hasBeenActive || /OBS|TikTok/i.test(navigator.userAgent)) $('start').style.display = 'none'; }, 50);
+$('start').onclick = () => { $('start').style.display = 'none'; V.play().catch(() => {}); };
+if (/OBS|TikTok|LIVE/i.test(navigator.userAgent) || location.hash === '#oto') $('start').style.display = 'none';
+// sesli okuma
+const TTS = []; let speaking = false;
+function speakNext() { if (speaking || !TTS.length || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(TTS.shift()); u.lang = 'tr-TR'; u.rate = 1.05;
+  const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('tr')); if (v) u.voice = v; speaking = true; V.volume = 0.35;
+  u.onend = u.onerror = () => { speaking = false; if (!TTS.length) V.volume = 1; speakNext(); }; speechSynthesis.speak(u); }
+let bT = 0; function bubble(t) { $('bubble').textContent = t; $('bubble').style.opacity = 1; clearTimeout(bT); bT = setTimeout(() => $('bubble').style.opacity = 0, Math.max(4500, t.length * 75)); }
+function feed(u, t) { const f = $('feed'), d = document.createElement('div'); d.innerHTML = `<b>${esc(u)}</b> ${esc(t)}`; f.appendChild(d); while (f.children.length > 5) f.firstChild.remove(); }
+const L = 'ABC';
+function render() {
+  const s = st, c = $('card'); const P = { video: '▶ VİDEO', soru: '❓ BİLGİ YARIŞMASI', cevap: '✅ CEVAP', carpisma: '💥 ÇARPIŞMA ARASI', oylama: '🗳️ OYLAMA' };
+  $('phase').textContent = (P[s.phase] || '') + (s.video && s.phase === 'video' ? ' · ' + s.video.baslik : '');
+  $('vw').textContent = s.viewers ? '👁 ' + s.viewers : '';
+  V.classList.toggle('dim', s.phase !== 'video'); if (s.phase !== 'video' && !V.paused) V.pause();
+  CR.style.display = s.phase === 'carpisma' ? 'block' : 'none'; V.style.visibility = s.phase === 'carpisma' ? 'hidden' : 'visible';
+  if (s.phase === 'soru' || s.phase === 'cevap') { const q = s.quiz; c.style.display = 'block';
+    c.innerHTML = `<h2>BİLGİ YARIŞMASI</h2>${s.phase === 'soru' ? `<div class="timer">⏱ ${s.left}</div>` : ''}<h3>${esc(q.soru)}</h3>` +
+      q.secenek.map((o, i) => `<div class="opt ${q.dogru ? (q.dogru === L[i] ? 'ok' : 'no') : ''}"><b>${L[i]}</b><span>${esc(o)}</span></div>`).join('') +
+      (s.phase === 'soru' ? `<div class="hint">Yoruma <b>A</b>, <b>B</b> ya da <b>C</b> yaz · ${q.toplam} kişi cevapladı</div>`
+        : `<div class="exp">${esc(q.aciklama)}</div><div class="win">${q.kazananlar.length ? '🏆 İlk bilenler: ' + q.kazananlar.map(esc).join(', ') : 'Bu sefer bilen olmadı!'}</div>`); }
+  else if (s.phase === 'oylama') { const v = s.vote, tot = v.oy.reduce((a, b) => a + b, 0) || 1; c.style.display = 'block';
+    c.innerHTML = `<h2>SIRADAKİ VİDEOYU SEÇ</h2><div class="timer">⏱ ${s.left}</div><h3>Yoruma numara yaz!</h3>` +
+      v.secenek.map((o, i) => `<div class="opt"><div class="bar" style="width:${v.oy[i] / tot * 100}%"></div><b>${i + 1}</b><span>${esc(o)}</span><i>${v.oy[i]} oy</i></div>`).join('') +
+      `<div class="hint">${v.zorla ? '🎁 ' + esc(v.zorla.user) + ' büyük hediyeyle seçiyor!' : '🎁 99 jeton ve üstü hediye gönderen doğrudan seçer'}</div>`; }
+  else c.style.display = 'none';
+  const q = $('queue'); if (s.crashQ && s.crashQ.length && s.phase !== 'carpisma') { q.style.display = 'block'; q.innerHTML = '💥 Video bitince: ' + s.crashQ.map(x => `<b>${esc(x.user)}</b> ${x.speed}`).join(' · '); } else q.style.display = 'none';
+  $('gifters').innerHTML = '<h4>EN ÇOK DESTEK</h4>' + (s.gifters.length ? s.gifters.map(([n, v], i) => `<div><span>${i + 1}. ${esc(n)}</span><b>${v}</b></div>`).join('') : '<div style="opacity:.6">İlk sen ol!</div>');
+  $('points').innerHTML = '<h4>BİLGİ USTALARI</h4>' + (s.points.length ? s.points.map(([n, v], i) => `<div><span>${i + 1}. ${esc(n)}</span><b>${v} puan</b></div>`).join('') : '<div style="opacity:.6">Soruyu bil, buraya gir!</div>');
+  const done = s.likeGoal - (s.likeNext - s.likes); $('likebar').querySelector('i').style.width = Math.max(0, Math.min(100, done / s.likeGoal * 100)) + '%';
+  $('likebar').querySelector('span').textContent = `♥ Beğeni hedefi ${Math.max(0, done)} / ${s.likeGoal} → bedava çarpışma`;
+}
+function conn() { ws = new WebSocket(`ws://${location.host}`);
+  ws.onmessage = e => { const m = JSON.parse(e.data);
+    if (m.type === 'state') { st = m; render(); }
+    if (m.type === 'play') { if (curFile !== m.dosya) { curFile = m.dosya; V.src = 'videolar/' + m.dosya; } V.currentTime = 0; V.play().catch(() => {}); }
+    if (m.type === 'say') { bubble(m.text); if (m.speak) { TTS.push(m.text); speakNext(); } }
+    if (m.type === 'chat') feed(m.user, m.text); };
+  ws.onclose = () => setTimeout(conn, 2000); }
+V.onended = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'video-bitti' }));
+conn();
+</script>
