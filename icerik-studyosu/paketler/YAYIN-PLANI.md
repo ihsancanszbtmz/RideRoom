@@ -82,13 +82,7 @@ görünürlük: Zamanla → [TARİH] 19:00. Kaydetmeden önce bana göster.
 
 ### Gün 6 – (yeni video: Yağmurda en kaygan yer) – hazırlanacak
 
-### Gün 7 – Jelly Soft 0% → 100%
-- **Dosya:** jelly-soft-0-100.mp4
-- **Başlık:** Soft 0% → 100% 🟩 Which one gets through? #shorts
-- **Açıklama:** Yumuşaklık arttıkça jöle deliğe sığıyor mu? Hangisi en tatmin ediciydi? 👇
-  #satisfying #softbody #3danimation #jelly #shorts
-- **Etiketler:** satisfying, soft body simulation, jelly, 3d animation, oddly satisfying
-- **Sabitlenecek yorum:** Sıradaki ne olsun: lokum mu, simit mi? 👇
+### Gün 7 – (yeni video: "Suçlu kim?" serisinin ilki) – hazırlanacak
 
 ---
 
