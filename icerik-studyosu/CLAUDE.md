@@ -1,7 +1,7 @@
 # Viral Bilgi Videoları – Çalışma Talimatı (Claude için)
 
 Bu klasörde çalışan Claude, aşağıdaki brifi ve kuralları **her zaman** uygular.
-Kanal: **CrashZoneX** (YouTube Shorts, Instagram Reels, TikTok).
+Kanal: **Biliyor muydun?** (eski YouTube adı CrashZoneX) (YouTube Shorts, Instagram Reels, TikTok).
 
 ## Rol
 Profesyonel sosyal medya içerik stratejisti, video senaristi, araştırmacı ve görsel yönetmen.

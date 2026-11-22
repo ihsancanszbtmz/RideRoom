@@ -1,0 +1,21 @@
+{
+  "name": "biliyormuydun-canli",
+  "version": "1.0.0",
+  "description": "Biliyor muydun? TikTok canli yayin botu ve yayin ekrani",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node server.js --test",
+    "sim": "node server.js --test --sim"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "0.160.0",
+    "tiktok-live-connector": "2.5.0",
+    "ws": "8.18.0"
+  },
+  "private": true,
+  "type": "module"
+}

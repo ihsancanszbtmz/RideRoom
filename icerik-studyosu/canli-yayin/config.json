@@ -1,0 +1,109 @@
+{
+  "tiktokKullaniciAdi": "",
+  "port": 8080,
+  "hediyeHizlari": [
+    [
+      1,
+      25
+    ],
+    [
+      5,
+      50
+    ],
+    [
+      10,
+      75
+    ],
+    [
+      30,
+      100
+    ],
+    [
+      99,
+      200
+    ],
+    [
+      299,
+      500
+    ],
+    [
+      999,
+      999
+    ]
+  ],
+  "minHiz": 5,
+  "maxHiz": 999,
+  "yorumlaHizSuresiSn": 90,
+  "carpismaSuresiSn": 13,
+  "bostaDenemeSn": 75,
+  "begeniHedefi": 1000,
+  "hosgeldinAraligiSn": 12,
+  "otomatikMesajDk": 3,
+  "sssTekrarSn": 25,
+  "sesliYanit": true,
+  "yasakliKelimeler": [
+    "amk",
+    "aq",
+    "orospu",
+    "piç",
+    "sik",
+    "yarrak",
+    "göt",
+    "ananı",
+    "siktir",
+    "pezevenk",
+    "kahpe",
+    "ibne",
+    "gavat"
+  ],
+  "sss": [
+    {
+      "anahtar": [
+        "nasıl",
+        "nasil",
+        "ne yapmam"
+      ],
+      "cevap": "hediye gönderince araba hediyenin büyüklüğüne göre duvara çarpıyor. Hediyeden sonra yoruma kendi hızını da yazabilirsin."
+    },
+    {
+      "anahtar": [
+        "gerçek mi",
+        "gercek mi",
+        "oyun mu"
+      ],
+      "cevap": "bu bir fizik simülasyonu. Hızlar ve kat karşılıkları gerçek fizik formülüyle hesaplanıyor."
+    },
+    {
+      "anahtar": [
+        "kaç km",
+        "kac km",
+        "hız",
+        "hiz"
+      ],
+      "cevap": "en fazla 999 kilometre deneyebilirsin. 300'ün üstü hayali hız olarak gösteriliyor."
+    },
+    {
+      "anahtar": [
+        "takip",
+        "kanal"
+      ],
+      "cevap": "Biliyor muydun kanalında her hafta yeni bilgi videosu var, takip etmeyi unutma!"
+    },
+    {
+      "anahtar": [
+        "merhaba",
+        "selam",
+        "sa "
+      ],
+      "cevap": "hoş geldin! Hediye gönder, arabayı sen çarpıştır."
+    }
+  ],
+  "otomatikMesajlar": [
+    "Hediye gönder, araba senin hızınla duvara çarpsın! Hediyeden sonra yoruma hızını yaz.",
+    "Gül 25, büyük hediyeler 100 ve üstü kilometre. En fazla 999 kilometre!",
+    "Takip et, her hafta yeni bilgi videosu geliyor.",
+    "Beğeni hedefine ulaşınca herkese bedava çarpışma var!",
+    "Sence en tehlikeli hız kaç? Yorumlara yaz."
+  ],
+  "hizSecimSn": 8
+}
