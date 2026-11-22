@@ -86,6 +86,8 @@ Her yeni videoda öncekilerden öğren.
 17. Çağrılar bıktırmayacak kadar kısa ve doğal: videonun içinde en fazla 1 etiket + kapanışta 1 soru + 1 gönderme çağrısı.
 
 ## TESLİM FORMATI (her video için klasör/zip)
+Kullanıcı her zip'i `Belgeler\biliyormuydun\Videolar\` içine **klasör olarak** çıkarıyor. Zip adı ve içindeki klasör adı
+`NN-konu` biçiminde olmalı (ör. `07-yagmurda-kaygan`); içinde her zaman aynı dosya adları: `video.mp4`, `kapak.jpg`, `paket.md`.
 `video.mp4` (1080×1920) · `kapak.jpg` · `paket.md` içinde: başlık (+2 alternatif), YouTube/Instagram/TikTok açıklamaları,
 **sabitlenecek yorum** metni (yorum toplamak için), hashtag ve YouTube etiketleri, anahtar kelimeler, kaynaklar.
 
