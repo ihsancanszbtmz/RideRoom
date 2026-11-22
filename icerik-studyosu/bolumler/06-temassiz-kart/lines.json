@@ -1,0 +1,11 @@
+[
+["L1",1,"Kartında pil yok. Peki bu çip nasıl çalışıyor?","[curious] Kartında pil yok. Peki bu çip, nasıl çalışıyor?"],
+["L2",2,"Cevap, kartın kenarlarına gizlenmiş ince bir tel bobininde.","Cevap, kartın kenarlarına gizlenmiş, ince bir tel bobininde."],
+["L3",3,"Okuyucu, saniyede 13 milyondan fazla titreşen bir manyetik alan yayar.","Okuyucu, saniyede on üç milyondan fazla titreşen, bir manyetik alan yayar."],
+["L4",3,"Bu alan, karttaki bobinde elektrik üretir. Buna indüksiyon denir.","Bu alan, karttaki bobinde elektrik üretir. Buna, indüksiyon denir."],
+["L5",4,"Çip bu elektrikle bir anlığına uyanır. Yani kartın enerjisi okuyucudan gelir!","Çip, bu elektrikle bir anlığına uyanır. [excited] Yani kartın enerjisi, okuyucudan gelir!"],
+["L6",4,"Cevap vermek için sinyal göndermez; okuyucunun alanını hafifçe değiştirir.","Cevap vermek için sinyal göndermez. Okuyucunun alanını, hafifçe değiştirir."],
+["L7",5,"Peki biri bilgilerini kopyalarsa? Her ödemede tek kullanımlık şifreli bir kod üretilir.","[curious] Peki biri bilgilerini kopyalarsa? Her ödemede, tek kullanımlık şifreli bir kod üretilir."],
+["L8",5,"Kopyalanan kod, ikinci kez işe yaramaz.","Kopyalanan kod, ikinci kez işe yaramaz."],
+["L9",6,"Hâlâ kartını okuyucuya sürten arkadaşına gönder. Sen kartla mı ödüyorsun, telefonla mı? Yorumlara yaz.","Hâlâ kartını okuyucuya sürten arkadaşına gönder. Sen kartla mı ödüyorsun, telefonla mı? Yorumlara yaz."]
+]

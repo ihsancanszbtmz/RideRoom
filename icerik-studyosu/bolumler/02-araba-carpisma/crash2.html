@@ -1,7 +1,11 @@
 <!doctype html><meta charset="utf-8">
 <style>
 html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
-canvas{position:absolute;inset:0}
+canvas{position:absolute;inset:0;width:720px;height:1280px}
+#cap{position:absolute;z-index:5;left:30px;right:30px;bottom:140px;text-align:center;font-weight:bold;font-size:36px;line-height:1.45;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.9)}
+#cap span{display:inline-block;padding:0 6px;margin:0 1px;opacity:0;border-radius:6px}
+#cap span.on{opacity:1}
+#cap span.act{color:#0a1118;background:#ffd23f}
 .ov{position:absolute;left:0;right:0;text-align:center;pointer-events:none}
 #speed{top:120px;font-size:104px;font-weight:bold;color:#fff;letter-spacing:-2px;text-shadow:0 3px 18px rgba(0,0,0,.55)}
 #speed small{font-size:42px;margin-left:8px;letter-spacing:0}
@@ -23,7 +27,7 @@ canvas{position:absolute;inset:0}
 .st.full em{font-style:normal;color:#ff6b6b}
 #flash{top:0;bottom:0;background:#fff;opacity:0}
 #fade{top:0;bottom:0;background:#000;opacity:0}
-#end{top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:24px;background:rgba(10,14,20,.86);opacity:0;padding:0 48px;color:#fff}
+#end{top:0;bottom:0;display:flex;flex-direction:column;justify-content:flex-start;padding-top:260px !important;align-items:center;gap:24px;background:rgba(10,14,20,.86);opacity:0;padding:0 48px;color:#fff}
 #end .a{font-size:50px;font-weight:bold;line-height:1.15}
 #end .a b{color:#ffd23f}
 #end .b{font-size:28px;line-height:1.35;opacity:.9}
@@ -37,10 +41,11 @@ canvas{position:absolute;inset:0}
 <div id="rep"><i></i>REPLAY · 20× SLOW MOTION<small>TEKRAR · 20 KAT AĞIR ÇEKİM</small></div>
 <div id="speed" class="ov"></div>
 <div id="eq" class="ov"></div>
-<div id="title" class="ov">What happens at<br><b>20 · 50 · 75 · 100</b> km/h?<div>Araba duvara bu hızlarla çarparsa ne olur?</div></div>
+<div id="title" class="ov">What happens at<br><b>25 · 50 · 75 · 100</b> km/h?<div>Araba duvara bu hızlarla çarparsa ne olur?</div></div>
 <div id="lbls" style="position:absolute;inset:0;pointer-events:none"></div><div id="stats"></div>
 <div id="note" class="ov">Simulation · Simülasyon</div>
 <div id="flash" class="ov"></div>
+<div id="cap"></div>
 <div id="end" class="ov"><div class="a"><b>2×</b> speed = <b>4×</b> energy</div><div class="b">Hız 2 katına çıkınca çarpma enerjisi 4 katına çıkar.<br><br>100 km/h ≈ like falling from the 13th floor<br>100 km/h ≈ 13. kattan düşmek gibi</div><div class="c">Buckle up · Kemerini tak</div></div>
 <div id="fade" class="ov"></div>
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
@@ -51,7 +56,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const T = THREE, W = 720, H = 1280;
 const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
-renderer.setSize(W, H, false); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
+renderer.setPixelRatio(1.5); renderer.setSize(W, H, false); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(38, W / H, 0.1, 3000);
@@ -147,7 +152,7 @@ const carZone = new T.Mesh(new T.BoxGeometry(2.2, 0.95, 1), new T.MeshBasicMater
 // röntgen için malzemeler
 const xrayMats = []; parts.forEach(p => { if (p.glass) return; (Array.isArray(p.m.material) ? p.m.material : [p.m.material]).forEach(m => { if (!xrayMats.find(x => x.m === m)) xrayMats.push({ m, o: m.opacity, t: m.transparent, dw: m.depthWrite }); }); });
 function xray(k) { xrayMats.forEach(x => { if (k < 0.02) { x.m.opacity = x.o; x.m.transparent = x.t; x.m.depthWrite = x.dw; } else { x.m.transparent = true; x.m.opacity = lerp(x.o, 0.16, k); x.m.depthWrite = k < 0.5; } }); glassOrig.forEach(g => { if (k > 0.02) g.m.opacity = Math.min(g.m.opacity, lerp(0.5, 0.08, k)); }); }
-const RISK = { 20: [['boyun', 1], ['gogus', 1]], 50: [['boyun', 2], ['gogus', 2], ['dizler', 2]], 75: [['bas', 2], ['boyun', 3], ['gogus', 3], ['dizler', 3], ['kalca', 2]], 100: [['bas', 3], ['boyun', 3], ['gogus', 3], ['kalca', 3], ['dizler', 3], ['bacak', 3]] };
+const RISK = { 25: [['boyun', 1], ['gogus', 1]], 50: [['boyun', 2], ['gogus', 2], ['dizler', 2]], 75: [['bas', 2], ['boyun', 3], ['gogus', 3], ['dizler', 3], ['kalca', 2]], 100: [['bas', 3], ['boyun', 3], ['gogus', 3], ['kalca', 3], ['dizler', 3], ['bacak', 3]] };
 
 function deform(d, tilt) {
   const k = Math.min(1, d / 0.6);
@@ -187,13 +192,13 @@ for (let i = 0; i < 70; i++) { const big = i < 10; const m = new T.Mesh(new T.Bo
 
 /* ---------- senaryo ---------- */
 const SEG = [
-  { v: 20, d: 0.15, pitch: 0.02, glass: 0, frac: 0.1, eq: '≈ like falling from 1.6 m', tr: '≈ 1,6 m yükseklikten düşmek gibi', risk: 'Neck strain · Boyun zorlanması' },
+  { v: 25, d: 0.15, pitch: 0.025, glass: 0, frac: 0.12, eq: '≈ like falling from 2.5 m', tr: '≈ 2,5 m yükseklikten düşmek gibi', risk: 'Neck strain · Boyun zorlanması' },
   { v: 50, d: 0.45, pitch: 0.06, glass: 0, frac: 0.45, eq: '≈ like falling from the 3rd floor', tr: '≈ 3. kattan düşmek gibi', risk: 'Neck, chest · Boyun, göğüs' },
   { v: 75, d: 0.7, pitch: 0.1, glass: 1, frac: 0.75, eq: '≈ like falling from the 7th floor', tr: '≈ 7. kattan düşmek gibi', risk: 'Head, chest, knees · Baş, göğüs, dizler' },
   { v: 100, d: 0.95, pitch: 0.15, glass: 2, frac: 1, eq: '≈ like falling from the 13th floor', tr: '≈ 13. kattan düşmek gibi', risk: 'Head, chest, pelvis, legs · Baş, göğüs, kalça, bacaklar' }
 ];
 SEG.forEach(s => { const ms = s.v / 3.6; s.g = Math.round(ms * ms / (2 * s.d) / 9.81); s.dt = 2 * s.d / ms; });
-const INTRO = 2.8, SL = 10.4, OUTRO = 4.6, IMP = 2.4, RS = 3.1, RE = 6.6;
+const INTRO = 4.4, SL = 10.4, OUTRO = 14.5, IMP = 2.4, RS = 3.1, RE = 6.6;
 const DUR = INTRO + SEG.length * SL + OUTRO; window.DUR = DUR;
 window.TIMES = { INTRO, SL, IMP, RS, RE, SEG: SEG.map(s => ({ v: s.v, dt: s.dt })) };
 const REPLAY_PRE = 0.06, REPLAY_LEN = 0.17;
@@ -250,7 +255,17 @@ function zones(seg, k) {
 }
 const el = id => document.getElementById(id);
 let lastSeg = -1;
+const TLV = await (await fetch('timeline.json')).json();
+const OUTSTART = INTRO + SEG.length * SL + 0.3;
+TLV.lines.forEach(l => { const sh = l.id === 'OUT' ? OUTSTART - l.start : 0; l.start += sh; l.words.forEach(w => { w[1] += sh; w[2] += sh; }); });
+window.VOICE = TLV.lines.map(l => ({ id: l.id, start: l.start }));
+function captions(t) {
+  const cap = el('cap'); const L = TLV.lines.find(l => t >= l.start - 0.1 && t <= l.start + l.dur + 0.3);
+  const key = L ? L.id : ''; if (cap.dataset.k !== key) { cap.dataset.k = key; cap.innerHTML = L ? L.words.map(w => `<span>${w[0]}</span>`).join(' ') : ''; }
+  if (!L) return; [...cap.children].forEach((sp, i) => { const w = L.words[i]; const on = t >= w[1] - 0.05; const nx = L.words[i + 1] ? L.words[i + 1][1] - 0.05 : w[2] + 0.25; sp.className = (on ? 'on' : '') + (on && t < nx ? ' act' : ''); });
+}
 window.renderAt = function (t) {
+  captions(t);
   const si = Math.floor((t - INTRO) / SL), seg = SEG[si], outro = t >= INTRO + SEG.length * SL;
   el('title').style.opacity = t < INTRO - 0.25 ? 1 : 0;
   el('end').style.opacity = outro ? ease((t - INTRO - SEG.length * SL) / 0.6) : 0;

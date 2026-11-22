@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8">
 <style>
 html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
-canvas{position:absolute;inset:0}
+canvas{position:absolute;inset:0;width:720px;height:1280px}
 #cap{position:absolute;left:40px;right:40px;top:230px;text-align:center;font-weight:bold;font-size:38px;line-height:1.5;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.85)}
 #cap span{display:inline-block;padding:0 7px;margin:0 2px;opacity:0;border:2px solid transparent}
 #cap span.on{opacity:1}
@@ -21,7 +21,7 @@ canvas{position:absolute;inset:0}
 #fade{position:absolute;inset:0;background:#000;opacity:0}
 </style>
 <canvas id="c" width="720" height="1280"></canvas>
-<canvas id="hudc" width="720" height="1280"></canvas>
+<canvas id="hudc" width="1080" height="1920"></canvas>
 <div id="lbls"></div>
 <div id="tag"><span></span></div>
 <div id="cap"></div>
@@ -49,8 +49,8 @@ const TL = await (await fetch('timeline.json')).json();
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const T = THREE, W = 720, H = 1280;
 const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
-renderer.setSize(W, H, false);
-renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.setPixelRatio(1.5); renderer.setSize(W, H, false);
+renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.8;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 const scene = new T.Scene();
 scene.background = new T.Color(0x05070c);
@@ -60,16 +60,16 @@ scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new T.PerspectiveCamera(40, W / H, 0.1, 600);
 
 /* ---------- işlem sonrası: bloom + vinyet + film greni ---------- */
-const composer = new EffectComposer(renderer);
+const composer = new EffectComposer(renderer); composer.setPixelRatio(1.5); composer.setSize(W, H);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new T.Vector2(W, H), 0.65, 0.5, 0.9));
+composer.addPass(new UnrealBloomPass(new T.Vector2(W * 1.5, H * 1.5), 0.38, 0.45, 0.93));
 const vig = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
     float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+time*7.)*43758.5453);}
     void main(){ vec4 c=texture2D(tDiffuse,vUv); vec2 d=vUv-.5; d.y*=.75; float v=smoothstep(.85,.25,length(d));
-      c.rgb*=mix(.35,1.,v); c.rgb+= (h(vUv*vec2(720.,1280.))-.5)*.035; gl_FragColor=c; }`
+      c.rgb*=mix(.35,1.,v); c.rgb+= (h(vUv*vec2(1080.,1920.))-.5)*.025; gl_FragColor=c; }`
 });
 composer.addPass(vig);
 composer.addPass(new OutputPass());
@@ -117,8 +117,8 @@ const GLOW_B = glowTex('rgba(160,210,255,1)', 'rgba(60,120,255,.35)');
 function sprite(tex, size, parent, pos) { const s = new T.Sprite(new T.SpriteMaterial({ map: tex, blending: T.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.set(size, size, 1); s.position.set(...pos); parent.add(s); return s; }
 
 /* ---------- dünya: gece yolu ---------- */
-scene.add(new T.HemisphereLight(0x3a4a66, 0x0a0806, 0.35));
-const moon = new T.DirectionalLight(0x8fa8d8, 0.55); moon.position.set(-30, 40, 20); scene.add(moon);
+scene.add(new T.HemisphereLight(0x3a4a66, 0x0a0806, 0.2));
+const moon = new T.DirectionalLight(0x8fa8d8, 0.3); moon.position.set(-30, 40, 20); scene.add(moon);
 const asphalt = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
   g.fillStyle = '#2a2b2e'; g.fillRect(0, 0, 512, 512);
@@ -131,7 +131,7 @@ const rough = (() => {
   for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(60,60,60,${0.1 + rnd() * 0.2})`; g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 10 + rnd() * 40, 5 + rnd() * 18, rnd() * 3, 0, 7); g.fill(); }
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 40); return t;
 })();
-const road = mesh(new T.PlaneGeometry(9, 600), std(0xffffff, { map: asphalt, roughness: 0.8, roughnessMap: rough, metalness: 0.05 }), scene, [0, 0, -150], [-Math.PI / 2, 0, 0]);
+const road = mesh(new T.PlaneGeometry(9, 600), std(0xffffff, { map: asphalt, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.08 }), scene, [0, 0, -150], [-Math.PI / 2, 0, 0]);
 mesh(new T.PlaneGeometry(400, 600), std(0x0b0d0a, { roughness: 1 }), scene, [0, -0.02, -150], [-Math.PI / 2, 0, 0]);
 const lineMat = std(0xb5b5b5, { roughness: 0.7 });
 for (let z = 60; z > -400; z -= 9) mesh(new T.PlaneGeometry(0.14, 4), lineMat, scene, [0, 0.01, z], [-Math.PI / 2, 0, 0]);
@@ -286,8 +286,8 @@ const sm = std(0x7fd8ff); const smG = new T.MeshBasicMaterial({ color: 0x7fd8ff 
 const lab = new T.Group(); lab.position.set(300, 0, 0); scene.add(lab);
 const gridT = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#05080c'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(127,216,255,.18)'; g.lineWidth = 2; for (let i = 0; i <= 256; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); } const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(12, 12); return t; })();
 mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ map: gridT, roughness: 0.6, metalness: 0.2 }), lab, [0, 0, 0], [-Math.PI / 2, 0, 0]);
-const labKey = new T.SpotLight(0xdfefff, 160, 30, 0.6, 0.6, 1.2); labKey.position.set(3, 7, 5); labKey.target.position.set(0, 0.8, 0); lab.add(labKey, labKey.target);
-const labRim = new T.PointLight(0x7fd8ff, 25, 12, 1.5); labRim.position.set(-3, 2.5, -3); lab.add(labRim);
+const labKey = new T.SpotLight(0xdfefff, 80, 30, 0.6, 0.6, 1.2); labKey.position.set(3, 7, 5); labKey.target.position.set(0, 0.8, 0); lab.add(labKey, labKey.target);
+const labRim = new T.PointLight(0x7fd8ff, 14, 12, 1.5); labRim.position.set(-3, 2.5, -3); lab.add(labRim);
 // ECU kutusu
 const ecu = new T.Group(); ecu.position.set(0, 0.9, 0); lab.add(ecu);
 mesh(new T.BoxGeometry(1.2, 0.3, 0.9), std(0x1a1d22, { roughness: 0.4, metalness: 0.6 }), ecu);
@@ -323,7 +323,7 @@ mesh(new T.BoxGeometry(0.34, 0.24, 0.1), std(0xb3262c, { roughness: 0.35, metaln
 mesh(new T.BoxGeometry(0.34, 0.24, 0.1), std(0xb3262c, { roughness: 0.35, metalness: 0.5 }), dk, [0, 0.46, -0.12]);
 
 /* --- HUD çizimi --- */
-const hud = document.getElementById('hudc').getContext('2d');
+const hud = document.getElementById('hudc').getContext('2d'); hud.scale(1.5, 1.5);
 function hudClear() { hud.clearRect(0, 0, W, 1280); }
 function panel(x, y, w, h) { hud.fillStyle = 'rgba(6,14,22,.72)'; hud.fillRect(x, y, w, h); hud.strokeStyle = 'rgba(127,216,255,.6)'; hud.lineWidth = 1.5; hud.strokeRect(x, y, w, h); }
 function txt(s, x, y, size, col, align) { hud.font = `bold ${size}px DejaVu Sans`; hud.fillStyle = col || '#dff4ff'; hud.textAlign = align || 'left'; hud.fillText(s, x, y); }

@@ -12,18 +12,20 @@ def words(a):
     ws=[];cur='';s0=e0=None
     for c,s,e in zip(a['chars'],a['st'],a['en']):
         if c.isspace():
-            if cur: ws.append([cur,s0,e0]);cur=''
+            if cur and not (cur.startswith('[') and cur.endswith(']')): ws.append([cur,s0,e0])
+            cur=''
             continue
         if not cur: s0=s
         cur+=c;e0=e
-    if cur: ws.append([cur,s0,e0])
+    if cur and not (cur.startswith('[') and cur.endswith(']')): ws.append([cur,s0,e0])
     return ws
 t=0.4;lines=[];shots={};prev=None
 for k,shot,sub,say in L:
     subprocess.run(["ffmpeg","-y","-v","error","-i",f"raw_{k}.mp3","-af",f"atempo={TEMPO}",f"{k}.mp3"],check=True)
     dur=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",f"{k}.mp3"]).decode())
     a=out[k]
-    if prev is not None: t+=0.45 if shot!=prev else 0.2
+    GA=float(os.environ.get('GAPA','0.45')); GB=float(os.environ.get('GAPB','0.2'))
+    if prev is not None: t+=GA if shot!=prev else GB
     if shot not in shots: shots[shot]=t-(0.25 if shot>1 else 0.4)
     ws=[[w[0],w[1]/TEMPO,w[2]/TEMPO] for w in words(a)];sw=sub.split()
     if len(sw)==len(ws): Wd=[[x,t+w[1],t+w[2]] for x,w in zip(sw,ws)]

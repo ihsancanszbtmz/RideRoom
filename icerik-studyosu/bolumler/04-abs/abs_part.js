@@ -38,8 +38,8 @@ const sm = std(0x7fd8ff); const smG = new T.MeshBasicMaterial({ color: 0x7fd8ff 
 const lab = new T.Group(); lab.position.set(300, 0, 0); scene.add(lab);
 const gridT = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#05080c'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(127,216,255,.18)'; g.lineWidth = 2; for (let i = 0; i <= 256; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); } const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(12, 12); return t; })();
 mesh(new T.PlaneGeometry(40, 40), new T.MeshStandardMaterial({ map: gridT, roughness: 0.6, metalness: 0.2 }), lab, [0, 0, 0], [-Math.PI / 2, 0, 0]);
-const labKey = new T.SpotLight(0xdfefff, 160, 30, 0.6, 0.6, 1.2); labKey.position.set(3, 7, 5); labKey.target.position.set(0, 0.8, 0); lab.add(labKey, labKey.target);
-const labRim = new T.PointLight(0x7fd8ff, 25, 12, 1.5); labRim.position.set(-3, 2.5, -3); lab.add(labRim);
+const labKey = new T.SpotLight(0xdfefff, 80, 30, 0.6, 0.6, 1.2); labKey.position.set(3, 7, 5); labKey.target.position.set(0, 0.8, 0); lab.add(labKey, labKey.target);
+const labRim = new T.PointLight(0x7fd8ff, 14, 12, 1.5); labRim.position.set(-3, 2.5, -3); lab.add(labRim);
 // ECU kutusu
 const ecu = new T.Group(); ecu.position.set(0, 0.9, 0); lab.add(ecu);
 mesh(new T.BoxGeometry(1.2, 0.3, 0.9), std(0x1a1d22, { roughness: 0.4, metalness: 0.6 }), ecu);
@@ -75,7 +75,7 @@ mesh(new T.BoxGeometry(0.34, 0.24, 0.1), std(0xb3262c, { roughness: 0.35, metaln
 mesh(new T.BoxGeometry(0.34, 0.24, 0.1), std(0xb3262c, { roughness: 0.35, metalness: 0.5 }), dk, [0, 0.46, -0.12]);
 
 /* --- HUD çizimi --- */
-const hud = document.getElementById('hudc').getContext('2d');
+const hud = document.getElementById('hudc').getContext('2d'); hud.scale(1.5, 1.5);
 function hudClear() { hud.clearRect(0, 0, W, 1280); }
 function panel(x, y, w, h) { hud.fillStyle = 'rgba(6,14,22,.72)'; hud.fillRect(x, y, w, h); hud.strokeStyle = 'rgba(127,216,255,.6)'; hud.lineWidth = 1.5; hud.strokeRect(x, y, w, h); }
 function txt(s, x, y, size, col, align) { hud.font = `bold ${size}px DejaVu Sans`; hud.fillStyle = col || '#dff4ff'; hud.textAlign = align || 'left'; hud.fillText(s, x, y); }

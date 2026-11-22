@@ -18,10 +18,11 @@ Kurallar ve çalışma şekli: [CLAUDE.md](CLAUDE.md).
 |---|---|---|---|
 | 00 | Boston melas seli (çizgi film denemesi) | `video.html` | Karakter testi, ses yok |
 | 01 | Radar hızını nasıl ölçer? | `cine.html` | Uğur sesi, Doppler |
-| 02 | Araba duvara 20/50/75/100 km/h | `crash2.html` | Gerçekçi araba + 3D Bulut sürücü |
+| 02 | Araba duvara 25/50/75/100 km/h | `crash2.html` | Gerçekçi araba + 3D Bulut sürücü, giriş-kapanış konuşması (Fatih) |
 | 03 | Jelly Soft 0% → 100% | `soft2.html` | Konuşmasız, döngülü |
-| 04 | ABS nasıl çalışır? | `abs.html` (`abs_base.html` + `abs_part.js`) | 87 sn |
-| 05 | Asansörün halatı koparsa düşer misin? | `elevator.html`, `cover.html` | Doga sesi, 1080×1920 |
+| 04 | ABS nasıl çalışır? (v2, koyu ton, 1080p) | `abs.html` (`abs_base.html` + `abs_part.js`) | Fatih sesi, 87 sn |
+| 05 | Asansörün halatı koparsa düşer misin? | `elevator.html`, `cover.html` | Fatih sesi, 1080×1920 |
+| 06 | Temassız kart pilsiz nasıl çalışıyor? | `tap.html`, `cover.html` | Fatih sesi, 1080×1920 |
 
 ## Kurulum
 ```bash
