@@ -1,0 +1,355 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+canvas{position:absolute;inset:0}
+#cap{position:absolute;left:40px;right:40px;top:250px;text-align:center;font-weight:bold;font-size:40px;line-height:1.5;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.8)}
+#cap span{display:inline-block;padding:0 8px;margin:0 2px;opacity:0;border:2px solid transparent;transition:none}
+#cap span.on{opacity:1}
+#cap span.act{border-color:#7fd8ff;background:rgba(10,30,45,.55);box-shadow:0 0 18px rgba(127,216,255,.35)}
+#hud{position:absolute;inset:0;opacity:0;pointer-events:none}
+.tag{position:absolute;color:#cfefff;font-size:24px;font-weight:bold;letter-spacing:.06em}
+.tag b{display:block;font-size:46px;color:#fff;letter-spacing:0}
+.tag::before{content:"";position:absolute;left:-18px;top:6px;bottom:6px;width:3px;background:#7fd8ff;box-shadow:0 0 10px #7fd8ff}
+#fade{position:absolute;inset:0;background:#000;opacity:0}
+#wm{position:absolute;bottom:60px;width:100%;text-align:center;color:rgba(255,255,255,.35);font-size:20px;letter-spacing:.2em}
+</style>
+<canvas id="c" width="720" height="1280"></canvas>
+<div id="cap"></div>
+<div id="hud">
+  <div class="tag" style="left:70px;top:520px">RADAR FREKANSI<b>24 GHz</b></div>
+  <div class="tag" style="left:70px;top:660px">HIZ<b>100 km/s</b></div>
+  <div class="tag" style="left:70px;top:800px">FREKANS FARKI<b>≈ 4.400 Hz</b></div>
+  <div class="tag" style="left:70px;top:940px">ORAN<b>on milyonda 2</b></div>
+</div>
+<div id="fade"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const TL = await (await fetch('timeline.json')).json();
+const T = THREE, W = 720, H = 1280;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene();
+scene.background = new T.Color(0x05070c);
+scene.fog = new T.FogExp2(0x070a12, 0.018);
+const pm = new T.PMREMGenerator(renderer);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new T.PerspectiveCamera(40, W / H, 0.1, 600);
+
+/* ---------- işlem sonrası: bloom + vinyet + film greni ---------- */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new T.Vector2(W, H), 0.65, 0.5, 0.9));
+const vig = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+time*7.)*43758.5453);}
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); vec2 d=vUv-.5; d.y*=.75; float v=smoothstep(.85,.25,length(d));
+      c.rgb*=mix(.35,1.,v); c.rgb+= (h(vUv*vec2(720.,1280.))-.5)*.035; gl_FragColor=c; }`
+});
+composer.addPass(vig);
+composer.addPass(new OutputPass());
+
+/* ---------- yardımcılar ---------- */
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const std = (color, o = {}) => new T.MeshStandardMaterial(Object.assign({ color }, o));
+const MAT = {
+  paint: new T.MeshPhysicalMaterial({ color: 0xf1f1ee, roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.12 }),
+  black: std(0x111214, { roughness: 0.55, metalness: 0.2 }),
+  satin: std(0x1b1c20, { roughness: 0.35, metalness: 0.5 }),
+  chrome: std(0xdddddd, { roughness: 0.12, metalness: 1 }),
+  alu: std(0xa9adb4, { roughness: 0.32, metalness: 0.9 }),
+  rubber: std(0x0c0c0d, { roughness: 0.92 }),
+  seat: std(0x0f0f10, { roughness: 0.7 }),
+  glass: new T.MeshPhysicalMaterial({ color: 0x8fb4cc, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.35, metalness: 0.1 }),
+  leather: std(0x101114, { roughness: 0.42, metalness: 0.15 }),
+  helmet: new T.MeshPhysicalMaterial({ color: 0x0c0c0e, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 }),
+  visor: new T.MeshPhysicalMaterial({ color: 0x0a1822, roughness: 0.05, metalness: 0.9, clearcoat: 1 }),
+  accent: new T.MeshBasicMaterial({ color: 0x7fd8ff }),
+  lamp: new T.MeshBasicMaterial({ color: 0xfff4dc }),
+  tail: new T.MeshBasicMaterial({ color: 0xff2030 })
+};
+function mesh(geo, mat, parent, p, r, s) { const m = new T.Mesh(geo, mat); if (p) m.position.set(...p); if (r) m.rotation.set(...r); if (s) m.scale.set(...s); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
+function tube(parent, a, b, r, mat) {
+  const va = new T.Vector3(...a), vb = new T.Vector3(...b), len = va.distanceTo(vb);
+  const m = new T.Mesh(new T.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 6, 14), mat);
+  m.position.copy(va).add(vb).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), vb.clone().sub(va).normalize()); m.castShadow = true; parent.add(m); return m;
+}
+function profile(parent, pts, depth, mat, x = 0) {
+  const sh = new T.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
+  const g = new T.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 5, curveSegments: 12 });
+  g.translate(0, 0, -depth / 2);
+  const m = new T.Mesh(g, mat); m.rotation.y = Math.PI / 2; m.position.x = x; m.castShadow = true; parent.add(m); return m;
+}
+function glowTex(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, inner); gr.addColorStop(0.25, outer); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c);
+}
+const GLOW_W = glowTex('rgba(255,250,235,1)', 'rgba(255,220,170,.35)');
+const GLOW_R = glowTex('rgba(255,90,90,1)', 'rgba(255,30,40,.35)');
+const GLOW_B = glowTex('rgba(160,210,255,1)', 'rgba(60,120,255,.35)');
+function sprite(tex, size, parent, pos) { const s = new T.Sprite(new T.SpriteMaterial({ map: tex, blending: T.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.set(size, size, 1); s.position.set(...pos); parent.add(s); return s; }
+
+/* ---------- dünya: gece yolu ---------- */
+scene.add(new T.HemisphereLight(0x3a4a66, 0x0a0806, 0.35));
+const moon = new T.DirectionalLight(0x8fa8d8, 0.55); moon.position.set(-30, 40, 20); scene.add(moon);
+const asphalt = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#2a2b2e'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 26000; i++) { const v = 30 + rnd() * 40; g.fillStyle = `rgb(${v},${v},${v + 2})`; g.fillRect(rnd() * 512, rnd() * 512, 1.5, 1.5); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(3, 60); t.colorSpace = T.SRGBColorSpace; return t;
+})();
+const rough = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#aaa'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(60,60,60,${0.1 + rnd() * 0.2})`; g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 10 + rnd() * 40, 5 + rnd() * 18, rnd() * 3, 0, 7); g.fill(); }
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 40); return t;
+})();
+const road = mesh(new T.PlaneGeometry(9, 600), std(0xffffff, { map: asphalt, roughness: 0.55, roughnessMap: rough, metalness: 0.1 }), scene, [0, 0, -150], [-Math.PI / 2, 0, 0]);
+mesh(new T.PlaneGeometry(400, 600), std(0x0b0d0a, { roughness: 1 }), scene, [0, -0.02, -150], [-Math.PI / 2, 0, 0]);
+const lineMat = std(0xb5b5b5, { roughness: 0.7 });
+for (let z = 60; z > -400; z -= 9) mesh(new T.PlaneGeometry(0.14, 4), lineMat, scene, [0, 0.01, z], [-Math.PI / 2, 0, 0]);
+for (const x of [-4.3, 4.3]) mesh(new T.PlaneGeometry(0.16, 600), lineMat, scene, [x, 0.01, -150], [-Math.PI / 2, 0, 0]);
+// sokak lambaları
+const lampHeads = [];
+for (let z = 40; z > -320; z -= 28) {
+  const g = new T.Group(); g.position.set(-5.6, 0, z); scene.add(g);
+  mesh(new T.CylinderGeometry(0.08, 0.11, 7.5, 12), MAT.satin, g, [0, 3.75, 0]);
+  tube(g, [0, 7.4, 0], [1.8, 7.6, 0], 0.06, MAT.satin);
+  mesh(new T.BoxGeometry(0.7, 0.14, 0.32), MAT.satin, g, [2.0, 7.55, 0]);
+  mesh(new T.BoxGeometry(0.6, 0.04, 0.26), new T.MeshBasicMaterial({ color: 0xffd9a0 }), g, [2.0, 7.47, 0]);
+  sprite(GLOW_W, 2.2, g, [2.0, 7.3, 0]).material.color.set(0xffc985);
+  lampHeads.push(g);
+}
+const spots = [];
+for (const z of [12, -16, -44, -72]) {
+  const s = new T.SpotLight(0xffc98a, 45, 22, 0.75, 0.6, 1.6); s.position.set(-3.6, 7.3, z); s.target.position.set(-1.5, 0, z); scene.add(s, s.target); spots.push(s);
+}
+spots[1].castShadow = true; spots[1].shadow.mapSize.set(1024, 1024);
+// uzak şehir siluetleri
+const winTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#05060a'; g.fillRect(0, 0, 64, 128);
+  for (let y = 4; y < 128; y += 8) for (let x = 4; x < 64; x += 8) if (rnd() < 0.32) { g.fillStyle = rnd() < 0.7 ? '#ffcf86' : '#9fd4ff'; g.fillRect(x, y, 4, 4); }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.magFilter = T.NearestFilter; return t;
+})();
+for (let i = 0; i < 46; i++) {
+  const side = i % 2 ? 1 : -1, h = 15 + rnd() * 55, w = 8 + rnd() * 14;
+  const m = mesh(new T.BoxGeometry(w, h, w), new T.MeshBasicMaterial({ map: winTex, color: 0x9a9a9a }), scene, [side * (35 + rnd() * 90), h / 2, -120 - rnd() * 260]);
+  m.material.map.repeat?.set(1, 1);
+}
+
+/* ---------- motor: beyaz adventure (TRK 502 esinli) ---------- */
+function buildBike() {
+  const root = new T.Group(), body = new T.Group(); root.add(body);
+  const wheels = [];
+  function wheel(z, r) {
+    const g = new T.Group(); g.position.set(0, r, z); body.add(g); const sp = new T.Group(); g.add(sp);
+    mesh(new T.TorusGeometry(r - 0.07, 0.075, 20, 48), MAT.rubber, sp, null, [0, Math.PI / 2, 0]);
+    mesh(new T.TorusGeometry(r - 0.135, 0.018, 10, 48), MAT.satin, sp, null, [0, Math.PI / 2, 0]);
+    for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; tube(sp, [0, 0, 0], [0, Math.sin(a) * (r - 0.14), Math.cos(a) * (r - 0.14)], 0.012, MAT.satin); }
+    mesh(new T.CylinderGeometry(0.06, 0.06, 0.16, 16), MAT.alu, sp, null, [0, 0, Math.PI / 2]);
+    mesh(new T.CylinderGeometry(r * 0.52, r * 0.52, 0.012, 40), MAT.chrome, g, [0.075, 0, 0], [0, 0, Math.PI / 2]);
+    mesh(new T.BoxGeometry(0.06, 0.1, 0.12), std(0x7fd8ff, { roughness: 0.4, metalness: 0.6 }), g, [0.1, 0.1, -0.12]);
+    wheels.push(sp); return g;
+  }
+  const R = 0.37; wheel(-0.78, R); wheel(0.78, R);
+  // ön amortisör
+  for (const s of [-1, 1]) { tube(body, [s * 0.1, R, -0.78], [s * 0.11, 0.78, -0.66], 0.03, MAT.alu); tube(body, [s * 0.11, 0.76, -0.665], [s * 0.12, 1.16, -0.52], 0.038, MAT.satin); }
+  mesh(new T.BoxGeometry(0.3, 0.05, 0.12), MAT.satin, body, [0, 1.12, -0.53]);
+  // gaga çamurluk
+  profile(body, [[-1.02, 0.86], [-0.8, 0.82], [-0.62, 0.86], [-0.64, 0.9], [-0.85, 0.9], [-1.0, 0.9]], 0.2, MAT.paint);
+  // ön kaporta + far + cam
+  profile(body, [[-0.86, 0.92], [-0.74, 1.24], [-0.56, 1.36], [-0.44, 1.32], [-0.46, 1.02], [-0.62, 0.9]], 0.34, MAT.paint);
+  for (const s of [-1, 1]) { mesh(new T.CircleGeometry(0.055, 24), MAT.lamp, body, [s * 0.08, 1.1, -0.83], [0, Math.PI, 0]); }
+  const headGlow = sprite(GLOW_W, 0.55, body, [0, 1.1, -0.9]);
+  const screen = new T.Shape(); screen.moveTo(-0.16, 0); screen.lineTo(0.16, 0); screen.lineTo(0.2, 0.42); screen.lineTo(-0.2, 0.42); screen.closePath();
+  const scr = new T.Mesh(new T.ShapeGeometry(screen), MAT.glass); scr.position.set(0, 1.33, -0.66); scr.rotation.x = -0.42; body.add(scr);
+  // gidon + aynalar
+  tube(body, [-0.38, 1.3, -0.42], [0.38, 1.3, -0.42], 0.016, MAT.satin);
+  for (const s of [-1, 1]) { mesh(new T.CylinderGeometry(0.022, 0.022, 0.13, 12), MAT.rubber, body, [s * 0.4, 1.3, -0.42], [0, 0, Math.PI / 2]); tube(body, [s * 0.28, 1.31, -0.44], [s * 0.34, 1.5, -0.5], 0.008, MAT.satin); mesh(new T.BoxGeometry(0.13, 0.07, 0.02), MAT.satin, body, [s * 0.35, 1.53, -0.5]); }
+  // depo
+  profile(body, [[-0.5, 1.0], [-0.45, 1.26], [-0.18, 1.3], [0.04, 1.14], [-0.02, 0.92], [-0.42, 0.86]], 0.42, MAT.paint);
+  for (const s of [-1, 1]) profile(body, [[-0.46, 0.88], [-0.2, 1.06], [0.0, 0.95], [-0.25, 0.8]], 0.02, MAT.black, s * 0.24);
+  // sele, kuyruk, stop
+  profile(body, [[-0.02, 1.08], [0.08, 1.14], [0.55, 1.16], [0.66, 1.1], [0.5, 1.03], [0.05, 1.0]], 0.3, MAT.seat);
+  profile(body, [[0.45, 0.98], [0.58, 1.1], [0.95, 1.14], [1.02, 1.06], [0.72, 0.92]], 0.24, MAT.paint);
+  mesh(new T.BoxGeometry(0.14, 0.04, 0.03), MAT.tail, body, [0, 1.08, 1.03]);
+  const tailGlow = sprite(GLOW_R, 0.45, body, [0, 1.08, 1.08]);
+  // alüminyum arka çanta
+  mesh(new T.BoxGeometry(0.46, 0.34, 0.4), MAT.alu, body, [0, 1.33, 0.9]);
+  mesh(new T.BoxGeometry(0.47, 0.035, 0.41), MAT.black, body, [0, 1.5, 0.9]);
+  // motor, kafa, egzoz
+  mesh(new T.BoxGeometry(0.34, 0.38, 0.5), MAT.satin, body, [0, 0.62, -0.08]);
+  for (let i = 0; i < 6; i++) mesh(new T.BoxGeometry(0.36, 0.015, 0.2), MAT.alu, body, [0, 0.78 + i * 0.03, -0.25]);
+  mesh(new T.CylinderGeometry(0.15, 0.15, 0.38, 24), MAT.black, body, [0, 0.52, 0.12], [0, 0, Math.PI / 2]);
+  tube(body, [0.08, 0.7, -0.33], [0.2, 0.36, -0.2], 0.035, MAT.chrome);
+  tube(body, [0.2, 0.36, -0.2], [0.24, 0.42, 0.4], 0.035, MAT.chrome);
+  mesh(new T.CylinderGeometry(0.085, 0.07, 0.48, 24), MAT.chrome, body, [0.25, 0.72, 0.62], [Math.PI / 2 - 0.45, 0, 0]);
+  // şasi, salıncak, koruma demiri, basamak
+  tube(body, [0, 1.12, -0.5], [0, 0.82, 0.25], 0.035, MAT.black);
+  for (const s of [-1, 1]) { tube(body, [s * 0.12, 0.6, 0.12], [s * 0.1, R, 0.78], 0.03, MAT.black); tube(body, [s * 0.3, 1.0, -0.4], [s * 0.33, 0.45, -0.3], 0.018, MAT.black); tube(body, [s * 0.33, 0.45, -0.3], [s * 0.25, 0.4, 0.05], 0.018, MAT.black); mesh(new T.BoxGeometry(0.12, 0.03, 0.05), MAT.alu, body, [s * 0.24, 0.45, 0.12]); }
+  // far ışığı
+  const beam = new T.SpotLight(0xfff1d6, 70, 40, 0.42, 0.5, 1.4); beam.position.set(0, 1.1, -0.9); beam.target.position.set(0, 0, -14); body.add(beam, beam.target);
+  const tailL = new T.PointLight(0xff2030, 3, 4, 2); tailL.position.set(0, 1.0, 1.15); body.add(tailL);
+  return { root, body, wheels, R, headGlow, tailGlow, beam };
+}
+
+/* ---------- sürücü: siyah ekipman, kask ---------- */
+function buildRider(bike) {
+  const g = new T.Group(); bike.body.add(g);
+  const hip = [0, 1.15, 0.22];
+  tube(g, hip, [0, 1.58, -0.05], 0.17, MAT.leather);
+  mesh(new T.SphereGeometry(0.2, 24, 18), MAT.leather, g, [0, 1.52, -0.02], null, [1.1, 0.9, 0.85]);
+  mesh(new T.BoxGeometry(0.02, 0.3, 0.02), MAT.accent, g, [0, 1.43, 0.16], [0.6, 0, 0]);
+  for (const s of [-1, 1]) {
+    const sh = [s * 0.2, 1.58, -0.02], el = [s * 0.27, 1.38, -0.24], ha = [s * 0.38, 1.3, -0.42];
+    tube(g, sh, el, 0.065, MAT.leather); tube(g, el, ha, 0.055, MAT.leather);
+    mesh(new T.SphereGeometry(0.06, 14, 10), MAT.black, g, ha);
+    mesh(new T.BoxGeometry(0.015, 0.015, 0.22), MAT.accent, g, [s * 0.31, 1.33, -0.33], [0.35, 0, 0]);
+    const hp = [s * 0.13, 1.1, 0.2], kn = [s * 0.24, 1.0, -0.22], ft = [s * 0.25, 0.48, 0.08];
+    tube(g, hp, kn, 0.09, MAT.leather); tube(g, kn, ft, 0.075, MAT.leather);
+    mesh(new T.BoxGeometry(0.11, 0.12, 0.26), MAT.black, g, [ft[0], ft[1], ft[2] - 0.06]);
+  }
+  const head = new T.Group(); head.position.set(0, 1.8, -0.12); g.add(head);
+  mesh(new T.SphereGeometry(0.16, 32, 24), MAT.helmet, head, null, null, [1, 1.05, 1.15]);
+  mesh(new T.SphereGeometry(0.162, 32, 16, Math.PI / 2 + 0.25, Math.PI - 0.5, Math.PI * 0.36, Math.PI * 0.2), MAT.visor, head, [0, 0, -0.005], [0, Math.PI, 0], [1.02, 1.07, 1.17]);
+  mesh(new T.BoxGeometry(0.01, 0.012, 0.26), MAT.accent, head, [0.155, 0.02, 0.0]);
+  tube(g, [0, 1.6, -0.06], [0, 1.68, -0.1], 0.06, MAT.leather);
+  return g;
+}
+
+const bike = buildBike(); scene.add(bike.root); buildRider(bike);
+bike.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+
+/* ---------- ambulans ---------- */
+const amb = new T.Group(); scene.add(amb);
+(() => {
+  const white = new T.MeshPhysicalMaterial({ color: 0xf3f3f0, roughness: 0.35, clearcoat: 0.8 });
+  mesh(new T.BoxGeometry(2.1, 2.3, 3.8), white, amb, [0, 1.55, 0.6]);
+  mesh(new T.BoxGeometry(2.0, 1.6, 1.6), white, amb, [0, 1.2, -1.95]);
+  mesh(new T.BoxGeometry(2.12, 0.28, 5.5), std(0xd01e2a, { roughness: 0.5 }), amb, [0, 1.25, -0.25]);
+  mesh(new T.BoxGeometry(1.9, 0.6, 0.05), std(0x0a0c10, { roughness: 0.05, metalness: 0.6 }), amb, [0, 1.6, -2.76], [0.25, 0, 0]);
+  for (const x of [-1.06, 1.06]) for (const z of [-1.8, 1.6]) mesh(new T.CylinderGeometry(0.42, 0.42, 0.28, 24), MAT.rubber, amb, [x, 0.42, z], [0, 0, Math.PI / 2]);
+  mesh(new T.CircleGeometry(0.12, 20), MAT.lamp, amb, [-0.7, 0.95, -2.76], [0, Math.PI, 0]); mesh(new T.CircleGeometry(0.12, 20), MAT.lamp, amb, [0.7, 0.95, -2.76], [0, Math.PI, 0]);
+})();
+const barR = mesh(new T.BoxGeometry(0.7, 0.16, 0.3), new T.MeshBasicMaterial({ color: 0xff2030 }), amb, [-0.4, 2.8, -1.4]);
+const barB = mesh(new T.BoxGeometry(0.7, 0.16, 0.3), new T.MeshBasicMaterial({ color: 0x2a6bff }), amb, [0.4, 2.8, -1.4]);
+const gR = sprite(GLOW_R, 1.5, amb, [-0.4, 2.85, -1.4]), gB = sprite(GLOW_B, 1.5, amb, [0.4, 2.85, -1.4]);
+const lR = new T.PointLight(0xff2030, 0, 16, 1.6); lR.position.set(-0.6, 3.1, -1.4); amb.add(lR);
+const lB = new T.PointLight(0x2a6bff, 0, 16, 1.6); lB.position.set(0.6, 3.1, -1.4); amb.add(lB);
+
+/* ---------- radar direği ---------- */
+const radar = new T.Group(); radar.position.set(5.4, 0, -42); scene.add(radar);
+mesh(new T.CylinderGeometry(0.1, 0.13, 5.2, 14), MAT.satin, radar, [0, 2.6, 0]);
+tube(radar, [0, 5.0, 0], [-1.4, 5.1, 0], 0.06, MAT.satin);
+mesh(new T.BoxGeometry(0.55, 0.42, 0.6), std(0x6e737b, { roughness: 0.4, metalness: 0.6 }), radar, [-1.5, 4.9, 0]);
+mesh(new T.CircleGeometry(0.14, 24), MAT.visor, radar, [-1.5, 4.9, 0.305]);
+const led = mesh(new T.SphereGeometry(0.035, 10, 8), new T.MeshBasicMaterial({ color: 0xff2030 }), radar, [-1.3, 5.07, 0.3]);
+const ledG = sprite(GLOW_R, 0.5, radar, [-1.3, 5.07, 0.34]);
+radar.rotation.y = 0;   // lens +z yönüne (gelen trafiğe) bakar
+
+/* ---------- dalga halkaları ---------- */
+const ringGeo = new T.RingGeometry(0.965, 1, 128);
+const rings = [];
+for (let i = 0; i < 70; i++) { const m = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); rings.push(m); }
+function drawRings(list) {
+  rings.forEach((r, i) => {
+    const d = list[i]; if (!d) { r.visible = false; return; }
+    r.visible = true; r.position.set(d.x, 0.04 + i * 0.0006, d.z); r.scale.setScalar(Math.max(0.01, d.r));
+    r.material.color.set(d.c); r.material.opacity = d.o;
+  });
+}
+
+/* ---------- işaret ışık izi (stop lambası) ---------- */
+const trailTex = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, 'rgba(255,40,50,1)'); gr.addColorStop(1, 'rgba(255,40,50,0)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 256); return new T.CanvasTexture(c); })();
+const trail = new T.Mesh(new T.PlaneGeometry(0.12, 1), new T.MeshBasicMaterial({ map: trailTex, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide })); trail.rotation.x = -Math.PI / 2; scene.add(trail);
+
+/* ---------- zaman çizelgesi ---------- */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, lerp = (a, b, k) => a + (b - a) * k;
+const SH = TL.shots, shotAt = t => SH.find(s => t >= s.start && t < s.end) || SH[SH.length - 1];
+window.DUR = TL.dur;
+window.TL = TL;
+
+function placeBike(z, x = 1.9, lean = 0) {
+  bike.root.position.set(x, 0, z); bike.body.rotation.z = lean;
+  const a = -z / bike.R; bike.wheels.forEach(w => w.rotation.x = a);
+}
+function captions(t) {
+  const cap = document.getElementById('cap');
+  const L = TL.lines.find(l => t >= l.start - 0.1 && t <= l.start + l.dur + 0.35);
+  const key = L ? L.id : '';
+  if (cap.dataset.k !== key) { cap.dataset.k = key; cap.innerHTML = L ? L.words.map(w => `<span>${w[0]}</span>`).join(' ') : ''; }
+  if (!L) return;
+  [...cap.children].forEach((sp, i) => { const w = L.words[i]; sp.className = (t >= w[1] - 0.05 ? 'on' : '') + (t >= w[1] - 0.05 && t < (L.words[i + 1] ? L.words[i + 1][1] - 0.05 : w[2] + 0.3) ? ' act' : ''); });
+}
+
+window.renderAt = function (t) {
+  captions(t);
+  vig.uniforms.time.value = t;
+  const sh = shotAt(t), k = (t - sh.start) / (sh.end - sh.start), lt = t - sh.start;
+  // geçiş kararmaları
+  let f = 0; for (const s of SH) { const d = Math.abs(t - s.start); if (s.start > 0 && d < 0.35) f = Math.max(f, 1 - d / 0.35); }
+  if (t < 0.5) f = 1 - t / 0.5; if (t > TL.dur - 0.8) f = (t - (TL.dur - 0.8)) / 0.8;
+  document.getElementById('fade').style.opacity = clamp(f, 0, 1);
+  document.getElementById('hud').style.opacity = sh.id === 4 ? clamp((lt - 0.6) / 0.5, 0, 1) : 0;
+  // led yanıp söner
+  const ledOn = (Math.floor(t * 2) % 2) === 0; led.visible = ledOn; ledG.visible = ledOn;
+  amb.visible = sh.id === 2; trail.visible = sh.id === 5;
+  // ambulans tepe lambaları
+  const ph = Math.floor(t * 6) % 2;
+  barR.material.color.set(ph ? 0xff2030 : 0x300408); barB.material.color.set(ph ? 0x10204a : 0x2a6bff);
+  gR.visible = !!ph; gB.visible = !ph; lR.intensity = ph ? 14 : 0; lB.intensity = ph ? 0 : 14;
+  let ringList = [];
+
+  if (sh.id === 1) {
+    const z = lerp(40, -18, k); placeBike(z);
+    camera.position.set(3.2, 0.75, -50 + lt * 0.25); camera.lookAt(1.2, 1.4, z * 0.4 - 10);
+    camera.fov = 34;
+  } else if (sh.id === 2) {
+    placeBike(200);
+    const v = 6.2, z0 = 38, za = z0 - v * lt; amb.position.set(1.9, 0, za);
+    const cs = 15;
+    for (let te = Math.floor(lt / 0.28) * 0.28; te >= 0 && ringList.length < 30; te -= 0.28) {
+      const r = cs * (lt - te); if (r > 40) break;
+      ringList.push({ x: 1.9, z: z0 - v * te, r, c: 0x7fd8ff, o: clamp(1 - r / 40, 0, 1) * 0.9 });
+    }
+    camera.position.set(-13, 15, za + 16); camera.lookAt(1.5, 0, za - 3); camera.fov = 44;
+  } else if (sh.id === 3) {
+    const vb = 4.2, zb = lerp(8, 8 - vb * (sh.end - sh.start), k); placeBike(zb);
+    const RX = 3.9, RZ = -42, c = 13;
+    for (let te = Math.floor(lt / 0.32) * 0.32; te >= 0 && ringList.length < 22; te -= 0.32) {
+      const r = c * (lt - te); if (r > 56) break; ringList.push({ x: RX, z: RZ, r, c: 0x7fd8ff, o: clamp(1 - r / 56, 0, 1) * 0.75 });
+    }
+    // geri dönen dalgalar: motordan (yaklaşan kaynak) - önünde sıkışır
+    const t0 = 2.2;
+    for (let te = Math.floor(lt / 0.24) * 0.24; te >= t0 && ringList.length < 50; te -= 0.24) {
+      const r = c * (lt - te); if (r > 30) break; const zt = lerp(8, 8 - vb * (sh.end - sh.start), (te) / (sh.end - sh.start));
+      ringList.push({ x: 1.9, z: zt, r, c: 0xffb347, o: clamp(1 - r / 30, 0, 1) * 0.95 });
+    }
+    camera.position.set(-13, 15, zb + 9); camera.lookAt(2.5, 0, zb - 12); camera.fov = 46;
+  } else if (sh.id === 4) {
+    const z = 20 - lt * 9; placeBike(z, 1.9, Math.sin(lt * 0.9) * 0.03);
+    camera.position.set(1.9 - 2.3 + Math.sin(lt * 0.4) * 0.15, 0.75, z - 3.6); camera.lookAt(1.9, 1.05, z + 0.1); camera.fov = 36;
+  } else {
+    const z = lerp(0, -70, k); placeBike(z);
+    trail.scale.y = 26; trail.position.set(1.9, 0.03, z + 1.05 + 13); trail.rotation.set(-Math.PI / 2, 0, 0);
+    camera.position.set(1.0, 2.6, z + 7.5); camera.lookAt(1.9, 1.2, z - 8); camera.fov = 42;
+  }
+  drawRings(ringList);
+  camera.updateProjectionMatrix();
+  composer.render();
+};
+window.ready = true;
+</script>

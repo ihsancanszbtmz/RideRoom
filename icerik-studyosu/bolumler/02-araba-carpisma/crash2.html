@@ -1,0 +1,318 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+canvas{position:absolute;inset:0;width:720px;height:1280px}
+#cap{position:absolute;z-index:5;left:30px;right:30px;bottom:140px;text-align:center;font-weight:bold;font-size:36px;line-height:1.45;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.9)}
+#cap span{display:inline-block;padding:0 6px;margin:0 1px;opacity:0;border-radius:6px}
+#cap span.on{opacity:1}
+#cap span.act{color:#0a1118;background:#ffd23f}
+.ov{position:absolute;left:0;right:0;text-align:center;pointer-events:none}
+#speed{top:120px;font-size:104px;font-weight:bold;color:#fff;letter-spacing:-2px;text-shadow:0 3px 18px rgba(0,0,0,.55)}
+#speed small{font-size:42px;margin-left:8px;letter-spacing:0}
+#eq{top:255px}
+#eq span{display:inline-block;background:#ffd23f;color:#1d2633;font-weight:bold;font-size:28px;padding:8px 18px;border-radius:6px;line-height:1.25}
+#eq small{display:block;font-size:21px;opacity:.75}
+#rep{position:absolute;left:28px;top:40px;font-size:24px;font-weight:bold;color:#fff;letter-spacing:.08em;text-shadow:0 2px 8px rgba(0,0,0,.6);opacity:0}
+#rep i{display:inline-block;width:16px;height:16px;border-radius:50%;background:#ff2b2b;margin-right:10px;vertical-align:-1px}
+#rep small{display:block;font-size:17px;opacity:.8;margin-left:26px}
+#title{top:360px;padding:0 40px;font-size:58px;font-weight:bold;color:#fff;line-height:1.12;text-shadow:0 4px 22px rgba(0,0,0,.6)}
+#title b{color:#ffd23f}
+#title div{font-size:30px;margin-top:18px;opacity:.9}
+#stats{position:absolute;left:30px;right:30px;bottom:120px;display:grid;grid-template-columns:1fr 1fr;gap:12px;opacity:0}
+.st{background:rgba(12,16,22,.78);border-radius:12px;padding:14px 16px;color:#fff;border-left:5px solid #ffd23f}
+.st b{display:block;font-size:40px;line-height:1.1}
+.st span{font-size:18px;letter-spacing:.05em;opacity:.85}
+.st.red{border-left-color:#ff3b3b}
+.st.full{grid-column:1/3;font-size:22px;font-weight:bold;line-height:1.35}
+.st.full em{font-style:normal;color:#ff6b6b}
+#flash{top:0;bottom:0;background:#fff;opacity:0}
+#fade{top:0;bottom:0;background:#000;opacity:0}
+#end{top:0;bottom:0;display:flex;flex-direction:column;justify-content:flex-start;padding-top:260px !important;align-items:center;gap:24px;background:rgba(10,14,20,.86);opacity:0;padding:0 48px;color:#fff}
+#end .a{font-size:50px;font-weight:bold;line-height:1.15}
+#end .a b{color:#ffd23f}
+#end .b{font-size:28px;line-height:1.35;opacity:.9}
+#end .c{font-size:32px;font-weight:bold;background:#ffd23f;color:#1d2633;padding:14px 30px;border-radius:999px}
+
+.lb{position:absolute;transform:translate(-50%,-50%);font-size:19px;font-weight:bold;color:#fff;background:#e3262f;padding:3px 9px;border-radius:6px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.lb.car{background:#1d2633;border:2px solid #ff3b3b}
+#note{bottom:36px;font-size:17px;color:rgba(255,255,255,.6)}
+</style>
+<canvas id="c" width="720" height="1280"></canvas>
+<div id="rep"><i></i>REPLAY · 20× SLOW MOTION<small>TEKRAR · 20 KAT AĞIR ÇEKİM</small></div>
+<div id="speed" class="ov"></div>
+<div id="eq" class="ov"></div>
+<div id="title" class="ov">What happens at<br><b>25 · 50 · 75 · 100</b> km/h?<div>Araba duvara bu hızlarla çarparsa ne olur?</div></div>
+<div id="lbls" style="position:absolute;inset:0;pointer-events:none"></div><div id="stats"></div>
+<div id="note" class="ov">Simulation · Simülasyon</div>
+<div id="flash" class="ov"></div>
+<div id="cap"></div>
+<div id="end" class="ov"><div class="a"><b>2×</b> speed = <b>4×</b> energy</div><div class="b">Hız 2 katına çıkınca çarpma enerjisi 4 katına çıkar.<br><br>100 km/h ≈ like falling from the 13th floor<br>100 km/h ≈ 13. kattan düşmek gibi</div><div class="c">Buckle up · Kemerini tak</div></div>
+<div id="fade" class="ov"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const T = THREE, W = 720, H = 1280;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1.5); renderer.setSize(W, H, false); renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene();
+const camera = new T.PerspectiveCamera(38, W / H, 0.1, 3000);
+let seed = 9; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, lerp = (a, b, k) => a + (b - a) * k;
+
+/* ---------- gökyüzü + güneş ---------- */
+const sky = new Sky(); sky.scale.setScalar(2000); scene.add(sky);
+const sunDir = new T.Vector3().setFromSphericalCoords(1, T.MathUtils.degToRad(58), T.MathUtils.degToRad(135));
+Object.assign(sky.material.uniforms, {}); sky.material.uniforms.sunPosition.value.copy(sunDir);
+sky.material.uniforms.turbidity.value = 6; sky.material.uniforms.rayleigh.value = 1.6; sky.material.uniforms.mieCoefficient.value = 0.004;
+const pm = new T.PMREMGenerator(renderer);
+const envScene = new T.Scene(); const sky2 = new Sky(); sky2.scale.setScalar(1000); sky2.material.uniforms.sunPosition.value.copy(sunDir); envScene.add(sky2);
+scene.environment = pm.fromScene(envScene).texture;
+const sun = new T.DirectionalLight(0xfff2de, 3.2); sun.position.copy(sunDir).multiplyScalar(60); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 150 }); sun.shadow.bias = -0.0004;
+scene.add(sun, sun.target);
+scene.add(new T.HemisphereLight(0xbfd6ff, 0x6b5f4e, 0.5));
+scene.fog = new T.Fog(0xc9d3dc, 60, 420);
+
+/* ---------- test pisti ---------- */
+function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; if (rep) t.repeat.set(...rep); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }
+const asphalt = canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#4a4b4e'; g.fillRect(0, 0, w, h); for (let i = 0; i < 40000; i++) { const v = 55 + rnd() * 50; g.fillStyle = `rgb(${v},${v},${v + 3})`; g.fillRect(rnd() * w, rnd() * h, 1.6, 1.6); } for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(30,30,30,${0.05 + rnd() * 0.08})`; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 20 + rnd() * 70, 8 + rnd() * 30, rnd() * 3, 0, 7); g.fill(); } }, [30, 30]);
+const ground = new T.Mesh(new T.PlaneGeometry(400, 400), new T.MeshStandardMaterial({ map: asphalt, roughness: 0.92 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grassT = canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#5d7244'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${60 + rnd() * 50},${90 + rnd() * 50},${40 + rnd() * 30},.6)`; g.fillRect(rnd() * w, rnd() * h, 2, 2); } }, [200, 200]);
+const grass = new T.Mesh(new T.PlaneGeometry(3000, 3000), new T.MeshStandardMaterial({ map: grassT, roughness: 1 })); grass.rotation.x = -Math.PI / 2; grass.position.y = -0.02; scene.add(grass);
+// şerit çizgileri + lastik izleri
+const lineM = new T.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8 });
+for (const x of [-2.6, 2.6]) { const l = new T.Mesh(new T.PlaneGeometry(0.15, 160), lineM); l.rotation.x = -Math.PI / 2; l.position.set(x, 0.01, -70); scene.add(l); }
+for (let z = -150; z < 0; z += 10) { const l = new T.Mesh(new T.PlaneGeometry(0.12, 4), lineM); l.rotation.x = -Math.PI / 2; l.position.set(0, 0.01, z); scene.add(l); }
+// beton bariyer (duvar yüzü z=0, araba +z yönünde gider)
+const conc = canvasTex(512, 256, (g, w, h) => { g.fillStyle = '#a9a69f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 20000; i++) { const v = 140 + rnd() * 60; g.fillStyle = `rgba(${v},${v - 3},${v - 8},.35)`; g.fillRect(rnd() * w, rnd() * h, 2, 2); } g.strokeStyle = 'rgba(60,60,60,.35)'; g.lineWidth = 2; for (let x = 0; x < w; x += 128) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } }, [3, 1]);
+const wall = new T.Mesh(new T.BoxGeometry(14, 3.2, 3), new T.MeshStandardMaterial({ map: conc, roughness: 0.95 })); wall.position.set(0, 1.6, 1.5); wall.castShadow = wall.receiveShadow = true; scene.add(wall);
+const stripeT = canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#f2c230'; g.fillRect(0, 0, w, h); g.fillStyle = '#1b1b1b'; for (let x = -64; x < w + 64; x += 64) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 32, 0); g.lineTo(x + 64, 0); g.lineTo(x + 32, h); g.fill(); } }, [3, 1]);
+const stripe = new T.Mesh(new T.PlaneGeometry(14, 0.45), new T.MeshStandardMaterial({ map: stripeT, roughness: 0.7 })); stripe.position.set(0, 2.85, -0.005); stripe.rotation.y = Math.PI; scene.add(stripe);
+// uzakta koniler
+for (let i = 0; i < 14; i++) { const c = new T.Mesh(new T.ConeGeometry(0.18, 0.6, 20), new T.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.6 })); c.position.set(i % 2 ? -3.4 : 3.4, 0.3, -8 - i * 6); c.castShadow = true; scene.add(c); }
+
+/* ---------- araba ---------- */
+const gltf = await new GLTFLoader().loadAsync('car.glb');
+gltf.scene.updateMatrixWorld(true);
+const car = new T.Group(); scene.add(car);
+const parts = [];
+const ZF = 2.417, YB = 0.159;
+gltf.scene.traverse(o => {
+  if (!o.isMesh) return;
+  const nm = o.name || o.parent?.name || '';
+  if (/License|Emblem/i.test(nm)) return;
+  const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); g.translate(0, YB, 0);
+  let mat = o.material;
+  if (Array.isArray(mat)) mat = mat.map(m => m.clone()); else mat = mat.clone();
+  const ms = Array.isArray(mat) ? mat : [mat];
+  ms.forEach(m => { if (/Paint/i.test(m.name)) { m.color = new T.Color(0xd9dcdf); if ('clearcoat' in m) { m.clearcoat = 1; m.clearcoatRoughness = 0.06; } m.metalness = 0.55; m.roughness = 0.32; } });
+  const m = new T.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; m.name = nm; car.add(m);
+  parts.push({ m, orig: Float32Array.from(g.attributes.position.array), name: nm, glass: ms.some(x => /Glass/i.test(x.name)), light: /Headlight|Turnsignal|Signal/i.test(nm) || ms.some(x => /Headlight|Signallight/i.test(x.name)), hood: /Hood/i.test(nm), wind: /Windshield$/i.test(nm) });
+});
+const glassMats = new Set(); parts.filter(p => p.glass).forEach(p => (Array.isArray(p.m.material) ? p.m.material : [p.m.material]).forEach(x => glassMats.add(x)));
+const glassOrig = [...glassMats].map(m => ({ m, c: m.color.clone(), o: m.opacity, r: m.roughness, t: m.transmission }));
+
+/* ---------- sürücü (Bulut, 3D çizgi film) ---------- */
+window.THREE = T;
+await new Promise(r => { const sc = document.createElement('script'); sc.src = 'chars.js'; sc.onload = r; document.head.appendChild(sc); });
+const seatBox = new T.Box3();
+parts.filter(p => /InteriorSeat/i.test(p.name)).forEach(p => { p.m.geometry.computeBoundingBox(); seatBox.union(p.m.geometry.boundingBox); });
+const sc0 = seatBox.getCenter(new T.Vector3());
+const SEAT = { x: (seatBox.min.x + sc0.x) / 2, y: seatBox.min.y + (seatBox.max.y - seatBox.min.y) * 0.32, z: sc0.z };
+window.SEAT = { ...SEAT, box: seatBox };
+const DS = 0.34;
+const drv = CHARACTERS.bulut(); drv.root.scale.setScalar(DS); car.add(drv.root);
+drv.root.position.set(SEAT.x, SEAT.y - 0.8 * DS, SEAT.z);
+drv.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+// emniyet kemeri
+const beltM = new T.MeshStandardMaterial({ color: 0x23262c, roughness: 0.7 });
+{ const a = new T.Vector3(0.32, 1.78, 0.28), b = new T.Vector3(-0.3, 1.0, 0.33); const m = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, a.distanceTo(b), 8), beltM); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize()); m.scale.z = 0.4; drv.body.add(m); }
+{ const m = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, 0.66, 8), beltM); m.rotation.z = Math.PI / 2; m.position.set(0, 0.98, 0.3); drv.body.add(m); }
+// hava yastığı
+const airbag = new T.Mesh(new T.SphereGeometry(0.2, 24, 16), new T.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.85 }));
+airbag.position.set(SEAT.x, SEAT.y + 0.42, SEAT.z + 0.42); airbag.visible = false; car.add(airbag);
+// hasar bölgeleri
+const glowT = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,40,40,1)'); gr.addColorStop(.45, 'rgba(255,20,30,.55)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+const ZONES = {
+  bas:    { n: 'HEAD', tr: 'BAŞ', obj: drv.head, off: [0, 0.05, 0], r: 0.62 },
+  boyun:  { n: 'NECK', tr: 'BOYUN', obj: drv.headPivot, off: [0, -0.5, 0], r: 0.28 },
+  gogus:  { n: 'CHEST', tr: 'GÖĞÜS', obj: drv.body, off: [0, 1.35, 0.15], r: 0.45 },
+  kalca:  { n: 'PELVIS', tr: 'KALÇA', obj: drv.body, off: [0, 0.85, 0], r: 0.38 },
+  dizler: { n: 'KNEES', tr: 'DİZLER', obj: drv.legs[1].knee, off: [-0.17, 0, 0], r: 0.32 },
+  bacak:  { n: 'LEGS', tr: 'BACAKLAR', obj: drv.legs[1].knee, off: [-0.17, -0.2, 0.05], r: 0.36 }
+};
+for (const k in ZONES) { const z = ZONES[k];
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: glowT, transparent: true, depthTest: false, blending: T.AdditiveBlending })); sp.position.set(...z.off); sp.renderOrder = 20; z.obj.add(sp); z.spr = sp; sp.visible = false;
+  const b = new T.Mesh(new T.SphereGeometry(z.r * 0.6, 20, 14), new T.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.4, depthTest: false })); b.position.set(...z.off); b.renderOrder = 19; z.obj.add(b); z.ball = b; b.visible = false; }
+const carZone = new T.Mesh(new T.BoxGeometry(2.2, 0.95, 1), new T.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.13, depthTest: false })); carZone.renderOrder = 18; carZone.visible = false; car.add(carZone);
+// röntgen için malzemeler
+const xrayMats = []; parts.forEach(p => { if (p.glass) return; (Array.isArray(p.m.material) ? p.m.material : [p.m.material]).forEach(m => { if (!xrayMats.find(x => x.m === m)) xrayMats.push({ m, o: m.opacity, t: m.transparent, dw: m.depthWrite }); }); });
+function xray(k) { xrayMats.forEach(x => { if (k < 0.02) { x.m.opacity = x.o; x.m.transparent = x.t; x.m.depthWrite = x.dw; } else { x.m.transparent = true; x.m.opacity = lerp(x.o, 0.16, k); x.m.depthWrite = k < 0.5; } }); glassOrig.forEach(g => { if (k > 0.02) g.m.opacity = Math.min(g.m.opacity, lerp(0.5, 0.08, k)); }); }
+const RISK = { 25: [['boyun', 1], ['gogus', 1]], 50: [['boyun', 2], ['gogus', 2], ['dizler', 2]], 75: [['bas', 2], ['boyun', 3], ['gogus', 3], ['dizler', 3], ['kalca', 2]], 100: [['bas', 3], ['boyun', 3], ['gogus', 3], ['kalca', 3], ['dizler', 3], ['bacak', 3]] };
+
+function deform(d, tilt) {
+  const k = Math.min(1, d / 0.6);
+  for (const p of parts) {
+    const pos = p.m.geometry.attributes.position, o = p.orig; let changed = false;
+    for (let i = 0; i < pos.count; i++) {
+      let x = o[i * 3], y = o[i * 3 + 1], z = o[i * 3 + 2];
+      const plane = ZF - d * (1 + tilt * x / 1.3);
+      const fall = 0.55 + d * 0.5;
+      if (d > 0.001 && z > plane - fall) {
+        const w = ease((z - (plane - fall)) / fall);
+        if (z > plane) z = plane + (z - plane) * 0.16;
+        const n = Math.sin(x * 9.3 + y * 6.1) * Math.cos(y * 12.7 - x * 4.3) + 0.5 * Math.sin(x * 23 + z * 17);
+        const A = 0.06 * k * w;
+        y += n * A - 0.035 * w * k;
+        x += n * A * 0.7 * Math.sign(x) + Math.sign(x) * 0.05 * w * k;
+        if (p.hood) y += 0.16 * k * Math.sin(Math.PI * clamp((z - (plane - 0.9)) / 0.9, 0, 1)) * Math.max(0, 1 - Math.abs(x) / 1.0);
+        changed = true;
+      }
+      pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+    if (changed || p.dirty) { p.m.geometry.computeVertexNormals(); p.dirty = changed; }
+    if (p.light) p.m.visible = d < 0.22;
+  }
+}
+function glassState(level) { // 0 sağlam, 1 çatlak, 2 parçalanmış
+  glassOrig.forEach(g => { if (level === 0) { g.m.color.copy(g.c); g.m.opacity = g.o; g.m.roughness = g.r; if ('transmission' in g.m) g.m.transmission = g.t; }
+    else { g.m.color.set(level === 1 ? 0xcfd8de : 0xe6ecef); g.m.roughness = level === 1 ? 0.45 : 0.8; g.m.transparent = true; g.m.opacity = level === 1 ? 0.75 : 0.55; if ('transmission' in g.m) g.m.transmission = 0; } });
+}
+
+/* ---------- toz, parçalar ---------- */
+const dustTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(200,196,188,.9)'); gr.addColorStop(.5, 'rgba(180,176,168,.45)'); gr.addColorStop(1, 'rgba(160,156,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+const dust = []; for (let i = 0; i < 26; i++) { const s = new T.Sprite(new T.SpriteMaterial({ map: dustTex, transparent: true, depthWrite: false })); s.userData = { v: new T.Vector3((rnd() - 0.5) * 3, 0.4 + rnd() * 1.2, -(0.3 + rnd() * 1.5)), x0: (rnd() - 0.5) * 2.2, y0: 0.2 + rnd() * 1.0, sz: 0.6 + rnd() * 1.2 }; s.visible = false; scene.add(s); dust.push(s); }
+const debris = []; const dMats = [new T.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.6 }), new T.MeshStandardMaterial({ color: 0xd9dcdf, roughness: 0.3, metalness: 0.5 }), new T.MeshPhysicalMaterial({ color: 0xe9f1f4, roughness: 0.1, transparent: true, opacity: 0.75 })];
+for (let i = 0; i < 70; i++) { const big = i < 10; const m = new T.Mesh(new T.BoxGeometry(big ? 0.18 + rnd() * 0.2 : 0.03 + rnd() * 0.06, big ? 0.03 : 0.01, big ? 0.12 + rnd() * 0.15 : 0.03 + rnd() * 0.05), dMats[big ? (i % 2) : 2]); m.castShadow = true; m.userData = { v: new T.Vector3((rnd() - 0.5) * 5, 1 + rnd() * 3.5, -(0.5 + rnd() * 3)), r: new T.Vector3(rnd() * 12, rnd() * 12, rnd() * 12), x0: (rnd() - 0.5) * 1.6, y0: 0.5 + rnd() * 0.6 }; m.visible = false; scene.add(m); debris.push(m); }
+
+/* ---------- senaryo ---------- */
+const SEG = [
+  { v: 25, d: 0.15, pitch: 0.025, glass: 0, frac: 0.12, eq: '≈ like falling from 2.5 m', tr: '≈ 2,5 m yükseklikten düşmek gibi', risk: 'Neck strain · Boyun zorlanması' },
+  { v: 50, d: 0.45, pitch: 0.06, glass: 0, frac: 0.45, eq: '≈ like falling from the 3rd floor', tr: '≈ 3. kattan düşmek gibi', risk: 'Neck, chest · Boyun, göğüs' },
+  { v: 75, d: 0.7, pitch: 0.1, glass: 1, frac: 0.75, eq: '≈ like falling from the 7th floor', tr: '≈ 7. kattan düşmek gibi', risk: 'Head, chest, knees · Baş, göğüs, dizler' },
+  { v: 100, d: 0.95, pitch: 0.15, glass: 2, frac: 1, eq: '≈ like falling from the 13th floor', tr: '≈ 13. kattan düşmek gibi', risk: 'Head, chest, pelvis, legs · Baş, göğüs, kalça, bacaklar' }
+];
+SEG.forEach(s => { const ms = s.v / 3.6; s.g = Math.round(ms * ms / (2 * s.d) / 9.81); s.dt = 2 * s.d / ms; });
+const INTRO = 4.4, SL = 10.4, OUTRO = 14.5, IMP = 2.4, RS = 3.1, RE = 6.6;
+const DUR = INTRO + SEG.length * SL + OUTRO; window.DUR = DUR;
+window.TIMES = { INTRO, SL, IMP, RS, RE, SEG: SEG.map(s => ({ v: s.v, dt: s.dt })) };
+const REPLAY_PRE = 0.06, REPLAY_LEN = 0.17;
+
+// gerçek zaman (çarpışmaya göre, saniye) -> araba durumu
+function carState(seg, tau) {
+  const vms = seg.v / 3.6;
+  if (tau < 0) return { z: -ZF + vms * tau, crush: 0, pitch: 0 };
+  const dt = seg.dt, kk = clamp(tau / dt, 0, 1);
+  const crush = seg.d * (1 - (1 - kk) * (1 - kk));
+  const after = Math.max(0, tau - dt);
+  const reb = 0.04 * (seg.v / 100) * Math.sin(clamp(after / 0.25, 0, 1) * Math.PI * 0.5);
+  const pitch = seg.pitch * Math.sin(clamp(tau / (dt + 0.35), 0, 1) * Math.PI);
+  return { z: -ZF + crush - reb, crush, pitch };
+}
+function fx(seg, tau) {
+  const on = tau > 0;
+  dust.forEach(s => { const u = s.userData, d = tau; s.visible = on && seg.v >= 50 && d < 3.5; if (!s.visible) return; const e = 1 - Math.exp(-d * 2.2);
+    s.position.set(u.x0 + u.v.x * e, u.y0 + u.v.y * e, -0.3 + u.v.z * e); const sc = u.sz * (0.5 + e * 1.6) * (0.5 + seg.v / 100); s.scale.set(sc, sc, 1); s.material.opacity = (1 - d / 3.5) * 0.55; });
+  const n = Math.floor(debris.length * seg.frac);
+  debris.forEach((m, i) => { const u = m.userData; m.visible = on && i < n; if (!m.visible) return; const sp = 0.5 + seg.v / 100;
+    let y = u.y0 + u.v.y * sp * tau - 4.9 * tau * tau; const tl = (u.v.y * sp + Math.sqrt((u.v.y * sp) ** 2 + 19.6 * u.y0)) / 9.8; const tt = Math.min(tau, tl);
+    y = Math.max(0.01, u.y0 + u.v.y * sp * tt - 4.9 * tt * tt); m.position.set(u.x0 + u.v.x * sp * tt * 0.6, y, -0.2 + u.v.z * sp * tt * 0.7); m.rotation.set(u.r.x * tt, u.r.y * tt, u.r.z * tt); });
+}
+function applyCar(seg, tau, t, inspect) {
+  const s = carState(seg, tau);
+  car.position.set(0, 0, s.z); car.rotation.x = s.pitch;
+  car.position.y = Math.sin(s.pitch) * 2.2 * 0.5;
+  deform(s.crush, 0.18);
+  glassState(tau > seg.dt * 0.6 ? seg.glass : 0);
+  fx(seg, tau);
+  // sürücü
+  let lean = 0;
+  if (tau > 0) { const dk = clamp(tau / (seg.dt + 0.22), 0, 1); lean = (0.22 + 0.6 * seg.v / 100) * Math.sin(dk * Math.PI) * (dk < 1 ? 1 : 0); if (dk >= 1) lean = 0.06 * seg.v / 100; }
+  const expr = inspect ? 'uzgun' : (tau < -0.45 ? 'normal' : 'saskin');
+  drv.update({ t, sit: true, ride: true, expr, glasses: 0 });
+  drv.body.rotation.x = 0.12 + lean; drv.headPivot.rotation.x = lean * 0.7;
+  drv.root.position.z = SEAT.z + lean * 0.1;
+  const bagOn = seg.v >= 50 && tau > 0.004; airbag.visible = bagOn;
+  if (bagOn) { const e = clamp((tau - 0.004) / 0.04, 0, 1); airbag.scale.set(e * 1.1, e, e * 0.75); }
+}
+function zones(seg, k) {
+  const lb = document.getElementById('lbls'); lb.innerHTML = '';
+  const act = Object.fromEntries(RISK[seg ? seg.v : 0] || []);
+  for (const key in ZONES) { const z = ZONES[key], lv = act[key], on = !!lv && k > 0.3; z.spr.visible = z.ball.visible = on;
+    if (on) { const pul = 0.85 + 0.15 * Math.sin(performance.now ? 0 : 0); const sz = 0.22 + lv * 0.08; z.spr.scale.set(sz / DS, sz / DS, 1); z.ball.material.opacity = 0.12 + lv * 0.08; } }
+  carZone.visible = !!seg && k > 0.3;
+  if (seg) { const d = seg.d, z0 = ZF - d - 0.55 - 0.5 * d, z1 = ZF - d * 0.84; carZone.scale.set(1, 1, z1 - z0); carZone.position.set(0, 0.8, (z0 + z1) / 2); }
+  if (!seg || k < 0.6) return;
+  camera.updateMatrixWorld(); car.updateMatrixWorld(true);
+  const put = (obj, off, text, cls, dx, dy) => { const v = new T.Vector3(...off); obj.localToWorld(v); v.project(camera); if (v.z > 1) return; const d = document.createElement('div'); d.className = 'lb ' + (cls || ''); d.textContent = text; d.style.left = ((v.x + 1) / 2 * W + (dx || 0)) + 'px'; d.style.top = ((1 - v.y) / 2 * H + (dy || 0)) + 'px'; d.style.opacity = clamp((k - 0.6) / 0.3, 0, 1); lb.appendChild(d); };
+  let i = 0; for (const key in ZONES) if (act[key]) { const z = ZONES[key]; { const side = i % 2 ? 1 : -1; put(z.obj, z.off, z.n + ' · ' + z.tr, '', side * 150, (i - 2.5) * 6); i++; } }
+  put(carZone, [0, 0.5, 0], 'CRUMPLE ZONE · EZİLME BÖLGESİ', 'car', 0);
+}
+const el = id => document.getElementById(id);
+let lastSeg = -1;
+const TLV = await (await fetch('timeline.json')).json();
+const OUTSTART = INTRO + SEG.length * SL + 0.3;
+TLV.lines.forEach(l => { const sh = l.id === 'OUT' ? OUTSTART - l.start : 0; l.start += sh; l.words.forEach(w => { w[1] += sh; w[2] += sh; }); });
+window.VOICE = TLV.lines.map(l => ({ id: l.id, start: l.start }));
+function captions(t) {
+  const cap = el('cap'); const L = TLV.lines.find(l => t >= l.start - 0.1 && t <= l.start + l.dur + 0.3);
+  const key = L ? L.id : ''; if (cap.dataset.k !== key) { cap.dataset.k = key; cap.innerHTML = L ? L.words.map(w => `<span>${w[0]}</span>`).join(' ') : ''; }
+  if (!L) return; [...cap.children].forEach((sp, i) => { const w = L.words[i]; const on = t >= w[1] - 0.05; const nx = L.words[i + 1] ? L.words[i + 1][1] - 0.05 : w[2] + 0.25; sp.className = (on ? 'on' : '') + (on && t < nx ? ' act' : ''); });
+}
+window.renderAt = function (t) {
+  captions(t);
+  const si = Math.floor((t - INTRO) / SL), seg = SEG[si], outro = t >= INTRO + SEG.length * SL;
+  el('title').style.opacity = t < INTRO - 0.25 ? 1 : 0;
+  el('end').style.opacity = outro ? ease((t - INTRO - SEG.length * SL) / 0.6) : 0;
+  let fade = 0; if (t < 0.4) fade = 1 - t / 0.4; if (t > DUR - 0.6) fade = (t - DUR + 0.6) / 0.6;
+  el('rep').style.opacity = 0; el('stats').style.opacity = 0; el('flash').style.opacity = 0; el('speed').innerHTML = ''; el('eq').innerHTML = '';
+  if (!seg) { // giriş / kapanış: hasarsız araba (giriş) ya da 100'ün hasarı (kapanış)
+    const s = outro ? SEG[3] : null;
+    if (outro) applyCar(s, 2, t, true); else { applyCar(SEG[0], -0.25 - 0.0 * t, t, false); car.position.z = -ZF - 6; fx(SEG[0], -1); }
+    xray(0); zones(null, 0);
+    const a = t * 0.25; camera.position.set(Math.sin(a) * 9 + 2, 2.2, -10 + Math.cos(a) * 3); camera.lookAt(0, 0.7, outro ? -2 : -6);
+    camera.fov = 40; camera.updateProjectionMatrix();
+    el('fade').style.opacity = fade; renderer.render(scene, camera); return;
+  }
+  const lt = t - INTRO - si * SL;
+  // segment geçiş kararması
+  if (lt < 0.25) fade = Math.max(fade, 1 - lt / 0.25); if (lt > SL - 0.25) fade = Math.max(fade, (lt - SL + 0.25) / 0.25);
+  if (Math.abs(lt - RS) < 0.12) fade = Math.max(fade, 1 - Math.abs(lt - RS) / 0.12);
+  if (Math.abs(lt - RE) < 0.12) fade = Math.max(fade, 1 - Math.abs(lt - RE) / 0.12);
+  el('fade').style.opacity = clamp(fade, 0, 1);
+  el('speed').innerHTML = `${seg.v}<small>km/h</small>`;
+  let shake = 0;
+  if (lt < RS) {                        // 1) gerçek zamanlı geliş + çarpma
+    const tau = lt - IMP; applyCar(seg, tau, t, false); xray(0); zones(null, 0);
+    if (tau > 0 && tau < 0.5) { shake = (1 - tau / 0.5) * (0.4 + seg.v / 100); el('flash').style.opacity = tau < 0.06 ? 0.25 : 0; }
+    const cz = clamp(car.position.z, -40, -2);
+    camera.position.set(7.6 + Math.sin(t * 70) * 0.06 * shake, 2.6 + Math.cos(t * 53) * 0.06 * shake, -0.7 + Math.sin(t * 61) * 0.06 * shake);
+    camera.lookAt(-0.4, 0.8, Math.max(-10, Math.min(-1.0, cz * 0.55 - 0.2))); camera.fov = 48;
+  } else if (lt < RE) {                 // 2) 20x ağır çekim tekrar
+    const k = (lt - RS) / (RE - RS); const tau = -REPLAY_PRE + k * REPLAY_LEN * (seg.v >= 75 ? 1.3 : 1);
+    applyCar(seg, tau, t, false); xray(0); zones(null, 0);
+    el('rep').style.opacity = 1;
+    camera.position.set(6.8 - k * 0.6, 1.3 + k * 0.5, 0.2 - k * 1.0); camera.lookAt(0, 0.6, -1.5); camera.fov = 42;
+  } else {                              // 3) hasar incelemesi
+    applyCar(seg, 2.5, t, true);
+    const k = (lt - RE) / (SL - RE), xk = ease((lt - RE - 0.2) / 0.6), a = -0.2 - k * 0.55;
+    const sw = new T.Vector3(SEAT.x, SEAT.y, SEAT.z); car.localToWorld(sw);
+    camera.position.set(sw.x - 5.6 * Math.cos(a), 2.9 + k * 0.3, sw.z + 5.6 * Math.sin(a) + 0.4); camera.lookAt(sw.x + 0.4, 0.45, sw.z + 0.6); camera.fov = 46;
+    camera.updateProjectionMatrix(); xray(xk); zones(seg, xk);
+    el('eq').innerHTML = `<span>${seg.eq}<small>${seg.tr}</small></span>`;
+    const st = el('stats'); st.style.opacity = ease((lt - RE - 0.4) / 0.5);
+    if (st.dataset.k !== '' + seg.v) { st.dataset.k = '' + seg.v; st.innerHTML =
+      `<div class="st"><span>CRUSH · EZİLME</span><b>${seg.d.toFixed(2).replace('.', ',')} m</b></div>` +
+      `<div class="st red"><span>AVG. FORCE · ORT. KUVVET</span><b>≈ ${seg.g} G</b></div>` +
+      `<div class="st full red">DRIVER RISK · SÜRÜCÜ RİSKİ<br><em>${seg.risk}</em></div>`; }
+  }
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+};
+window.ready = true;
+</script>

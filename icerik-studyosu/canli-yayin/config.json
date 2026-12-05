@@ -1,0 +1,203 @@
+{
+  "tiktokKullaniciAdi": "",
+  "port": 8080,
+  "hediyeHizlari": [
+    [
+      1,
+      25
+    ],
+    [
+      5,
+      50
+    ],
+    [
+      10,
+      75
+    ],
+    [
+      30,
+      100
+    ],
+    [
+      99,
+      200
+    ],
+    [
+      299,
+      500
+    ],
+    [
+      999,
+      999
+    ]
+  ],
+  "minHiz": 5,
+  "maxHiz": 999,
+  "carpismaSuresiSn": 13,
+  "begeniHedefi": 1000,
+  "hosgeldinAraligiSn": 12,
+  "otomatikMesajDk": 3,
+  "sssTekrarSn": 25,
+  "sesliYanit": true,
+  "yasakliKelimeler": [
+    "amk",
+    "aq",
+    "orospu",
+    "piç",
+    "sik",
+    "yarrak",
+    "göt",
+    "ananı",
+    "siktir",
+    "pezevenk",
+    "kahpe",
+    "ibne",
+    "gavat"
+  ],
+  "sss": [
+    {
+      "anahtar": [
+        "nasıl",
+        "nasil",
+        "ne yapmam",
+        "ne yazay"
+      ],
+      "cevap": "ekrandaki komutu yaz: mesela HIZ 50. Video bitince senin deneyin adınla oynar. Hediye atanın deneyi öne geçer."
+    },
+    {
+      "anahtar": [
+        "gerçek mi",
+        "gercek mi",
+        "oyun mu"
+      ],
+      "cevap": "deneyler gerçek fizik formülleriyle hesaplanıyor, görüntüler canlandırma."
+    },
+    {
+      "anahtar": [
+        "puan",
+        "sıralama",
+        "siralama"
+      ],
+      "cevap": "videodan sonraki soruyu ilk bilenler puan alıyor, en çok puan alan Bilgi Ustası olur."
+    },
+    {
+      "anahtar": [
+        "hangi video",
+        "sıradaki",
+        "video seç",
+        "videolar"
+      ],
+      "cevap": "videolar ekranın sağında. Hediye atıp VİDEO ve numarasını yazarsan istediğin video sıradaki olur, yoksa oylamayla seçiyoruz."
+    },
+    {
+      "anahtar": [
+        "takip",
+        "kanal"
+      ],
+      "cevap": "Biliyor muydun kanalında her hafta yeni bilgi videosu var, takip etmeyi unutma!"
+    },
+    {
+      "anahtar": [
+        "merhaba",
+        "selam",
+        "sa "
+      ],
+      "cevap": "hoş geldin! Ekrandaki komutu yaz, deneyin video bitince adınla oynasın."
+    }
+  ],
+  "otomatikMesajlar": [
+    "Ekrandaki komutu yaz, video bitince senin deneyin adınla oynasın!",
+    "Hediye atanın deneyi sıranın önüne geçer.",
+    "Hediye atıp VİDEO ve numara yazarsan sıradaki videoyu sen seçersin.",
+    "Videodan sonra soru var, ilk bilen en çok puanı alır!",
+    "Takip et, her hafta yeni bilgi videosu geliyor."
+  ],
+  "videolar": [
+    {
+      "id": "asansor",
+      "dosya": "asansor.mp4",
+      "baslik": "Asansörün halatı koparsa düşer misin?",
+      "sure": 57
+    },
+    {
+      "id": "kart",
+      "dosya": "kart.mp4",
+      "baslik": "Temassız kart pilsiz nasıl çalışıyor?",
+      "sure": 53
+    },
+    {
+      "id": "abs",
+      "dosya": "abs.mp4",
+      "baslik": "ABS nasıl çalışır?",
+      "sure": 88
+    },
+    {
+      "id": "radar",
+      "dosya": "radar.mp4",
+      "baslik": "Radar hızını nasıl ölçer?",
+      "sure": 51
+    },
+    {
+      "id": "carpisma",
+      "dosya": "carpisma.mp4",
+      "baslik": "Araba duvara 25–100 km/h çarparsa",
+      "sure": 61
+    }
+  ],
+  "soruSuresiSn": 20,
+  "cevapGosterSn": 8,
+  "oylamaSuresiSn": 20,
+  "oylamaKazandiranJeton": 99,
+  "hizDegistirmeSn": 120,
+  "hosgeldinEki": [],
+  "deneyler": {
+    "asansor": {
+      "komut": "HIZ",
+      "birim": "m/s",
+      "min": 1,
+      "max": 100,
+      "ornek": 50,
+      "kisa": "kabin o hızla düşmeye başlarsa ne olur?",
+      "etiket": "Asansör düşerse"
+    },
+    "kart": {
+      "komut": "MESAFE",
+      "birim": "cm",
+      "min": 0,
+      "max": 100,
+      "ornek": 8,
+      "kisa": "kart o mesafeden okunur mu?",
+      "etiket": "Kart kaç cm'den okunur"
+    },
+    "abs": {
+      "komut": "FREN",
+      "birim": "km/h",
+      "min": 10,
+      "max": 300,
+      "ornek": 90,
+      "kisa": "ıslak yolda ABS'li ve ABS'siz fren karşılaştırması",
+      "etiket": "ABS ile fren"
+    },
+    "radar": {
+      "komut": "HIZ",
+      "birim": "km/h",
+      "min": 5,
+      "max": 400,
+      "ornek": 120,
+      "kisa": "radar senin hızını nasıl ölçer, sınırı aştın mı?",
+      "etiket": "Radar ölçümü"
+    },
+    "carpisma": {
+      "komut": "HIZ",
+      "birim": "km/h",
+      "min": 5,
+      "max": 999,
+      "ornek": 999,
+      "kisa": "araba o hızla duvara çarpar!",
+      "etiket": "Duvara çarpış"
+    }
+  },
+  "deneyArasiMaks": 4,
+  "deneySuresiSn": 10,
+  "kisiBasiBekleme": 60
+}

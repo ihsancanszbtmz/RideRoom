@@ -1,0 +1,284 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+canvas{position:absolute;inset:0;width:720px;height:1280px}
+#cap{position:absolute;left:36px;right:36px;top:200px;text-align:center;font-weight:bold;font-size:40px;line-height:1.45;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.9)}
+#cap span{display:inline-block;padding:0 6px;margin:0 1px;opacity:0;border-radius:6px}
+#cap span.on{opacity:1}
+#cap span.act{color:#0a1118;background:#ffd23f}
+#lbls{position:absolute;inset:0}
+.lb{position:absolute;transform:translate(-50%,-50%);font-size:21px;font-weight:bold;color:#fff;white-space:nowrap;padding:6px 12px;background:rgba(8,12,18,.78);border-left:4px solid #ffd23f;border-radius:4px;line-height:1.2}
+.lb small{display:block;font-size:14px;opacity:.7;font-weight:normal}
+#hudc{position:absolute;inset:0;width:720px;height:1280px}
+#sticker{position:absolute;left:50%;bottom:250px;transform:translateX(-50%);opacity:0;background:#ffd23f;color:#0a1118;font-weight:bold;font-size:25px;padding:14px 22px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 30px rgba(0,0,0,.45);text-align:center;line-height:1.25}
+#sticker small{display:block;font-size:16px;opacity:.7}
+#year{position:absolute;left:0;right:0;top:420px;text-align:center;color:#f3e3c3;font-weight:bold;font-size:96px;opacity:0;text-shadow:0 4px 20px rgba(0,0,0,.7)}
+#year small{display:block;font-size:30px;letter-spacing:.2em}
+#sepia{position:absolute;inset:0;background:#5a3e1b;mix-blend-mode:color;opacity:0}
+#cover{position:absolute;left:0;right:0;top:150px;text-align:center;display:none}
+#cover b{display:block;font-size:104px;line-height:1;color:#fff;letter-spacing:-2px;text-shadow:0 6px 30px rgba(0,0,0,.8)}
+#cover b em{font-style:normal;color:#ffd23f}
+#cover span{display:inline-block;margin-top:22px;font-size:40px;font-weight:bold;color:#0a1118;background:#ffd23f;padding:10px 24px;border-radius:10px}
+#fade{position:absolute;inset:0;background:#000;opacity:0}
+</style>
+<canvas id="c"></canvas>
+<canvas id="hudc" width="1080" height="1920"></canvas>
+<div id="sepia"></div>
+<div id="lbls"></div>
+<div id="year">1853<small>ELISHA OTIS</small></div>
+<div id="cap"></div>
+<div id="sticker">Asansörden korkan arkadaşına gönder &#10148;<small>Send this to a friend who fears elevators</small></div>
+<div id="cover"><b>HALAT<br><em>KOPARSA?</em></b><span>Asansör düşer mi?</span></div>
+<div id="fade"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const TL = await (await fetch('timeline.json')).json();
+const T = THREE, W = 720, H = 1280, PR = 1.5;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(PR); renderer.setSize(W, H, false);
+renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene(); scene.background = new T.Color(0x06080b); scene.fog = new T.FogExp2(0x06080b, 0.018);
+scene.environment = new T.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new T.PerspectiveCamera(40, W / H, 0.05, 200);
+const composer = new EffectComposer(renderer); composer.setPixelRatio(PR); composer.setSize(W, H);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new T.Vector2(W * PR, H * PR), 0.35, 0.4, 0.88));
+const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, time: { value: 0 }, sep: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float sep; varying vec2 vUv;
+    float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+time*7.)*43758.5453);}
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); c.rgb=pow(c.rgb,vec3(1.08)); c.rgb=mix(c.rgb, c.rgb*vec3(1.02,1.0,1.06), .5);
+      vec2 d=vUv-.5; d.y*=.7; c.rgb*=mix(.45,1.,smoothstep(.75,.2,length(d)));
+      float g=dot(c.rgb,vec3(.299,.587,.114)); vec3 s=vec3(g)*vec3(1.15,.95,.7); c.rgb=mix(c.rgb,s,sep);
+      c.rgb+=(h(vUv*vec2(1080.,1920.))-.5)*(.02+sep*.05); gl_FragColor=c; }` });
+composer.addPass(grade); composer.addPass(new OutputPass());
+
+let seed = 13; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, lerp = (a, b, k) => a + (b - a) * k;
+const std = (c, o = {}) => new T.MeshStandardMaterial(Object.assign({ color: c }, o));
+function mesh(g, m, p, pos, rot, scl) { const x = new T.Mesh(g, m); if (pos) x.position.set(...pos); if (rot) x.rotation.set(...rot); if (scl) x.scale.set(...scl); x.castShadow = x.receiveShadow = true; p.add(x); return x; }
+function tube(p, a, b, r, m, seg = 10) { const va = new T.Vector3(...a), vb = new T.Vector3(...b), l = va.distanceTo(vb); const x = new T.Mesh(new T.CylinderGeometry(r, r, l, seg), m); x.position.copy(va).add(vb).multiplyScalar(0.5); x.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), vb.clone().sub(va).normalize()); x.castShadow = true; p.add(x); return x; }
+function ctex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; if (rep) t.repeat.set(...rep); t.anisotropy = 8; return t; }
+const glowT = (inner, outer) => ctex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, inner); gr.addColorStop(.3, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+const GS = glowT('rgba(255,240,200,1)', 'rgba(255,150,40,.5)');
+function sprite(tex, s, p, pos) { const x = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, blending: T.AdditiveBlending, depthWrite: false })); x.scale.set(s, s, 1); x.position.set(...pos); p.add(x); return x; }
+
+/* ---------- malzemeler ---------- */
+const concT = ctex(512, 512, (g, w, h) => { g.fillStyle = '#5d5c58'; g.fillRect(0, 0, w, h); for (let i = 0; i < 30000; i++) { const v = 70 + rnd() * 50; g.fillStyle = `rgba(${v},${v},${v - 4},.4)`; g.fillRect(rnd() * w, rnd() * h, 2, 2); } for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(30,30,30,${.05 + rnd() * .08})`; g.fillRect(0, rnd() * h, w, 3 + rnd() * 10); } }, [2, 8]);
+const M = {
+  conc: std(0xffffff, { map: concT, roughness: 0.95 }),
+  steel: std(0x9aa1aa, { metalness: 0.9, roughness: 0.32 }),
+  brushed: std(0xc3c8ce, { metalness: 0.95, roughness: 0.22 }),
+  dark: std(0x1b1d21, { metalness: 0.6, roughness: 0.45 }),
+  rail: std(0x6d737b, { metalness: 0.9, roughness: 0.28 }),
+  rope: std(0x8e9196, { metalness: 0.95, roughness: 0.35 }),
+  yellow: std(0xf2c230, { roughness: 0.5, metalness: 0.2 }),
+  red: std(0xb3262c, { roughness: 0.4, metalness: 0.4 }),
+  glowRope: new T.MeshBasicMaterial({ color: 0xffd23f }),
+  ghost: std(0x8e9196, { metalness: 0.9, roughness: 0.35, transparent: true, opacity: 0.12 }),
+  wood: std(0x8a5a32, { roughness: 0.8 })
+};
+
+/* ---------- kuyu ---------- */
+const TOPY = 30, FLOOR = 3.5;
+scene.add(new T.HemisphereLight(0x8fa6c8, 0x1a1410, 0.25));
+const key = new T.SpotLight(0xe8f0ff, 900, 60, 0.5, 0.6, 1.4); key.position.set(-6, 22, 14); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); scene.add(key, key.target);
+const rim = new T.SpotLight(0x7fd8ff, 300, 50, 0.6, 0.7, 1.4); rim.position.set(4, 34, -6); scene.add(rim, rim.target);
+mesh(new T.BoxGeometry(4.4, 34, 0.4), M.conc, scene, [0, 16, -1.8]);
+for (const s of [-1, 1]) mesh(new T.BoxGeometry(0.4, 34, 4.0), M.conc, scene, [s * 2.4, 16, -0.2]);
+mesh(new T.BoxGeometry(4.4, 0.4, 4), M.conc, scene, [0, -0.2, -0.2]);
+mesh(new T.BoxGeometry(5.2, 0.5, 4.4), M.conc, scene, [0, TOPY + 1.8, -0.2]);
+// kat döşemeleri (ön kesit kenarları) + kat numaraları
+const numMat = (n) => new T.MeshBasicMaterial({ map: ctex(128, 128, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#ffd23f'; g.font = 'bold 84px DejaVu Sans'; g.textAlign = 'center'; g.fillText(n, 64, 96); }), transparent: true, blending: T.AdditiveBlending });
+for (let f = 0; f <= 8; f++) { const y = 1.5 + f * FLOOR; for (const s of [-1, 1]) mesh(new T.BoxGeometry(0.6, 0.28, 4.4), M.conc, scene, [s * 2.9, y - 0.14, -0.2]);
+  const n = new T.Mesh(new T.PlaneGeometry(0.45, 0.45), numMat(f)); n.position.set(2.19, y + 1.2, 0.6); n.rotation.y = -Math.PI / 2; scene.add(n);
+  const lamp = mesh(new T.BoxGeometry(0.05, 0.05, 0.6), new T.MeshBasicMaterial({ color: 0xffe3b0 }), scene, [-2.18, y + 2.6, -0.4]); }
+// kılavuz raylar (T profil)
+const RX = 1.22;
+for (const s of [-1, 1]) { mesh(new T.BoxGeometry(0.06, 33, 0.16), M.rail, scene, [s * RX, 16.5, 0]); mesh(new T.BoxGeometry(0.2, 33, 0.04), M.rail, scene, [s * (RX + 0.1), 16.5, 0]);
+  for (let y = 1; y < 32; y += 2.5) mesh(new T.BoxGeometry(0.9, 0.06, 0.25), M.dark, scene, [s * (RX + 0.55), y, 0]); }
+// makine: tahrik kasnağı
+const mach = new T.Group(); mach.position.set(0, TOPY + 0.9, -0.55); scene.add(mach);
+const sheave = new T.Group(); mach.add(sheave);
+mesh(new T.CylinderGeometry(0.42, 0.42, 0.7, 48), M.steel, sheave, null, [0, 0, Math.PI / 2]);
+for (let i = 0; i < 6; i++) mesh(new T.TorusGeometry(0.42, 0.012, 6, 48), M.dark, sheave, [-0.3 + i * 0.12, 0, 0], [0, Math.PI / 2, 0]);
+mesh(new T.BoxGeometry(0.8, 0.7, 0.9), M.red, mach, [1.0, 0, 0]);
+mesh(new T.CylinderGeometry(0.32, 0.32, 0.6, 32), M.dark, mach, [1.7, 0, 0], [0, 0, Math.PI / 2]);
+// hız regülatörü
+const gov = new T.Group(); gov.position.set(-1.75, TOPY + 0.7, 0.55); scene.add(gov);
+mesh(new T.BoxGeometry(0.75, 0.9, 0.12), M.yellow, gov, [0.1, -0.2, -0.22]);
+const govW = new T.Group(); gov.add(govW);
+mesh(new T.TorusGeometry(0.3, 0.035, 12, 48), M.steel, govW);
+mesh(new T.CylinderGeometry(0.05, 0.05, 0.12, 16), M.dark, govW, null, [Math.PI / 2, 0, 0]);
+const flys = [];
+for (const s of [-1, 1]) { const arm = new T.Group(); arm.rotation.z = s > 0 ? 0 : Math.PI; govW.add(arm); const pv = new T.Group(); pv.position.set(0.05, 0, 0.07); arm.add(pv); mesh(new T.BoxGeometry(0.16, 0.035, 0.03), M.yellow, pv, [0.08, 0, 0]); mesh(new T.BoxGeometry(0.07, 0.07, 0.05), M.red, pv, [0.17, 0, 0]); flys.push(pv); }
+const pawl = mesh(new T.BoxGeometry(0.06, 0.18, 0.05), M.red, gov, [0.0, 0.42, 0.08]);
+const govFlash = sprite(GS, 0.8, gov, [0, 0.35, 0.15]); govFlash.visible = false;
+// regülatör halatı (döngü) + alt gergi kasnağı
+const govRopeA = tube(scene, [-2.05, TOPY + 0.7, 0.55], [-2.05, 0.7, 0.55], 0.012, M.rope, 6);
+const govRopeB = tube(scene, [-1.45, TOPY + 0.7, 0.55], [-1.45, 0.7, 0.55], 0.012, M.rope, 6);
+mesh(new T.TorusGeometry(0.3, 0.03, 10, 40), M.steel, scene, [-1.75, 0.7, 0.55]);
+mesh(new T.BoxGeometry(0.5, 0.3, 0.3), M.dark, scene, [-1.75, 0.25, 0.55]);
+// karşı ağırlık
+const cw = new T.Group(); scene.add(cw);
+mesh(new T.BoxGeometry(1.3, 2.2, 0.3), M.dark, cw, [0, 1.1, 0]);
+for (let i = 0; i < 9; i++) mesh(new T.BoxGeometry(1.2, 0.18, 0.28), std(0x3a3d42, { metalness: 0.5, roughness: 0.5 }), cw, [0, 0.2 + i * 0.22, 0]);
+// tamponlar (yaylı)
+const springs = [];
+for (const s of [-1, 1]) { const g = new T.Group(); g.position.set(s * 0.55, 0, 0.1); scene.add(g); mesh(new T.CylinderGeometry(0.22, 0.25, 0.08, 24), M.dark, g, [0, 0.04, 0]);
+  const pts = []; for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 2 * 7; pts.push(new T.Vector3(Math.cos(a) * 0.15, 0.08 + i / 160 * 0.85, Math.sin(a) * 0.15)); }
+  const sp = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 400, 0.022, 8), M.yellow); sp.castShadow = true; g.add(sp); const cap = mesh(new T.CylinderGeometry(0.19, 0.19, 0.06, 24), M.dark, g, [0, 0.96, 0]); springs.push({ sp, cap }); }
+
+/* ---------- kabin ---------- */
+const car = new T.Group(); scene.add(car);
+const CW = 1.8, CH = 2.4, CD = 1.5;
+mesh(new T.BoxGeometry(CW, 0.12, CD), M.dark, car, [0, 0.06, 0]);
+mesh(new T.BoxGeometry(CW, 0.1, CD), M.dark, car, [0, CH, 0]);
+for (const s of [-1, 1]) mesh(new T.BoxGeometry(0.05, CH, CD), M.brushed, car, [s * (CW / 2 - 0.025), CH / 2, 0]);
+mesh(new T.BoxGeometry(CW, CH, 0.05), M.brushed, car, [0, CH / 2, -CD / 2 + 0.025]);
+for (const s of [-1, 1]) { mesh(new T.BoxGeometry(CW / 2 - 0.02, CH - 0.2, 0.04), M.brushed, car, [s * (CW / 4), CH / 2, CD / 2 - 0.02]); mesh(new T.BoxGeometry(0.02, CH - 0.2, 0.05), M.dark, car, [s * 0.005, CH / 2, CD / 2]); }
+const panel = mesh(new T.BoxGeometry(0.18, 0.5, 0.02), M.dark, car, [CW / 2 - 0.2, 1.3, CD / 2 + 0.01]);
+for (let i = 0; i < 6; i++) mesh(new T.CircleGeometry(0.02, 16), new T.MeshBasicMaterial({ color: 0xffd23f }), car, [CW / 2 - 0.2, 1.15 + i * 0.06, CD / 2 + 0.025]);
+const carLight = new T.PointLight(0xffe0b0, 6, 4, 2); carLight.position.set(0, CH - 0.3, CD / 2 + 0.6); car.add(carLight);
+// askı çerçevesi
+for (const s of [-1, 1]) mesh(new T.BoxGeometry(0.1, CH + 0.8, 0.16), M.dark, car, [s * (RX - 0.13), CH / 2 + 0.2, 0]);
+mesh(new T.BoxGeometry(2.4, 0.18, 0.2), M.dark, car, [0, CH + 0.5, 0]);
+mesh(new T.BoxGeometry(2.4, 0.18, 0.2), M.dark, car, [0, -0.2, 0]);
+// halat bağlantıları
+const RN = 6, ropeX = i => -0.3 + i * 0.12;
+const hitch = []; for (let i = 0; i < RN; i++) hitch.push(mesh(new T.CylinderGeometry(0.03, 0.03, 0.3, 10), M.steel, car, [ropeX(i), CH + 0.75, -0.05]));
+// fren takozları (alt, raylarda)
+const wedges = [];
+for (const s of [-1, 1]) { const g = new T.Group(); g.position.set(s * RX, -0.2, 0); car.add(g); mesh(new T.BoxGeometry(0.34, 0.36, 0.34), M.red, g, [0, 0, 0]);
+  const wl = mesh(new T.BoxGeometry(0.09, 0.3, 0.12), M.steel, g, [-0.07, -0.32, 0.05]), wr = mesh(new T.BoxGeometry(0.09, 0.3, 0.12), M.steel, g, [0.07, -0.32, 0.05]);
+  const sp = sprite(GS, 1.3, g, [0, -0.25, 0.22]); sp.visible = false; wedges.push({ g, wl, wr, sp }); }
+// regülatör halatına bağlantı kolu
+const link = tube(car, [-(RX - 0.13), CH + 0.2, 0.1], [-1.45, CH + 0.2, 0.55], 0.025, M.yellow);
+mesh(new T.BoxGeometry(0.12, 0.12, 0.12), M.yellow, car, [-1.45, CH + 0.2, 0.55]);
+// halatlar (kabin -> kasnak)  + kırık uçlar
+const ropes = []; for (let i = 0; i < RN; i++) { const m = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 1, 8), M.rope); m.castShadow = true; scene.add(m); const top = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 1, 8), M.rope); scene.add(top); ropes.push({ m, top }); }
+const cwRopes = []; for (let i = 0; i < RN; i++) { const m = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 1, 8), M.rope); scene.add(m); cwRopes.push(m); }
+const sparks = []; for (let i = 0; i < 50; i++) { const s = sprite(GS, 0.1, scene, [0, -50, 0]); s.userData = { a: rnd() * 6.28, v: 0.8 + rnd() * 2.5, up: rnd() * 2, ph: rnd() }; sparks.push(s); }
+function setRope(m, x, y0, y1, z) { m.visible = y1 - y0 > 0.02; m.scale.y = Math.max(0.01, y1 - y0); m.position.set(x, (y0 + y1) / 2, z); }
+
+/* ---------- Otis platformu (tarih sahnesi) ---------- */
+const otis = new T.Group(); otis.visible = false; scene.add(otis);
+mesh(new T.BoxGeometry(2.0, 0.12, 1.5), M.wood, otis, [0, 0, 0]);
+for (const [x, z] of [[-0.5, -0.3], [0.45, 0.2], [0.1, -0.4]]) mesh(new T.BoxGeometry(0.45, 0.45, 0.45), M.wood, otis, [x, 0.29, z]);
+const man = new T.Group(); man.position.set(-0.2, 0.06, 0.4); otis.add(man);
+const coat = std(0x1d1a18, { roughness: 0.8 }); mesh(new T.CapsuleGeometry(0.17, 0.75, 6, 12), coat, man, [0, 0.62, 0]); mesh(new T.SphereGeometry(0.13, 16, 12), std(0xd9b08c), man, [0, 1.25, 0]);
+mesh(new T.CylinderGeometry(0.11, 0.12, 0.22, 16), coat, man, [0, 1.45, 0]); mesh(new T.CylinderGeometry(0.17, 0.17, 0.02, 20), coat, man, [0, 1.35, 0]);
+tube(man, [0.16, 0.95, 0], [0.45, 1.25, 0.2], 0.05, coat);
+for (const s of [-1, 1]) mesh(new T.BoxGeometry(0.1, 3.2, 0.1), M.wood, otis, [s * 1.05, 1.5, 0]);
+const otisRope = tube(otis, [0, 3.2, 0], [0, 6.5, 0], 0.03, std(0x9c8a6a, { roughness: 0.9 }));
+
+/* ---------- HUD, etiketler ---------- */
+const hud = document.getElementById('hudc').getContext('2d'); hud.scale(PR, PR);
+function speedo(v, lim, tripped) { const x = 60, y = 960, w = 600, h = 120; hud.fillStyle = 'rgba(8,12,18,.78)'; hud.fillRect(x, y, w, h); hud.strokeStyle = 'rgba(255,210,63,.6)'; hud.strokeRect(x, y, w, h);
+  hud.font = 'bold 18px DejaVu Sans'; hud.fillStyle = '#ffd23f'; hud.textAlign = 'left'; hud.fillText('CAR SPEED · KABİN HIZI', x + 16, y + 28);
+  const bx = x + 16, bw = w - 32, by = y + 46; hud.fillStyle = 'rgba(255,255,255,.12)'; hud.fillRect(bx, by, bw, 26); hud.fillStyle = tripped ? '#ff4b4b' : '#ffd23f'; hud.fillRect(bx, by, bw * clamp(v / 6, 0, 1), 26);
+  const lx = bx + bw * lim / 6; hud.fillStyle = '#fff'; hud.fillRect(lx - 2, by - 8, 4, 42); hud.font = 'bold 15px DejaVu Sans'; hud.fillText('LIMIT', lx - 20, by + 52);
+  hud.font = 'bold 26px DejaVu Sans'; hud.textAlign = 'right'; hud.fillStyle = '#fff'; hud.fillText(v.toFixed(1).replace('.', ',') + ' m/s', x + w - 16, y + 30);
+  if (tripped) { hud.textAlign = 'center'; hud.fillStyle = '#ff4b4b'; hud.font = 'bold 28px DejaVu Sans'; hud.fillText('KİLİTLENDİ · LOCKED', W / 2, y - 18); } }
+const lbls = document.getElementById('lbls');
+function label(obj, off, a, b, dx = 0, dy = 0) { obj.updateMatrixWorld(true); const v = new T.Vector3(...off); obj.localToWorld(v); v.project(camera); if (v.z > 1 || Math.abs(v.x) > 1.2) return; const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = `${a}<small>${b}</small>`; d.style.left = clamp((v.x + 1) / 2 * W + dx, 120, 600) + 'px'; d.style.top = ((1 - v.y) / 2 * H + dy) + 'px'; lbls.appendChild(d); }
+function captions(t) {
+  const cap = document.getElementById('cap');
+  const L = TL.lines.find(l => t >= l.start - 0.1 && t <= l.start + l.dur + 0.3);
+  const key = L ? L.id : ''; if (cap.dataset.k !== key) { cap.dataset.k = key; cap.innerHTML = L ? L.words.map(w => `<span>${w[0]}</span>`).join(' ') : ''; }
+  if (!L) return; [...cap.children].forEach((sp, i) => { const w = L.words[i]; const on = t >= w[1] - 0.05; const nx = L.words[i + 1] ? L.words[i + 1][1] - 0.05 : w[2] + 0.25; sp.className = (on ? 'on' : '') + (on && t < nx ? ' act' : ''); });
+}
+
+/* ---------- durum ---------- */
+const YREST = 1.5 + 5 * FLOOR;       // 5. kat
+let govAng = 0;
+function state(o) {
+  // o: { carY, snapped(0..1), broken, ghost, glowN, wedge(0..1), govSpeed, govOpen, tripped, sparksAt }
+  const cy = o.carY; car.position.set(0, cy, 0);
+  cw.position.set(0, clamp(TOPY - 3.2 - (cy - 1.5) * 0.9, 0.9, TOPY - 3.5), -1.35);
+  const topY = TOPY + 0.9 - 0.42 + 0.0, hy = cy + CH + 0.9;
+  ropes.forEach((r, i) => { const x = ropeX(i);
+    r.m.material = o.ghost && i > 0 ? M.ghost : (o.glowN != null && i < o.glowN ? M.glowRope : M.rope);
+    if (o.broken) { const cut = hy + 1.0; const k = o.broken; setRope(r.m, x, hy, lerp(cut, hy + 0.35, k), -0.05); r.m.rotation.z = Math.sin(i * 1.7) * 0.15 * k; setRope(r.top, x, lerp(cut, topY - 1.5, k), topY, -0.05); r.top.visible = true; }
+    else { r.m.rotation.z = 0; setRope(r.m, x, hy, topY, -0.05); r.top.visible = false; } });
+  cwRopes.forEach((m, i) => setRope(m, ropeX(i), cw.position.y + 2.2, topY, -1.05 - 0.3 * 0));
+  govAng += o.govSpeed || 0; govW.rotation.z = -govAng;
+  flys.forEach(f => f.rotation.z = (o.govOpen || 0) * 0.55);
+  pawl.rotation.z = o.tripped ? -0.5 : 0; govFlash.visible = !!o.tripped && o.trippedFlash;
+  wedges.forEach(w => { const k = o.wedge || 0; w.wl.position.y = -0.32 + k * 0.14; w.wr.position.y = -0.32 + k * 0.14; w.wl.position.x = -0.07 + k * 0.03; w.wr.position.x = 0.07 - k * 0.03; w.sp.visible = !!o.wedgeSparks; if (w.sp.visible) w.sp.scale.setScalar(0.6 + Math.random() * 0); });
+  sparks.forEach(s => { s.visible = false; });
+  if (o.sparksAt) { const [px, py, pz, tt] = o.sparksAt; sparks.forEach((s, i) => { const d = s.userData, age = (tt * 2.2 + d.ph) % 1; s.visible = true; s.position.set(px + Math.cos(d.a) * d.v * age * 0.6, py + d.up * age - 3 * age * age, pz + Math.sin(d.a) * d.v * age * 0.4 + 0.2); s.scale.setScalar(0.09 * (1 - age)); }); }
+}
+const SH = TL.shots; window.DUR = TL.dur;
+window.renderAt = function (t, cover) {
+  captions(t); hud.clearRect(0, 0, W, H); lbls.innerHTML = '';
+  const sh = SH.find(s => t >= s.start && t < s.end) || SH[SH.length - 1], lt = t - sh.start, k = lt / (sh.end - sh.start);
+  let f = 0; for (const s of SH) { const d = Math.abs(t - s.start); if (s.start > 0 && d < 0.25) f = Math.max(f, 1 - d / 0.25); } if (t < 0.3) f = 1 - t / 0.3; if (t > TL.dur - 0.6) f = (t - TL.dur + 0.6) / 0.6;
+  document.getElementById('fade').style.opacity = clamp(f, 0, 1);
+  grade.uniforms.time.value = t; grade.uniforms.sep.value = sh.id === 6 ? 1 : 0;
+  document.getElementById('sepia').style.opacity = sh.id === 6 ? 0.35 : 0;
+  document.getElementById('year').style.opacity = sh.id === 6 ? ease((lt - 0.4) / 0.5) : 0;
+  document.getElementById('sticker').style.opacity = 0;
+  otis.visible = sh.id === 6; car.visible = sh.id !== 6; cw.visible = sh.id !== 6;
+  ropes.forEach(r => { r.m.visible = sh.id !== 6; }); cwRopes.forEach(m => m.visible = sh.id !== 6);
+  let cam, look, fov = 40;
+  if (sh.id === 1) {                                  // kanca: halatlar kopar
+    const tb = 1.0, br = ease((lt - tb) / 0.35), fall = Math.max(0, lt - tb - 0.1);
+    state({ carY: YREST - 0.5 * 2.5 * fall * fall, broken: lt > tb ? br : 0, govSpeed: 0.02 + fall * 0.08, sparksAt: lt > tb && lt < tb + 1.2 ? [0, YREST + CH + 1.9, -0.05, lt] : null });
+    const sh2 = lt > tb ? (1 - clamp((lt - tb) / 1.5, 0, 1)) * 0.06 : 0;
+    cam = [2.6 + Math.sin(t * 60) * sh2, YREST + CH - 0.2 + Math.cos(t * 47) * sh2, 5.4]; look = [0, YREST + CH + 0.9, -0.1]; fov = 44;
+  } else if (sh.id === 2) {                           // geniş plan, ağır çekim düşüş → geri sarma
+    const fallK = lt < 2.2 ? lt / 2.2 : 1 - ease((lt - 2.2) / 1.6);
+    state({ carY: YREST - 3.0 * fallK * fallK, broken: fallK > 0.02 ? 1 : 0, govSpeed: 0.05 * fallK });
+    cam = [7.5, YREST - 1.0, 13.5]; look = [0, YREST - 0.5, 0]; fov = 46;
+    if (lt > 2.2) { hud.font = 'bold 34px DejaVu Sans'; hud.fillStyle = 'rgba(255,255,255,.85)'; hud.textAlign = 'left'; hud.fillText('◀◀  REWIND', 40, 1180); }
+  } else if (sh.id === 3) {                           // 6 halat
+    const n = clamp(Math.floor((lt - 0.8) / 0.45) + 1, 0, RN), ghost = lt > 6.4;
+    state({ carY: YREST, glowN: ghost ? 1 : n, ghost });
+    const a = 0.3 + k * 0.4; cam = [Math.sin(a) * 4.2, YREST + CH + 2.2, Math.cos(a) * 4.2]; look = [0, YREST + CH + 1.6, -0.05]; fov = 42;
+    if (lt > 1.2 && !ghost) label(car, [0, CH + 2.6, 0], `${n} × ÇELİK HALAT`, `${n} × steel ropes`, 0, -60);
+    if (ghost) label(car, [ropeX(0), CH + 2.4, -0.05], 'TEK HALAT BİLE YETEBİLİR', 'often one rope is enough', 60, -70);
+  } else if (sh.id === 4) {                           // regülatör
+    const tb = 0.3, fall = Math.max(0, lt - tb - 0.2), v = Math.min(6, 0.42 * fall), TT = 0.5 + 3.2 / 0.42, trip = lt > TT;
+    const vv = trip ? Math.max(0, 3.2 - (lt - TT) * 5) : v;
+    state({ carY: YREST - 0.21 * Math.min(fall, TT - 0.5) ** 2, broken: lt > tb ? ease((lt - tb) / 0.3) : 0, govSpeed: trip ? 0 : 0.012 + vv * 0.03, govOpen: trip ? 1 : clamp(vv / 3.2, 0, 1), tripped: trip, trippedFlash: lt > TT && lt < TT + 0.3 });
+    cam = [-0.9, TOPY + 0.75, 2.3]; look = [-1.75, TOPY + 0.6, 0.55]; fov = 32;
+    camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+    if (lt > 0.9) label(gov, [0, 0.45, 0], 'HIZ REGÜLATÖRÜ', 'overspeed governor', 0, -40);
+    if (lt > 4.2) label(flys[0], [0.17, 0, 0], 'MERKEZKAÇ AĞIRLIKLAR', 'flyweights', 0, 70);
+    speedo(Math.min(vv, 5.9), 3.2, trip);
+  } else if (sh.id === 5) {                           // fren takozları
+    const v0 = 3.2, dec = 1.2, u = lt, v = Math.max(0, v0 - dec * Math.max(0, u - 0.6)), stopY = YREST - 6;
+    const dy = u < 0.6 ? v0 * u : v0 * 0.6 + (v0 * v0 - v * v) / (2 * dec);
+    state({ carY: YREST - 2.2 - dy, broken: 1, wedge: ease((u - 0.3) / 0.3), wedgeSparks: v > 0.05 && u > 0.6, sparksAt: v > 0.05 && u > 0.6 ? [RX, YREST - 2.2 - dy - 0.45, 0.1, t] : null, govSpeed: 0, tripped: true });
+    const cy = car.position.y; cam = [1.75, cy - 0.45, 2.9]; look = [RX - 0.25, cy - 0.25, 0]; fov = 36;
+    camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+    if (u > 0.8) label(wedges[1].g, [0, 0, 0], 'FREN TAKOZU', 'safety gear', -150, 40);
+    if (u > 0.9 && v > 0.05) label(car, [RX, -0.2, 0], 'RAYA KENETLENİR', 'clamps the rail', -120, 120);
+    const st = document.getElementById('sticker'); st.style.opacity = ease((lt - 3.6) / 0.4);
+  } else if (sh.id === 6) {                           // Otis 1853
+    otis.position.set(0, 9 - (lt > 3.2 ? Math.min(0.45, (lt - 3.2) * 3) : 0), 0);
+    otisRope.visible = lt < 3.2;
+    state({ carY: YREST, govSpeed: 0 }); car.visible = false;
+    cam = [4.5, 11.5, 8.5]; look = [0, 10.2, 0]; fov = 40;
+  } else {                                            // tamponlar + kapanış
+    const y = lerp(1.7, 0.98 + 0.1, ease(k * 1.4)); const comp = clamp((1.2 - (car.position.y || 1.2)), 0, 0.2);
+    state({ carY: Math.max(1.06, lerp(4.5, 1.06, ease(lt / 3.5))), govSpeed: 0.0 });
+    const press = clamp((1.3 - car.position.y) / 0.25, 0, 1); springs.forEach(s => { s.sp.scale.y = 1 - press * 0.22; s.cap.position.y = 0.96 - press * 0.2; });
+    cam = [2.8, 0.9, 3.4]; look = [0, 0.7, 0]; fov = 42;
+    if (lt > 1.0) label(springs[1].cap, [0, 0.1, 0], 'TAMPON', 'buffer', 30, -40);
+  }
+  if (cover) { document.getElementById('cover').style.display = 'block'; document.getElementById('cap').style.display = 'none'; lbls.innerHTML = ''; hud.clearRect(0, 0, W, H); document.getElementById('sticker').style.opacity = 0; }
+  camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+  composer.render();
+};
+window.ready = true;
+</script>

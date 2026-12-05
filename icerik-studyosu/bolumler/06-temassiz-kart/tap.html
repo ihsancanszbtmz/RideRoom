@@ -1,0 +1,180 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0;width:720px;height:1280px;overflow:hidden;background:#000;font-family:"DejaVu Sans",sans-serif}
+canvas{position:absolute;inset:0;width:720px;height:1280px}
+#cap{position:absolute;z-index:5;left:36px;right:36px;top:190px;text-align:center;font-weight:bold;font-size:40px;line-height:1.45;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.9)}
+#cap span{display:inline-block;padding:0 6px;margin:0 1px;opacity:0;border-radius:6px}
+#cap span.on{opacity:1}
+#cap span.act{color:#04140f;background:#4fe3c1}
+#lbls{position:absolute;inset:0}
+.lb{position:absolute;transform:translate(-50%,-50%);font-size:21px;font-weight:bold;color:#fff;white-space:nowrap;padding:6px 12px;background:rgba(6,14,14,.8);border-left:4px solid #4fe3c1;border-radius:4px;line-height:1.2}
+.lb small{display:block;font-size:14px;opacity:.7;font-weight:normal}
+#codes{position:absolute;left:40px;right:40px;bottom:200px;display:flex;flex-direction:column;gap:14px}
+.code{display:flex;align-items:center;gap:16px;background:rgba(6,14,14,.82);border:2px solid rgba(79,227,193,.6);border-radius:12px;padding:14px 18px;color:#fff;font-weight:bold;font-size:24px;opacity:0}
+.code tt{font-family:"DejaVu Sans Mono",monospace;font-size:30px;letter-spacing:.06em;color:#4fe3c1}
+.code i{margin-left:auto;font-style:normal;font-size:20px;padding:4px 12px;border-radius:999px;background:#4fe3c1;color:#04140f}
+.code.bad{border-color:rgba(255,80,80,.8)}.code.bad tt{color:#ff7a7a;text-decoration:line-through}.code.bad i{background:#ff5050;color:#fff}
+#sticker{position:absolute;left:50%;bottom:230px;transform:translateX(-50%);opacity:0;background:#4fe3c1;color:#04140f;font-weight:bold;font-size:25px;padding:14px 22px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 30px rgba(0,0,0,.45);text-align:center;line-height:1.25}
+#sticker small{display:block;font-size:16px;opacity:.7}
+#cover{position:absolute;left:0;right:0;top:430px;text-align:center;display:none}
+#cover b{display:block;font-size:100px;line-height:1;color:#fff;letter-spacing:-2px;text-shadow:0 6px 30px rgba(0,0,0,.8)}
+#cover b em{font-style:normal;color:#4fe3c1}
+#cover span{display:inline-block;margin-top:22px;font-size:38px;font-weight:bold;color:#04140f;background:#4fe3c1;padding:10px 24px;border-radius:10px}
+#fade{position:absolute;inset:0;background:#000;opacity:0}
+</style>
+<canvas id="c"></canvas>
+<div id="lbls"></div>
+<div id="cap"></div>
+<div id="codes">
+ <div class="code" id="k1">1. ödeme<tt>7F3A·91C2·0B5E</tt><i>✓ ONAY</i></div>
+ <div class="code" id="k2">2. ödeme<tt>C41D·2E87·F903</tt><i>✓ ONAY</i></div>
+ <div class="code bad" id="k3">Kopya<tt>7F3A·91C2·0B5E</tt><i>✕ RED</i></div>
+</div>
+<div id="sticker">Hâlâ kartı sürten arkadaşına gönder &#10148;<small>Send this to a friend who still swipes</small></div>
+<div id="cover"><b>KARTTA<br><em>PİL YOK!</em></b><span>Peki nasıl çalışıyor?</span></div>
+<div id="fade"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const TL = await (await fetch('timeline.json')).json();
+const T = THREE, W = 720, H = 1280, PR = 1.5;
+const renderer = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(PR); renderer.setSize(W, H, false);
+renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene(); scene.background = new T.Color(0x05090a);
+scene.environment = new T.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new T.PerspectiveCamera(36, W / H, 0.01, 100);
+const composer = new EffectComposer(renderer); composer.setPixelRatio(PR); composer.setSize(W, H);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new T.Vector2(W * PR, H * PR), 0.45, 0.4, 0.86));
+const grade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233))+time*7.)*43758.5453);}
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); c.rgb=pow(c.rgb,vec3(1.06)); vec2 d=vUv-.5; d.y*=.7; c.rgb*=mix(.45,1.,smoothstep(.75,.2,length(d))); c.rgb+=(h(vUv*vec2(1080.,1920.))-.5)*.02; gl_FragColor=c; }` });
+composer.addPass(grade); composer.addPass(new OutputPass());
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }, lerp = (a, b, k) => a + (b - a) * k;
+const std = (c, o = {}) => new T.MeshStandardMaterial(Object.assign({ color: c }, o));
+function mesh(g, m, p, pos, rot) { const x = new T.Mesh(g, m); if (pos) x.position.set(...pos); if (rot) x.rotation.set(...rot); x.castShadow = x.receiveShadow = true; p.add(x); return x; }
+function ctex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return { t, c, g: c.getContext('2d') }; }
+const ACC = 0x4fe3c1;
+
+/* ---------- ışık + zemin ---------- */
+scene.add(new T.HemisphereLight(0x9fd8d0, 0x101010, 0.25));
+const key = new T.SpotLight(0xffffff, 26, 20, 0.5, 0.6, 1.5); key.position.set(-2.5, 4, 3); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); scene.add(key, key.target);
+const rim = new T.SpotLight(ACC, 40, 15, 0.6, 0.7, 1.5); rim.position.set(2.5, 2.5, -2.5); scene.add(rim, rim.target);
+const desk = mesh(new T.PlaneGeometry(20, 20), std(0x0d1112, { roughness: 0.35, metalness: 0.2 }), scene, [0, 0, 0], [-Math.PI / 2, 0, 0]);
+
+/* ---------- POS terminali ---------- */
+const pos = new T.Group(); pos.position.set(0, 0, 0); pos.rotation.x = -0.32; scene.add(pos);
+mesh(new RoundedBoxGeometry(0.78, 1.55, 0.22, 6, 0.08), std(0x15181b, { roughness: 0.45, metalness: 0.3 }), pos, [0, 0.8, 0]);
+const scr = ctex(512, 640, () => {});
+function drawScreen(state, t) { const g = scr.g; g.fillStyle = '#071311'; g.fillRect(0, 0, 512, 640);
+  g.fillStyle = '#cfeee6'; g.font = 'bold 54px DejaVu Sans'; g.textAlign = 'center'; g.fillText('₺ 45,00', 256, 120);
+  if (state === 'ok') { g.fillStyle = '#4fe3c1'; g.beginPath(); g.arc(256, 330, 110, 0, 7); g.fill(); g.strokeStyle = '#04140f'; g.lineWidth = 26; g.beginPath(); g.moveTo(200, 330); g.lineTo(245, 375); g.lineTo(320, 285); g.stroke(); g.fillStyle = '#cfeee6'; g.font = 'bold 40px DejaVu Sans'; g.fillText('ONAYLANDI', 256, 520); }
+  else { g.strokeStyle = '#4fe3c1'; g.lineWidth = 16; g.lineCap = 'round'; for (let i = 0; i < 4; i++) { const a = 0.6 + 0.25 * Math.sin(t * 6 - i); g.globalAlpha = a; g.beginPath(); g.arc(200, 330, 40 + i * 42, -0.9, 0.9); g.stroke(); } g.globalAlpha = 1; g.fillStyle = '#cfeee6'; g.font = 'bold 34px DejaVu Sans'; g.fillText('Kartı yaklaştırın', 256, 530); }
+  scr.t.needsUpdate = true; }
+drawScreen('wait', 0);
+mesh(new T.PlaneGeometry(0.62, 0.78), new T.MeshBasicMaterial({ map: scr.t }), pos, [0, 1.12, 0.112]);
+for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) mesh(new RoundedBoxGeometry(0.15, 0.08, 0.03, 3, 0.015), std(r === 3 ? [0xc0392b, 0x2a2d31, 0x27ae60][c] : 0x2a2d31, { roughness: 0.5 }), pos, [-0.19 + c * 0.19, 0.58 - r * 0.12, 0.115]);
+const posLed = mesh(new T.BoxGeometry(0.4, 0.02, 0.01), new T.MeshBasicMaterial({ color: 0x1a3530 }), pos, [0, 1.56, 0.112]);
+// okuyucu anteni (ekran arkasında, röntgende görünür)
+const antM = new T.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0 });
+const antenna = new T.Mesh(new T.TorusGeometry(0.22, 0.008, 8, 64), antM); antenna.position.set(0, 1.12, 0.05); pos.add(antenna);
+
+/* ---------- kart ---------- */
+const card = new T.Group(); scene.add(card);
+const CW = 0.856, CHh = 0.54;
+const face = ctex(1024, 646, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#12333a'); gr.addColorStop(.55, '#0b1d24'); gr.addColorStop(1, '#162a30'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(79,227,193,.12)'; g.lineWidth = 2; for (let i = 0; i < 14; i++) { g.beginPath(); g.arc(w * 0.9, h * 1.1, 200 + i * 40, 0, 7); g.stroke(); }
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '46px DejaVu Sans Mono'; g.fillText('••••  ••••  ••••  4821', 70, 470); g.font = '30px DejaVu Sans'; g.fillStyle = 'rgba(255,255,255,.6)'; g.fillText('CRASHZONEX', 70, 560);
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 9; g.lineCap = 'round'; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(860, 150, 22 + i * 24, -0.8, 0.8); g.stroke(); } });
+const cardBodyM = new T.MeshPhysicalMaterial({ map: face.t, roughness: 0.42, metalness: 0.25, clearcoat: 0.6, clearcoatRoughness: 0.25, transparent: true, envMapIntensity: 0.2 });
+const cardBody = mesh(new RoundedBoxGeometry(CW, CHh, 0.008, 4, 0.004), cardBodyM, card);
+// altın çip
+const chipT = ctex(256, 200, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#f2d27a'); gr.addColorStop(.5, '#c99a3a'); gr.addColorStop(1, '#f0cd73'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6420'; g.lineWidth = 6; g.strokeRect(6, 6, w - 12, h - 12); g.beginPath(); g.moveTo(w / 2, 6); g.lineTo(w / 2, 70); g.moveTo(6, h / 2); g.lineTo(80, h / 2); g.lineTo(80, 70); g.lineTo(w - 80, 70); g.lineTo(w - 80, h / 2); g.lineTo(w - 6, h / 2); g.moveTo(80, h / 2); g.lineTo(80, h - 70); g.lineTo(w - 80, h - 70); g.lineTo(w - 80, h / 2); g.moveTo(w / 2, h - 70); g.lineTo(w / 2, h - 6); g.stroke(); });
+const chip = mesh(new T.BoxGeometry(0.11, 0.085, 0.002), std(0xffffff, { map: chipT.t, metalness: 0.9, roughness: 0.25 }), card, [-0.26, 0.06, 0.005]);
+const die = mesh(new T.BoxGeometry(0.04, 0.04, 0.003), new T.MeshBasicMaterial({ color: 0x223 }), card, [-0.26, 0.06, 0.001]);
+// bobin (kenarlarda 4 tur)
+function rrPath(w, h, r) { const s = new T.Shape(); s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2 + r, h / 2); s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); return s; }
+const coilM = new T.MeshStandardMaterial({ color: 0xc87533, metalness: 0.9, roughness: 0.3, emissive: 0x000000, transparent: true, opacity: 0 });
+const coilPaths = [];
+for (let i = 0; i < 4; i++) { const sh = rrPath(CW - 0.05 - i * 0.022, CHh - 0.05 - i * 0.022, 0.03); const pts = sh.getSpacedPoints(160).map(p => new T.Vector3(p.x, p.y, 0)); const c = new T.CatmullRomCurve3(pts, true); coilPaths.push(c); const m = new T.Mesh(new T.TubeGeometry(c, 300, 0.0028, 6, true), coilM); m.renderOrder = 3; card.add(m); }
+const lead = mesh(new T.BoxGeometry(0.1, 0.004, 0.002), coilM, card, [-0.32, 0.06, 0]);
+const elec = []; for (let i = 0; i < 48; i++) { const s = new T.Sprite(new T.SpriteMaterial({ map: ctex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,240,200,1)'); gr.addColorStop(.4, 'rgba(255,170,60,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }).t, transparent: true, blending: T.AdditiveBlending, depthWrite: false })); s.scale.setScalar(0.03); s.visible = false; card.add(s); elec.push(s); }
+const chipGlow = new T.Sprite(new T.SpriteMaterial({ map: ctex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(180,255,235,1)'); gr.addColorStop(.4, 'rgba(79,227,193,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }).t, transparent: true, blending: T.AdditiveBlending, depthWrite: false })); chipGlow.position.set(-0.26, 0.06, 0.01); chipGlow.scale.setScalar(0); card.add(chipGlow);
+
+/* ---------- manyetik alan halkaları ---------- */
+const field = [];
+for (let i = 0; i < 9; i++) { const m = new T.Mesh(new T.TorusGeometry(0.22, 0.004, 8, 96), new T.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); pos.add(m); field.push(m); }
+const back = []; for (let i = 0; i < 6; i++) { const m = new T.Mesh(new T.TorusGeometry(0.2, 0.006, 8, 96), new T.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false })); pos.add(m); back.push(m); }
+
+/* ---------- etiket + altyazı ---------- */
+const lbls = document.getElementById('lbls');
+function label(obj, off, a, b, dx = 0, dy = 0) { obj.updateMatrixWorld(true); const v = new T.Vector3(...off); obj.localToWorld(v); v.project(camera); if (v.z > 1) return; const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = `${a}<small>${b}</small>`; d.style.left = clamp((v.x + 1) / 2 * W + dx, 175, 545) + 'px'; d.style.top = ((1 - v.y) / 2 * H + dy) + 'px'; lbls.appendChild(d); }
+function captions(t) { const cap = document.getElementById('cap'); const L = TL.lines.find(l => t >= l.start - 0.1 && t <= l.start + l.dur + 0.3); const key = L ? L.id : ''; if (cap.dataset.k !== key) { cap.dataset.k = key; cap.innerHTML = L ? L.words.map(w => `<span>${w[0]}</span>`).join(' ') : ''; } if (!L) return; [...cap.children].forEach((sp, i) => { const w = L.words[i]; const on = t >= w[1] - 0.05; const nx = L.words[i + 1] ? L.words[i + 1][1] - 0.05 : w[2] + 0.25; sp.className = (on ? 'on' : '') + (on && t < nx ? ' act' : ''); }); }
+
+/* ---------- kart konumu: terminal yüzüne paralel ---------- */
+function placeCard(dist, tiltY = 0) { // dist: terminal yüzünden uzaklık
+  const n = new T.Vector3(0, 0, 1).applyEuler(pos.rotation); const c = new T.Vector3(0, 1.12, 0.12).applyEuler(pos.rotation).add(pos.position);
+  card.position.copy(c).addScaledVector(n, dist); card.rotation.set(pos.rotation.x, tiltY, 0);
+}
+function fieldAnim(t, on, k) { field.forEach((m, i) => { const ph = ((t * 1.6 + i / field.length) % 1); m.position.set(0, 1.12, 0.12 + ph * 0.5); m.scale.setScalar(0.8 + ph * 1.4); m.material.opacity = on ? (1 - ph) * 0.65 * k : 0; }); }
+function xray(k) { cardBodyM.opacity = 1 - k * 0.82; cardBodyM.depthWrite = k < 0.05; coilM.opacity = k; antM.opacity = k * 0.8; die.visible = k > 0.3; }
+function current(t, on, speed = 1) { elec.forEach((s, i) => { s.visible = on; if (!on) return; const c = coilPaths[i % 4]; const u = ((t * 0.35 * speed + i / elec.length) % 1); s.position.copy(c.getPoint(u)); s.position.z = 0.004; }); coilM.emissive.set(on ? 0x6a2a00 : 0x000000); }
+
+const SH = TL.shots; window.DUR = TL.dur;
+window.renderAt = function (t, cover) {
+  captions(t); lbls.innerHTML = ''; grade.uniforms.time.value = t;
+  const sh = SH.find(s => t >= s.start && t < s.end) || SH[SH.length - 1], lt = t - sh.start, k = lt / (sh.end - sh.start);
+  let f = 0; for (const s of SH) { const d = Math.abs(t - s.start); if (s.start > 0 && d < 0.22) f = Math.max(f, 1 - d / 0.22); } if (t < 0.3) f = 1 - t / 0.3; if (t > TL.dur - 0.6) f = (t - TL.dur + 0.6) / 0.6;
+  document.getElementById('fade').style.opacity = clamp(f, 0, 1);
+  ['k1', 'k2', 'k3'].forEach(id => document.getElementById(id).style.opacity = 0); document.getElementById('sticker').style.opacity = 0;
+  back.forEach(m => m.material.opacity = 0); chipGlow.scale.setScalar(0); posLed.material.color.set(0x1a3530);
+  let cam, look, fov = 36, screen = 'wait';
+  if (sh.id === 1) {                       // kart yaklaşır, bip
+    const d = lerp(0.9, 0.06, ease(lt / 2.2)); placeCard(d, 0.15 * (1 - ease(lt / 2.2))); xray(0); current(t, false); fieldAnim(t, lt > 1.6, ease((lt - 1.6) / 0.3));
+    if (lt > 2.4) { screen = 'ok'; posLed.material.color.set(ACC); }
+    cam = [1.6, 1.4, 2.4]; look = [0, 1.0, 0.3]; fov = 34;
+  } else if (sh.id === 2) {                // röntgen: bobin
+    placeCard(0.55); card.rotation.y = 0.0; const xk = ease((lt - 0.4) / 0.9); xray(xk); current(t, false); fieldAnim(t, false, 0);
+    const c = card.position; cam = [c.x + 0.3, c.y + 0.3, c.z + 1.55]; look = [c.x, c.y, c.z]; fov = 34;
+    camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+    if (xk > 0.7) { label(card, [CW / 2 - 0.02, CHh / 2 - 0.05, 0], 'ANTEN BOBİNİ', 'antenna coil', -40, -70); label(card, [-0.26, 0.06, 0], 'ÇİP', 'chip', -10, 70); }
+  } else if (sh.id === 3) {                // alan + indüksiyon
+    const d = lerp(0.6, 0.12, ease(lt / 3)); placeCard(d); xray(1); const on = lt > 0.3; fieldAnim(t, on, ease(lt / 0.6)); const ind = lt > 5.8; current(t, ind, 1 + (lt - 5.8));
+    cam = [1.15, 1.45, 1.9]; look = [0, 1.0, 0.35]; fov = 36;
+    camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+    if (lt > 1.0) label(pos, [0, 1.12, 0.3], '13,56 MHz MANYETİK ALAN', '13.56 MHz magnetic field', -40, -150);
+    if (ind) label(card, [CW / 2, 0, 0], 'İNDÜKSİYON AKIMI', 'induced current', -60, 110);
+  } else if (sh.id === 4) {                // çip uyanır + cevap
+    placeCard(0.12); xray(1); fieldAnim(t, true, 1); current(t, true, 2); chipGlow.scale.setScalar(0.12 + 0.03 * Math.sin(t * 20));
+    const L6 = TL.lines.find(l => l.id === 'L6'); const resp = t > L6.start + 0.2; if (resp) back.forEach((m, i) => { const ph = ((t * 2.4 + i / back.length) % 1); const bit = Math.floor(t * 8 + i) % 3 !== 0; m.position.set(0, 1.12, 0.12 + 0.12 - ph * 0.12); m.scale.setScalar(1.0 - ph * 0.5); m.material.opacity = bit ? (1 - ph) * 0.9 : 0.08; });
+    const c = card.position; cam = [c.x - 0.75, c.y + 0.55, c.z + 1.25]; look = [c.x - 0.1, c.y, c.z - 0.05]; fov = 36;
+    camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+    if (lt > 0.6) label(card, [-0.26, 0.06, 0], 'ÇİP UYANDI', 'chip powered', 0, -90);
+    if (resp) label(pos, [0, 1.3, 0.2], 'YÜK MODÜLASYONU', 'load modulation', 40, -260);
+  } else if (sh.id === 5) {                // tek kullanımlık kod
+    placeCard(0.08); xray(0.3); fieldAnim(t, true, 0.6); current(t, false); screen = lt > 0.8 ? 'ok' : 'wait'; if (lt > 0.8) posLed.material.color.set(ACC);
+    cam = [0.9, 1.9, 2.6]; look = [0, 1.05, 0.2]; fov = 38;
+    const ids = [['k1', 3.6], ['k2', 5.0], ['k3', 6.6]]; ids.forEach(([id, a]) => document.getElementById(id).style.opacity = ease((lt - a) / 0.35));
+  } else {                                 // kapanış
+    const d = lerp(0.06, 0.7, ease(lt / 2)); placeCard(d, 0.2 * ease(lt / 2)); xray(0); current(t, false); fieldAnim(t, false, 0); screen = 'ok'; posLed.material.color.set(ACC);
+    const a = 0.3 + k * 0.5; cam = [Math.sin(a) * 3.0, 1.7, Math.cos(a) * 3.0]; look = [0, 0.95, 0.2]; fov = 38;
+    document.getElementById('sticker').style.opacity = ease((lt - 0.6) / 0.4);
+  }
+  drawScreen(screen, t);
+  if (cover) { document.getElementById('cover').style.display = 'block'; document.getElementById('cap').style.display = 'none'; lbls.innerHTML = ''; ['k1', 'k2', 'k3'].forEach(id => document.getElementById(id).style.opacity = 0); document.getElementById('sticker').style.opacity = 0; }
+  camera.position.set(...cam); camera.lookAt(...look); camera.fov = fov; camera.updateProjectionMatrix();
+  composer.render();
+};
+window.ready = true;
+</script>
