@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="tr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maydonoz Yönetim Paneli</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<script src="/chart.umd.js"></script>
+<style>
+:root{--y:#F6BB05;--k:#11100E;--bg:#F4F1EA;--card:#fff;--line:#ebe5d8;--muted:#7a715f;--ok:#1f8a3b;--red:#D6453A;--wa:#25D366}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--k)}
+button{font-family:inherit;cursor:pointer;border:0}
+.hidden{display:none!important}
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 30% 20%,#2a2620,#11100E 70%)}
+.lbox{background:#fff;border-radius:28px;padding:34px 30px;width:100%;max-width:400px;box-shadow:0 30px 80px rgba(0,0,0,.4)}
+.lbox img{width:110px;display:block;margin:0 auto 10px}
+.lbox h1{text-align:center;font-size:24px;font-weight:900}
+.lbox p{text-align:center;color:var(--muted);font-size:14px;margin-top:6px}
+.lbox label{display:block;font-size:13px;font-weight:800;margin:18px 0 6px}
+.lbox input{width:100%;padding:14px 16px;border:2px solid var(--line);border-radius:14px;font-size:16px;font-family:inherit;outline:none}
+.lbox input:focus{border-color:var(--y)}
+.lbox .go{width:100%;margin-top:22px;background:var(--y);font-weight:900;font-size:17px;padding:16px;border-radius:14px}
+.err{color:var(--red);font-weight:700;font-size:14px;text-align:center;margin-top:12px;min-height:18px}
+/* layout */
+#app{display:flex;min-height:100vh}
+aside{width:250px;background:var(--k);color:#fff;padding:22px 16px;position:sticky;top:0;height:100vh;flex:none;display:flex;flex-direction:column}
+aside .brand{display:flex;align-items:center;gap:10px;margin-bottom:24px}
+aside .brand img{width:52px}
+aside .brand b{font-size:16px;display:block}aside .brand span{font-size:11px;color:#bfb6a2;letter-spacing:1.5px;font-weight:700}
+aside nav button{display:flex;align-items:center;gap:12px;width:100%;background:none;color:#cfc6b3;padding:12px 12px;border-radius:12px;font-size:14.5px;font-weight:700;text-align:left;margin-bottom:2px}
+aside nav button.act{background:var(--y);color:var(--k)}
+aside nav button:hover:not(.act){background:#24211b;color:#fff}
+aside nav svg{width:20px;height:20px;flex:none}
+aside .foot{margin-top:auto;font-size:12px;color:#8f8775;line-height:1.6}
+aside .foot button{background:#24211b;color:#fff;padding:10px;border-radius:10px;width:100%;margin-top:10px;font-weight:700}
+.content{flex:1;padding:26px 30px 60px;min-width:0}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;gap:14px;flex-wrap:wrap}
+.topbar h1{font-size:28px;font-weight:900}
+.topbar .sub{color:var(--muted);font-size:14px;margin-top:4px}
+.sel{background:#fff;border:2px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:700;font-family:inherit;font-size:14px}
+.demo{background:#E4473A;color:#fff;font-size:11px;font-weight:800;padding:5px 10px;border-radius:999px;letter-spacing:1px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
+.kpi{background:#fff;border-radius:20px;padding:18px 18px;box-shadow:0 4px 18px rgba(17,16,14,.05)}
+.kpi .l{font-size:13px;color:var(--muted);font-weight:700}
+.kpi .v{font-size:30px;font-weight:900;margin-top:6px}
+.kpi .d{font-size:12.5px;font-weight:800;margin-top:4px}
+.up{color:var(--ok)}.down{color:var(--red)}
+.grid{display:grid;gap:16px;margin-top:16px}
+.g2{grid-template-columns:1.4fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g11{grid-template-columns:1fr 1fr}
+.card{background:#fff;border-radius:20px;padding:20px;box-shadow:0 4px 18px rgba(17,16,14,.05);min-width:0}
+.card h3{font-size:16px;font-weight:900;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card .hs{font-size:13px;color:var(--muted);margin-bottom:14px}
+.insight{display:flex;gap:14px;align-items:center;background:var(--k);color:#fff;border-radius:20px;padding:18px}
+.insight .big{font-size:28px;font-weight:900;color:var(--y)}
+.insight .l{font-size:12.5px;color:#cfc6b3;font-weight:700}
+.heat{display:grid;grid-template-columns:44px repeat(14,1fr);gap:4px;font-size:11px;font-weight:700;color:var(--muted)}
+.heat div{height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:800;padding:10px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:12px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:hover td{background:#fbf8f1}
+.pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800}
+.p-sadik{background:#fff3c4;color:#7a5800}.p-yeni{background:#e3f0ff;color:#1d5fa8}.p-risk{background:#fde5e2;color:#b23a30}.p-kayip{background:#eceae4;color:#6b6457}.p-ok{background:#e7f6ea;color:var(--ok)}
+.btn{background:var(--y);color:var(--k);font-weight:800;padding:10px 14px;border-radius:12px;font-size:13.5px;white-space:nowrap}
+.btn.k{background:var(--k);color:var(--y)}.btn.wa{background:var(--wa);color:#fff}.btn.ghost{background:#f1ede3}
+.stamps{display:inline-flex;gap:3px}.stamps i{width:12px;height:12px;border-radius:50%;background:#e8e1cf}.stamps i.on{background:var(--y);box-shadow:inset 0 0 0 2px #11100E22}
+.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.tabs button{background:#fff;border:2px solid var(--line);padding:9px 14px;border-radius:12px;font-weight:800;font-size:13.5px}
+.tabs button.act{background:var(--k);color:var(--y);border-color:var(--k)}
+.toggle{width:52px;height:30px;border-radius:999px;background:#d8d1c0;position:relative;flex:none;transition:.2s}
+.toggle::after{content:'';position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s}
+.toggle.on{background:var(--ok)}.toggle.on::after{left:26px}
+.rule{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.rule .t{font-weight:800}.rule .d{font-size:13px;color:var(--muted);margin-top:3px;line-height:1.45}
+.wa-phone{background:#0b141a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='1.2' fill='%23ffffff10'/%3E%3C/svg%3E");border-radius:22px;padding:16px;min-height:300px}
+.wa-head{display:flex;align-items:center;gap:10px;color:#e9edef;font-weight:700;margin-bottom:14px}
+.wa-head img{width:38px;height:38px;border-radius:50%;background:#11100E}
+.bubble{background:#005c4b;color:#e9edef;border-radius:12px 12px 2px 12px;padding:10px 12px;max-width:88%;margin-left:auto;font-size:14px;line-height:1.5;margin-bottom:8px;white-space:pre-line}
+.bubble small{display:block;text-align:right;color:#8fb5ab;font-size:11px;margin-top:4px}
+textarea{width:100%;border:2px solid var(--line);border-radius:14px;padding:12px;font-family:inherit;font-size:14px;min-height:110px;resize:vertical;outline:none}
+.input{border:2px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;font-size:14px;font-weight:700;width:100%}
+.frm{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.frm label{font-size:12.5px;font-weight:800;color:var(--muted);display:block;margin-bottom:6px}
+.prize{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.prize b{width:150px;font-size:14px}.prize input[type=range]{flex:1;accent-color:#11100E}.prize span{width:48px;text-align:right;font-weight:800}
+.page{display:none}.page.act{display:block}
+.modal{position:fixed;inset:0;background:rgba(17,16,14,.6);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal .m{background:#fff;border-radius:24px;padding:24px;width:100%;max-width:460px}
+.toast{position:fixed;right:24px;bottom:24px;background:var(--k);color:#fff;padding:14px 18px;border-radius:14px;font-weight:700;transform:translateY(120px);transition:.35s;z-index:60;display:flex;gap:10px;align-items:center}
+.toast.on{transform:none}
+.mob{display:none}
+@media(max-width:1100px){.kpis{grid-template-columns:repeat(2,1fr)}.g2,.g3,.g11{grid-template-columns:1fr}}
+@media(max-width:820px){aside{position:fixed;left:-270px;z-index:40;transition:.25s}aside.open{left:0}.content{padding:18px 14px 60px}.mob{display:inline-flex}.frm{grid-template-columns:1fr}.tablewrap{overflow-x:auto}}
+.tablewrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<section id="login">
+ <form class="lbox" id="lform">
+  <img src="/logo.png" alt="Maydonoz">
+  <h1>Yönetim Paneli</h1>
+  <p>Sadakat Kartı · İşletme girişi</p>
+  <label>Kullanıcı adı</label><input id="u" autocomplete="username" placeholder="demo">
+  <label>Şifre</label><input id="pw" type="password" autocomplete="current-password" placeholder="•••••">
+  <button class="go" type="submit">Giriş Yap</button>
+  <div class="err" id="err"></div>
+ </form>
+</section>
+
+<div id="app" class="hidden">
+ <aside id="side">
+  <div class="brand"><img src="/logo.png" alt=""><div><b>Maydonoz Döner</b><span>YÖNETİM PANELİ</span></div></div>
+  <nav id="nav">
+   <button data-p="genel" class="act"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Genel Bakış</button>
+   <button data-p="yogunluk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M6 16v-5M11 16V6M16 16v-8M21 16v-3"/></svg>Yoğunluk Analizi</button>
+   <button data-p="musteri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 100-6M22 21c0-3-2-5-5-5.5"/></svg>Müşteriler</button>
+   <button data-p="gelmeyen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Gelmeyenler</button>
+   <button data-p="whatsapp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20l1.5-4A8 8 0 1112 20a8 8 0 01-4-1z"/><path d="M9 9c0 3 3 6 6 6"/></svg>WhatsApp Otomasyon</button>
+   <button data-p="cark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>Cumartesi Çarkı</button>
+   <button data-p="kampanya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M7 7V5h10v2M12 11v4M10 13h4"/></svg>Kampanya Ayarları</button>
+   <button data-p="nfc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9 9q2 3 0 6M12 8q3 4 0 8"/></svg>NFC Kartlar & Şubeler</button>
+  </nav>
+  <div class="foot">Demo hesabı · Veriler örnektir.<br>Gerçek mesaj gönderilmez.<button id="logout">Çıkış yap</button></div>
+ </aside>
+
+ <div class="content">
+  <div class="topbar">
+   <div style="display:flex;gap:12px;align-items:center"><button class="btn ghost mob" id="menuBtn">☰</button><div><h1 id="ptitle">Genel Bakış</h1><div class="sub" id="psub">Son 30 gün · Tüm şubeler</div></div></div>
+   <div style="display:flex;gap:10px;align-items:center"><span class="demo">DEMO</span><select class="sel" id="branch"><option>Tüm şubeler</option><option>Merkez Şube</option><option>Çarşı Şube</option><option>Sahil Şube</option></select></div>
+  </div>
+
+  <!-- GENEL -->
+  <div class="page act" id="p-genel">
+   <div class="kpis" id="kpis"></div>
+   <div class="grid g3">
+    <div class="insight"><div><div class="l">EN YOĞUN GÜN</div><div class="big" id="iDay">-</div><div class="l" id="iDayS"></div></div></div>
+    <div class="insight"><div><div class="l">EN YOĞUN SAAT</div><div class="big" id="iHour">-</div><div class="l" id="iHourS"></div></div></div>
+    <div class="insight"><div><div class="l">30+ GÜNDÜR GELMEYEN</div><div class="big" id="iLost">-</div><div class="l">müşteri · geri kazanılabilir</div></div><button class="btn" style="margin-left:auto" data-jump="gelmeyen">Gör ›</button></div>
+   </div>
+   <div class="grid g2">
+    <div class="card"><h3>Günlük mühür & yeni müşteri</h3><div class="hs">Son 30 gün</div><canvas id="cDaily" height="120"></canvas></div>
+    <div class="card"><h3>Müşteri segmentleri</h3><div class="hs">Ziyaret alışkanlığına göre</div><canvas id="cSeg" height="200"></canvas></div>
+   </div>
+   <div class="grid g11">
+    <div class="card"><h3>Son hareketler <span class="pill p-ok">Canlı</span></h3><div class="hs">Kasada okutulan kartlar</div><div id="feed"></div></div>
+    <div class="card"><h3>Çark hediyeleri</h3><div class="hs">Bu cumartesi dağıtılanlar</div><canvas id="cPrize" height="190"></canvas></div>
+   </div>
+  </div>
+
+  <!-- YOĞUNLUK -->
+  <div class="page" id="p-yogunluk">
+   <div class="grid g3" style="margin-top:0">
+    <div class="insight"><div><div class="l">EN YOĞUN GÜN</div><div class="big" id="yDay"></div><div class="l" id="yDayS"></div></div></div>
+    <div class="insight"><div><div class="l">EN YOĞUN SAAT ARALIĞI</div><div class="big" id="yHour"></div><div class="l" id="yHourS"></div></div></div>
+    <div class="insight"><div><div class="l">EN SAKİN ZAMAN</div><div class="big" id="yCalm"></div><div class="l">Kampanya için ideal zaman</div></div></div>
+   </div>
+   <div class="grid g11">
+    <div class="card"><h3>Gün bazında ziyaret</h3><div class="hs">Son 8 haftanın ortalaması</div><canvas id="cDays" height="170"></canvas></div>
+    <div class="card"><h3>Saat bazında ziyaret</h3><div class="hs">10:00 – 23:00</div><canvas id="cHours" height="170"></canvas></div>
+   </div>
+   <div class="card" style="margin-top:16px"><h3>Yoğunluk haritası</h3><div class="hs">Gün × saat · koyu renk = daha yoğun</div><div class="heat" id="heat"></div></div>
+   <div class="card" style="margin-top:16px"><h3>Personel önerisi</h3><div class="hs" id="staffTip"></div></div>
+  </div>
+
+  <!-- MÜŞTERİ -->
+  <div class="page" id="p-musteri">
+   <div class="card">
+    <div class="tabs" id="segTabs"><button class="act" data-s="all">Tümü</button><button data-s="Sadık">Sadık</button><button data-s="Yeni">Yeni</button><button data-s="Risk">Risk altında</button><button data-s="Kayıp">Kayıp</button></div>
+    <input class="input" id="search" placeholder="İsim veya telefon ara…" style="margin-bottom:12px">
+    <div class="tablewrap"><table><thead><tr><th>Müşteri</th><th>Telefon</th><th>Kart</th><th>Toplam ziyaret</th><th>Bedava dürüm</th><th>Son ziyaret</th><th>Favori saat</th><th>Segment</th></tr></thead><tbody id="ctab"></tbody></table></div>
+   </div>
+  </div>
+
+  <!-- GELMEYEN -->
+  <div class="page" id="p-gelmeyen">
+   <div class="card">
+    <div class="tabs" id="lostTabs"><button data-d="15">15+ gün</button><button class="act" data-d="30">30+ gün</button><button data-d="60">60+ gün</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap"><div class="hs" id="lostInfo" style="margin:0"></div><button class="btn wa" id="bulkWa">WhatsApp ile toplu mesaj gönder</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Müşteri</th><th>Telefon</th><th>Gelmediği gün</th><th>Son ziyaret</th><th>Kartta mühür</th><th>Toplam ziyaret</th><th>Durum</th><th></th></tr></thead><tbody id="ltab"></tbody></table></div>
+   </div>
+  </div>
+
+  <!-- WHATSAPP -->
+  <div class="page" id="p-whatsapp">
+   <div class="grid g2" style="margin-top:0">
+    <div class="card"><h3>Otomatik mesaj kuralları</h3><div class="hs">WhatsApp Business API ile otomatik gönderilir</div><div id="rules"></div></div>
+    <div class="card"><h3>Mesaj önizleme</h3><div class="hs" id="prevName">Kural seç</div>
+     <div class="wa-phone"><div class="wa-head"><img src="/logo.png" alt="">Maydonoz Döner <span style="font-size:11px;color:#8696a0;font-weight:600">· işletme hesabı</span></div><div id="bubbles"></div></div>
+    </div>
+   </div>
+   <div class="card" style="margin-top:16px"><h3>Gönderim geçmişi</h3><div class="hs">Son otomatik ve manuel mesajlar</div>
+    <div class="tablewrap"><table><thead><tr><th>Tarih</th><th>Müşteri</th><th>Kural</th><th>Durum</th><th>Sonuç</th></tr></thead><tbody id="watab"></tbody></table></div></div>
+  </div>
+
+  <!-- ÇARK -->
+  <div class="page" id="p-cark">
+   <div class="kpis" id="wk"></div>
+   <div class="grid g11">
+    <div class="card"><h3>Hediye olasılıkları</h3><div class="hs">Toplam %100 olacak şekilde ayarla. Boş dilim yok.</div><div id="prizes"></div><div style="margin-top:12px;font-weight:800" id="psum"></div><button class="btn k" style="margin-top:12px" id="savePrize">Kaydet</button></div>
+    <div class="card"><h3>Son 6 cumartesi</h3><div class="hs">Çeviren müşteri ve hediyeyi kasada kullanan</div><canvas id="cWheel" height="210"></canvas></div>
+   </div>
+  </div>
+
+  <!-- KAMPANYA -->
+  <div class="page" id="p-kampanya">
+   <div class="card"><h3>Sadakat kampanyası</h3><div class="hs">Değişiklikler mevcut kartları etkilemez, yeni kartlarda geçerli olur.</div>
+    <div class="frm">
+     <div><label>Kampanya adı</label><input class="input" value="7 dürüme 1 dürüm bedava"></div>
+     <div><label>Ödül için gereken mühür</label><input class="input" type="number" value="7"></div>
+     <div><label>Ödül</label><input class="input" value="1 Dürüm (Tavuk veya Et)"></div>
+     <div><label>Hoş geldin hediyesi</label><input class="input" value="2 mühür"></div>
+     <div><label>Aynı müşteriye en fazla mühür</label><input class="input" value="Günde 2 · 4 saatte 1"></div>
+     <div><label>Ödül kullanım süresi</label><input class="input" value="30 gün"></div>
+    </div>
+    <button class="btn k" style="margin-top:16px" onclick="toast('Kampanya kaydedildi (demo)')">Kaydet</button>
+   </div>
+  </div>
+
+  <!-- NFC -->
+  <div class="page" id="p-nfc">
+   <div class="card"><h3>Kasiyer NFC kartları</h3><div class="hs">Kart kasiyerde durur, müşterinin telefonuna okutulur. Kaybolan kart tek tıkla iptal edilir.</div>
+    <div class="tablewrap"><table><thead><tr><th>Kart</th><th>Şube</th><th>Kasiyer</th><th>Bugün okutma</th><th>Son okutma</th><th>Durum</th><th></th></tr></thead><tbody id="ntab"></tbody></table></div></div>
+  </div>
+ </div>
+</div>
+
+<div class="modal hidden" id="modal"><div class="m" id="mbody"></div></div>
+<div class="toast" id="toast"><span style="color:#25D366;font-size:20px">✓</span><span id="tt"></span></div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+// ---------- auth ----------
+async function checkAuth(){try{const r=await fetch('/api/me');return r.ok}catch(e){return false}}
+$('#lform').addEventListener('submit',async e=>{e.preventDefault();$('#err').textContent='';
+ const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({u:$('#u').value.trim(),p:$('#pw').value})});
+ if(r.ok)start();else $('#err').textContent='Kullanıcı adı veya şifre hatalı.'});
+$('#logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload()};
+(async()=>{if(await checkAuth())start()})();
+
+// ---------- demo data ----------
+let seed=42;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;const pick=a=>a[Math.floor(rnd()*a.length)];
+const FN=['Elif','Mehmet','Ayşe','Mustafa','Zeynep','Ahmet','Fatma','Emre','Merve','Burak','Selin','Can','Esra','Hakan','Büşra','Oğuz','Ece','Murat','Derya','Kerem','Seda','Onur','İrem','Serkan','Gizem','Tolga','Nur','Barış','Melis','Ali','Cansu','Yusuf','Deniz','Hüseyin','Gamze','Okan','Sibel','Furkan','Tuğba','Eren'];
+const LN=['Yılmaz','Kaya','Demir','Şahin','Çelik','Yıldız','Aydın','Öztürk','Arslan','Doğan','Kılıç','Aslan','Çetin','Kara','Koç','Kurt','Özkan','Şimşek','Polat','Erdem'];
+const BR=['Merkez Şube','Çarşı Şube','Sahil Şube'];
+const DAYS=['Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'];
+const HOURS=[...Array(14)].map((_,i)=>10+i);
+// day/hour weights (lunch & dinner peaks, weekend higher)
+const dayW=[0.85,0.8,0.9,0.95,1.2,1.35,1.1];
+const hourW=h=>({10:.15,11:.35,12:1.0,13:1.15,14:.6,15:.35,16:.3,17:.45,18:.8,19:.95,20:.75,21:.5,22:.3,23:.15})[h];
+const heat=DAYS.map((d,di)=>HOURS.map(h=>Math.round(dayW[di]*hourW(h)*(26+rnd()*6)*(di==5&&h>=19?1.15:1))));
+const now=new Date();
+const customers=[...Array(240)].map((_,i)=>{const last=Math.floor(Math.pow(rnd(),1.7)*95);const total=Math.max(1,Math.round(rnd()*38*(last<20?1:.5)));
+ const fav=pick([12,13,13,19,19,20,18,14]);
+ return{id:i,name:pick(FN)+' '+pick(LN)[0]+'.',phone:'05'+pick(['32','33','35','42','44','05','52','55'])+' *** ** '+String(10+Math.floor(rnd()*89)),stamps:(total+2)%7,total,free:Math.floor((total+2)/7),last,branch:pick(BR),fav}});
+const seg=c=>c.last>=60?'Kayıp':c.last>=30?'Risk':c.total<=3?'Yeni':c.total>=12?'Sadık':'Yeni';
+customers.forEach(c=>c.seg=seg(c));
+const dt=n=>{const d=new Date(now);d.setDate(d.getDate()-n);return d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})};
+const stampsHtml=n=>'<span class="stamps">'+[...Array(7)].map((_,i)=>`<i class="${i<n?'on':''}"></i>`).join('')+'</span>';
+const pillOf=s=>`<span class="pill p-${{'Sadık':'sadik','Yeni':'yeni','Risk':'risk','Kayıp':'kayip'}[s]}">${s==='Risk'?'Risk altında':s}</span>`;
+
+function toast(t){$('#tt').textContent=t;$('#toast').classList.add('on');clearTimeout(window._t);window._t=setTimeout(()=>$('#toast').classList.remove('on'),2800)}
+const charts={};
+const Y='#F6BB05',K='#11100E';
+
+function start(){
+ $('#login').classList.add('hidden');$('#app').classList.remove('hidden');
+ Chart.defaults.font.family='Inter';Chart.defaults.font.weight=600;Chart.defaults.color='#7a715f';
+ renderGenel();renderYog();renderMus();renderLost(30);renderWa();renderCark();renderNfc();
+}
+const TITLES={genel:['Genel Bakış','Son 30 gün · Tüm şubeler'],yogunluk:['Yoğunluk Analizi','En yoğun gün ve saatler'],musteri:['Müşteriler','Kayıtlı sadakat kartı sahipleri'],gelmeyen:['Gelmeyen Müşteriler','Kaç gündür gelmeyenleri geri kazan'],whatsapp:['WhatsApp Otomasyon','Otomatik mesaj kuralları'],cark:['Cumartesi Çarkı','Hediyeler ve istatistikler'],kampanya:['Kampanya Ayarları','7 dürüme 1 dürüm bedava'],nfc:['NFC Kartlar & Şubeler','Kasiyer kartları']};
+function go(p){$$('.page').forEach(e=>e.classList.toggle('act',e.id==='p-'+p));$$('#nav button').forEach(b=>b.classList.toggle('act',b.dataset.p===p));$('#ptitle').textContent=TITLES[p][0];$('#psub').textContent=TITLES[p][1];$('#side').classList.remove('open');window.scrollTo(0,0)}
+$$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.p));
+document.addEventListener('click',e=>{const j=e.target.closest('[data-jump]');if(j)go(j.dataset.jump)});
+$('#menuBtn').onclick=()=>$('#side').classList.toggle('open');
+
+// ---------- GENEL ----------
+function renderGenel(){
+ const lost30=customers.filter(c=>c.last>=30).length;
+ const K5=[['Bugünkü mühür','148','▲ %12 dün'],['Aktif müşteri (30 gün)',customers.filter(c=>c.last<30).length.toLocaleString('tr-TR'),'▲ %8 geçen ay'],['Verilen bedava dürüm','61','Bu ay'],['Çark hediyesi','212','Son cumartesi'],['Geri dönüş oranı','%68','▲ %5 geçen ay']];
+ $('#kpis').innerHTML=K5.map(k=>`<div class="kpi"><div class="l">${k[0]}</div><div class="v">${k[1]}</div><div class="d ${k[2].includes('▲')?'up':''}" style="${k[2].includes('▲')?'':'color:#7a715f'}">${k[2]}</div></div>`).join('');
+ const dayTot=heat.map(r=>r.reduce((a,b)=>a+b,0));const md=dayTot.indexOf(Math.max(...dayTot));
+ const hourTot=HOURS.map((h,i)=>heat.reduce((a,r)=>a+r[i],0));const mh=hourTot.indexOf(Math.max(...hourTot));
+ $('#iDay').textContent=DAYS[md];$('#iDayS').textContent=`Günde ort. ${Math.round(dayTot[md])} ziyaret`;
+ $('#iHour').textContent=`${HOURS[mh]}:00 – ${HOURS[mh]+1}:00`;$('#iHourS').textContent='Öğle yoğunluğu';
+ $('#iLost').textContent=lost30;
+ const labels=[...Array(30)].map((_,i)=>dt(29-i));
+ const st=labels.map((_,i)=>{const d=new Date(now);d.setDate(d.getDate()-(29-i));const w=(d.getDay()+6)%7;return Math.round(dayTot[w]*(0.85+rnd()*.3))});
+ const nw=labels.map(()=>Math.round(4+rnd()*10));
+ charts.d=new Chart($('#cDaily'),{type:'bar',data:{labels,datasets:[{label:'Mühür',data:st,backgroundColor:Y,borderRadius:6},{label:'Yeni müşteri',data:nw,type:'line',borderColor:K,backgroundColor:K,tension:.35,yAxisID:'y1',pointRadius:2}]},options:{plugins:{legend:{position:'bottom'}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:8}},y:{grid:{color:'#f0ebdf'}},y1:{position:'right',grid:{display:false}}}}});
+ const segs=['Sadık','Yeni','Risk','Kayıp'].map(s=>customers.filter(c=>c.seg===s).length);
+ charts.s=new Chart($('#cSeg'),{type:'doughnut',data:{labels:['Sadık','Yeni','Risk altında','Kayıp'],datasets:[{data:segs,backgroundColor:[Y,'#4F86C6','#E4473A','#c9c1ad'],borderWidth:0}]},options:{cutout:'62%',plugins:{legend:{position:'bottom'}}}});
+ charts.p=new Chart($('#cPrize'),{type:'bar',data:{labels:['Çay','Patates Kız.','Soğan Halkası','Patates Topu','Peynir Çubuğu','Humus Topu'],datasets:[{data:[71,38,27,30,24,22],backgroundColor:[Y,K,Y,K,Y,K],borderRadius:8}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{grid:{color:'#f0ebdf'}},y:{grid:{display:false}}}}});
+ const F=()=>{const c=pick(customers);const ev=pick([['+1 mühür','Dürüm'],['+1 mühür','Dürüm'],['+1 mühür','Dürüm'],['Bedava dürüm kullandı','7/7'],['Yeni kayıt','+2 hediye mühür'],['Çark hediyesi','Çay']]);return `<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ebe5d8"><div style="width:38px;height:38px;border-radius:12px;background:#fff3c4;display:flex;align-items:center;justify-content:center;font-weight:900">${c.name[0]}</div><div><div style="font-weight:800">${c.name} <span style="color:#7a715f;font-weight:600">· ${ev[0]}</span></div><div style="font-size:12.5px;color:#7a715f">${ev[1]} · ${pick(BR)}</div></div><div style="margin-left:auto;font-size:12px;color:#7a715f;font-weight:700">${Math.floor(rnd()*50)+1} dk önce</div></div>`};
+ $('#feed').innerHTML=[...Array(6)].map(F).join('');
+}
+// ---------- YOĞUNLUK ----------
+function renderYog(){
+ const dayTot=heat.map(r=>r.reduce((a,b)=>a+b,0));const md=dayTot.indexOf(Math.max(...dayTot));
+ const hourTot=HOURS.map((h,i)=>heat.reduce((a,r)=>a+r[i],0));const mh=hourTot.indexOf(Math.max(...hourTot));
+ let mn=1e9,mnD=0,mnH=0;heat.forEach((r,d)=>r.forEach((v,h)=>{if(HOURS[h]>=11&&HOURS[h]<=21&&v<mn){mn=v;mnD=d;mnH=h}}));
+ $('#yDay').textContent=DAYS[md];$('#yDayS').textContent=`Ortalama ${Math.round(dayTot[md])} ziyaret · Pazartesiden %${Math.round((dayTot[md]/dayTot[0]-1)*100)} fazla`;
+ $('#yHour').textContent=`${HOURS[mh]}:00 – ${HOURS[mh]+1}:00`;$('#yHourS').textContent=`Akşam zirvesi: 19:00 – 20:00`;
+ $('#yCalm').textContent=`${DAYS[mnD].slice(0,3)} ${HOURS[mnH]}:00`;
+ charts.days=new Chart($('#cDays'),{type:'bar',data:{labels:DAYS,datasets:[{data:dayTot,backgroundColor:dayTot.map((v,i)=>i===md?Y:K),borderRadius:8}]},options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'#f0ebdf'}}}}});
+ charts.hours=new Chart($('#cHours'),{type:'line',data:{labels:HOURS.map(h=>h+':00'),datasets:[{data:hourTot,borderColor:K,backgroundColor:'rgba(246,187,5,.35)',fill:true,tension:.4,pointBackgroundColor:hourTot.map((v,i)=>i===mh?Y:K),pointRadius:hourTot.map((v,i)=>i===mh?7:3)}]},options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'#f0ebdf'}}}}});
+ const mx=Math.max(...heat.flat());let h='<div></div>'+HOURS.map(x=>`<div>${x}</div>`).join('');
+ heat.forEach((r,d)=>{h+=`<div style="justify-content:flex-start">${DAYS[d].slice(0,3)}</div>`+r.map(v=>{const a=v/mx;return `<div title="${v} ziyaret" style="background:rgba(246,187,5,${.12+a*.88});color:${a>.6?'#11100E':'#7a715f'}">${v}</div>`}).join('')});
+ $('#heat').innerHTML=h;
+ $('#staffTip').innerHTML=`<b>${DAYS[md]} ${HOURS[mh]}:00–${HOURS[mh]+2}:00</b> ve <b>Cuma–Cumartesi 19:00–21:00</b> arası kasaya ek personel önerilir. <b>${DAYS[mnD]} ${HOURS[mnH]}:00</b> civarı sakin; bu saatlere özel "çift mühür" kampanyası yoğunluğu dengeler.`;
+}
+// ---------- MÜŞTERİ ----------
+let segF='all';
+function renderMus(){const q=($('#search').value||'').toLowerCase();
+ const rows=customers.filter(c=>(segF==='all'||c.seg===segF)&&(c.name.toLowerCase().includes(q)||c.phone.includes(q))).sort((a,b)=>a.last-b.last).slice(0,80);
+ $('#ctab').innerHTML=rows.map(c=>`<tr><td><b>${c.name}</b></td><td>${c.phone}</td><td>${stampsHtml(c.stamps)} ${c.stamps}/7</td><td>${c.total}</td><td>${c.free}</td><td>${c.last===0?'Bugün':c.last+' gün önce'}</td><td>${c.fav}:00</td><td>${pillOf(c.seg)}</td></tr>`).join('');}
+$$('#segTabs button').forEach(b=>b.onclick=()=>{$$('#segTabs button').forEach(x=>x.classList.remove('act'));b.classList.add('act');segF=b.dataset.s;renderMus()});
+$('#search').oninput=renderMus;
+// ---------- GELMEYEN ----------
+let lostD=30;const sent=new Set();
+function renderLost(d){lostD=d;const rows=customers.filter(c=>c.last>=d).sort((a,b)=>b.last-a.last);
+ $('#lostInfo').innerHTML=`<b>${rows.length}</b> müşteri ${d}+ gündür gelmedi. Kartında mühürü olanlara hatırlatma en etkili yöntem.`;
+ $('#ltab').innerHTML=rows.slice(0,60).map(c=>`<tr><td><b>${c.name}</b></td><td>${c.phone}</td><td><b style="color:${c.last>=60?'#b23a30':'#7a5800'}">${c.last} gün</b></td><td>${dt(c.last)}</td><td>${stampsHtml(c.stamps)}</td><td>${c.total}</td><td>${sent.has(c.id)?'<span class="pill p-ok">Mesaj gönderildi</span>':pillOf(c.seg)}</td><td><button class="btn wa" data-wa="${c.id}">WhatsApp</button></td></tr>`).join('');}
+$$('#lostTabs button').forEach(b=>b.onclick=()=>{$$('#lostTabs button').forEach(x=>x.classList.remove('act'));b.classList.add('act');renderLost(+b.dataset.d)});
+const msgFor=c=>`Merhaba ${c.name.split(' ')[0]}! 👋\nSeni ${c.last} gündür Maydonoz'da göremedik, özledik.\nKartında ${c.stamps} mühür var, bedava dürüme ${7-c.stamps} mühür kaldı.\nBu hafta gelirsen 1 mühür de bizden hediye! 🌯`;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-wa]');if(!b)return;const c=customers[+b.dataset.wa];
+ $('#mbody').innerHTML=`<h3 style="font-size:20px;font-weight:900">WhatsApp mesajı</h3><div style="color:#7a715f;font-size:13px;margin:4px 0 14px">${c.name} · ${c.phone}</div><div class="wa-phone" style="min-height:0"><div class="bubble">${msgFor(c)}<small>şimdi ✓✓</small></div></div><div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" style="flex:1" id="mc">Vazgeç</button><button class="btn wa" style="flex:1" id="ms">Gönder</button></div><div style="font-size:12px;color:#7a715f;margin-top:10px;text-align:center">Demo: gerçek mesaj gönderilmez.</div>`;
+ $('#modal').classList.remove('hidden');$('#mc').onclick=()=>$('#modal').classList.add('hidden');
+ $('#ms').onclick=()=>{sent.add(c.id);$('#modal').classList.add('hidden');renderLost(lostD);logWa(c,'Manuel · Seni özledik');toast(c.name+' kişisine WhatsApp mesajı gönderildi')};});
+$('#bulkWa').onclick=()=>{const rows=customers.filter(c=>c.last>=lostD&&!sent.has(c.id));
+ $('#mbody').innerHTML=`<h3 style="font-size:20px;font-weight:900">Toplu WhatsApp</h3><p style="color:#555;margin:8px 0 14px;line-height:1.5"><b>${rows.length}</b> müşteriye kişiselleştirilmiş "Seni özledik" mesajı gönderilecek. Her mesajda müşterinin adı, kaç gündür gelmediği ve kartındaki mühür sayısı yer alır.</p><div class="wa-phone" style="min-height:0"><div class="bubble">${rows[0]?msgFor(rows[0]):''}<small>önizleme</small></div></div><div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" style="flex:1" id="mc">Vazgeç</button><button class="btn wa" style="flex:1" id="ms">${rows.length} kişiye gönder</button></div>`;
+ $('#modal').classList.remove('hidden');$('#mc').onclick=()=>$('#modal').classList.add('hidden');
+ $('#ms').onclick=()=>{rows.forEach(c=>sent.add(c.id));rows.slice(0,5).forEach(c=>logWa(c,'Toplu · Seni özledik'));$('#modal').classList.add('hidden');renderLost(lostD);toast(rows.length+' müşteriye WhatsApp mesajı sıraya alındı')}};
+// ---------- WHATSAPP ----------
+const RULES=[
+ {t:'30 gün gelmeyene "Seni özledik"',d:'30 gündür gelmeyen müşteriye 1 hediye mühürlü hatırlatma.',on:true,m:c=>`Merhaba ${c}! 👋\nSeni 30 gündür göremedik, özledik.\nBu hafta gelirsen kartına 1 mühür de bizden. 🌯\nMaydonoz Döner`},
+ {t:'Bedava dürüme 1 mühür kala',d:'Kartında 6 mühür olan müşteriye "Bir dürüm daha, sonrası bedava!" mesajı.',on:true,m:c=>`${c}, bedava dürümüne sadece 1 mühür kaldı! 🎉\nBir sonraki dürümünden sonra 7. dürüm bizden.`},
+ {t:'Cumartesi çark hatırlatması',d:'Cumartesi 11:30\'da çarkını çevirmeyen müşterilere hatırlatma.',on:true,m:c=>`Bugün cumartesi ${c}! 🎡\nÇarkını çevir, hediyeni kap: çay, patates kızartması, soğan halkası…\nBoş yok!`},
+ {t:'Doğum günü kutlaması',d:'Doğum gününde 1 bedava çay hediyesi.',on:false,m:c=>`İyi ki doğdun ${c}! 🎂\nBugün çayın Maydonoz'dan.`},
+ {t:'Bedava dürüm hatırlatması',d:'Kazanılan ama 10 gündür kullanılmayan bedava dürüm için hatırlatma.',on:true,m:c=>`${c}, kartında kullanılmayı bekleyen 1 bedava dürüm var! 🌯\nKasada kodunu göstermen yeterli.`},
+];
+function renderWa(){$('#rules').innerHTML=RULES.map((r,i)=>`<div class="rule" data-r="${i}" style="cursor:pointer"><div class="toggle ${r.on?'on':''}" data-tg="${i}"></div><div><div class="t">${r.t}</div><div class="d">${r.d}</div></div></div>`).join('');
+ $$('[data-tg]').forEach(t=>t.onclick=e=>{e.stopPropagation();const r=RULES[+t.dataset.tg];r.on=!r.on;t.classList.toggle('on',r.on);toast(r.t+(r.on?' açıldı':' kapatıldı'))});
+ $$('[data-r]').forEach(el=>el.onclick=()=>showRule(+el.dataset.r));showRule(0);
+ const W=[...Array(10)].map(()=>{const c=pick(customers);const r=pick(RULES.filter(x=>x.on));return [dt(Math.floor(rnd()*6)),c.name,r.t,pick(['Okundu ✓✓','Okundu ✓✓','İletildi ✓']),pick(['Geri geldi 🎉','—','—','Geri geldi 🎉','—'])]});
+ $('#watab').innerHTML=W.map(w=>`<tr><td>${w[0]}</td><td><b>${w[1]}</b></td><td>${w[2]}</td><td>${w[3]}</td><td>${w[4]}</td></tr>`).join('');}
+function showRule(i){$('#prevName').textContent=RULES[i].t;$('#bubbles').innerHTML=`<div class="bubble">${RULES[i].m('Elif')}<small>11:30 ✓✓</small></div>`}
+function logWa(c,r){$('#watab').insertAdjacentHTML('afterbegin',`<tr><td>Şimdi</td><td><b>${c.name}</b></td><td>${r}</td><td>İletildi ✓</td><td>—</td></tr>`)}
+// ---------- ÇARK ----------
+const PZ=[['Çay',30],['Patates Kızartması',12],['Soğan Halkası',12],['Patates Topu',12],['Peynir Çubuğu',10],['Humus Topu',10],['Tekrar Dene',14]];
+function renderCark(){
+ $('#wk').innerHTML=[['Bu cumartesi çeviren','286'],['Hediyesini kullanan','212'],['Kullanım oranı','%74'],['Çark sayesinde gelen','94'],['Ort. ek sipariş','₺38']].map(k=>`<div class="kpi"><div class="l">${k[0]}</div><div class="v">${k[1]}</div></div>`).join('');
+ $('#prizes').innerHTML=PZ.map((p,i)=>`<div class="prize"><b>${p[0]}</b><input type="range" min="0" max="50" value="${p[1]}" data-pz="${i}"><span id="pz${i}">%${p[1]}</span></div>`).join('');
+ const upd=()=>{const s=PZ.reduce((a,p)=>a+p[1],0);$('#psum').innerHTML=`Toplam: <span style="color:${s===100?'#1f8a3b':'#b23a30'}">%${s}</span>`};
+ $$('[data-pz]').forEach(r=>r.oninput=()=>{PZ[+r.dataset.pz][1]=+r.value;$('#pz'+r.dataset.pz).textContent='%'+r.value;upd()});upd();
+ $('#savePrize').onclick=()=>{const s=PZ.reduce((a,p)=>a+p[1],0);toast(s===100?'Çark olasılıkları kaydedildi':'Toplam %100 olmalı')};
+ charts.w=new Chart($('#cWheel'),{type:'bar',data:{labels:[...Array(6)].map((_,i)=>dt(7*(5-i)+((now.getDay()+1)%7))),datasets:[{label:'Çeviren',data:[198,214,240,251,263,286],backgroundColor:K,borderRadius:6},{label:'Kasada kullanan',data:[141,150,171,183,190,212],backgroundColor:Y,borderRadius:6}]},options:{plugins:{legend:{position:'bottom'}},scales:{x:{grid:{display:false}},y:{grid:{color:'#f0ebdf'}}}}});
+}
+// ---------- NFC ----------
+function renderNfc(){const N=[['MYD-001','Merkez Şube','Ayşe K.',64,'2 dk önce','Aktif'],['MYD-002','Merkez Şube','Burak T.',41,'6 dk önce','Aktif'],['MYD-003','Çarşı Şube','Selin A.',37,'11 dk önce','Aktif'],['MYD-004','Sahil Şube','Kerem D.',29,'4 dk önce','Aktif'],['MYD-005','Sahil Şube','—',0,'12 gün önce','İptal']];
+ $('#ntab').innerHTML=N.map(n=>`<tr><td><b>${n[0]}</b></td><td>${n[1]}</td><td>${n[2]}</td><td>${n[3]}</td><td>${n[4]}</td><td>${n[5]==='Aktif'?'<span class="pill p-ok">Aktif</span>':'<span class="pill p-kayip">İptal edildi</span>'}</td><td>${n[5]==='Aktif'?'<button class="btn ghost" onclick="toast(\''+n[0]+' iptal edildi (demo)\')">İptal et</button>':''}</td></tr>`).join('');}
+window.toast=toast;
+})();
+</script>
+</body></html>

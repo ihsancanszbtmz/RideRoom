@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="tr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11100E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Maydonoz">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon-192.png">
+<title>Maydonoz Sadakat Kartı</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{--y:#F6BB05;--k:#11100E;--cream:#FFF8E6;--muted:#7a715f;--line:#ece3cc;--ok:#1f8a3b;--red:#E4473A}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--cream);color:var(--k);font-family:Inter,system-ui,sans-serif;min-height:100%}
+body{max-width:480px;margin:0 auto;min-height:100vh;position:relative;background:var(--cream)}
+button{font-family:inherit;cursor:pointer;border:0}
+.hidden{display:none!important}
+/* login */
+#login{min-height:100vh;display:flex;flex-direction:column;padding:48px 24px 32px;background:radial-gradient(circle at 50% 0,#2a2620,#11100E 70%);color:#fff}
+#login img{width:150px;margin:10px auto 18px;display:block;filter:drop-shadow(0 10px 30px rgba(246,187,5,.35))}
+#login h1{font-size:28px;text-align:center;font-weight:900}
+#login p.sub{text-align:center;color:#cfc6b3;margin-top:8px;font-size:15px;line-height:1.5}
+.field{margin-top:34px;background:#fff;border-radius:18px;padding:6px 6px 6px 18px;display:flex;align-items:center;gap:10px}
+.field span{color:#6b6457;font-weight:700}
+.field input{flex:1;border:0;font-size:22px;font-weight:800;padding:14px 4px;outline:none;font-family:inherit;color:var(--k);min-width:0;letter-spacing:.5px}
+.cta{width:100%;margin-top:16px;background:var(--y);color:var(--k);font-size:19px;font-weight:900;padding:18px;border-radius:18px;box-shadow:0 10px 30px rgba(246,187,5,.25)}
+.cta:active{transform:scale(.98)}
+.kvkk{font-size:12px;color:#9d957f;margin-top:16px;text-align:center;line-height:1.5}
+.badge-demo{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:#E4473A;color:#fff;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;z-index:90;letter-spacing:1px}
+/* app */
+header.top{background:var(--k);color:#fff;padding:18px 18px 70px;border-radius:0 0 30px 30px;position:relative}
+.toprow{display:flex;align-items:center;justify-content:space-between}
+.toprow img{width:54px}
+.hello{font-size:14px;color:#cfc6b3}
+.hello b{display:block;color:#fff;font-size:20px;margin-top:2px}
+.bell{width:42px;height:42px;border-radius:14px;background:#26231d;display:flex;align-items:center;justify-content:center}
+main{padding:0 16px 110px;margin-top:-56px;position:relative}
+.card{background:#fff;border-radius:24px;box-shadow:0 12px 40px rgba(17,16,14,.12);padding:18px}
+.loyal{background:linear-gradient(135deg,#11100E,#2b2720);color:#fff;border:2px solid var(--y);position:relative;overflow:hidden}
+.loyal h2{font-size:18px;color:var(--y);font-weight:900}
+.loyal .s{font-size:12px;color:#cfc6b3;letter-spacing:1px;margin-top:2px;font-weight:700}
+.loyal .count{position:absolute;right:16px;top:16px;background:var(--y);color:var(--k);font-weight:900;border-radius:12px;padding:6px 12px;font-size:18px}
+.stamps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.slot{aspect-ratio:1;border-radius:50%;border:2.5px dashed #5b554a;display:flex;align-items:center;justify-content:center;position:relative}
+.slot.on{border:2.5px solid var(--y);background:#fff6d6}
+.slot.on svg{animation:pop .5s cubic-bezier(.3,1.6,.5,1)}
+.slot svg{width:70%;height:70%}
+.slot.free{border:2.5px solid var(--y);background:var(--y);color:var(--k);font-size:11px;font-weight:900}
+.slot.free.got{animation:pulse 1s infinite}
+@keyframes pop{0%{transform:scale(0)}100%{transform:scale(1)}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(246,187,5,.7)}50%{box-shadow:0 0 0 10px rgba(246,187,5,0)}}
+.prog{height:10px;background:#3a352b;border-radius:6px;margin-top:16px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--y);border-radius:6px;transition:width .6s}
+.left{font-size:14px;margin-top:10px;font-weight:700;color:#efe7d5}
+.sec{margin-top:18px}
+.sec h3{font-size:17px;font-weight:900;margin:0 4px 10px;display:flex;justify-content:space-between;align-items:center}
+.sec h3 a{font-size:13px;color:var(--muted);font-weight:700;text-decoration:none}
+.wheelcta{display:flex;align-items:center;gap:14px;background:var(--y);border-radius:22px;padding:16px;box-shadow:0 10px 30px rgba(246,187,5,.3)}
+.wheelcta .wi{width:58px;height:58px;flex:none}
+.wheelcta b{font-size:18px;font-weight:900;display:block}
+.wheelcta span{font-size:13px;font-weight:600}
+.wheelcta .go{margin-left:auto;background:var(--k);color:var(--y);font-weight:900;padding:12px 16px;border-radius:14px;font-size:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mini{background:#fff;border-radius:20px;padding:14px;box-shadow:0 6px 20px rgba(17,16,14,.07)}
+.mini .n{font-size:26px;font-weight:900}
+.mini .l{font-size:12px;color:var(--muted);font-weight:700;margin-top:2px}
+.list .row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+.list .row:last-child{border-bottom:0}
+.ic{width:44px;height:44px;border-radius:14px;background:#fff6d6;display:flex;align-items:center;justify-content:center;flex:none}
+.ic svg{width:30px;height:30px}
+.row .t{font-weight:800;font-size:15px}
+.row .d{font-size:12.5px;color:var(--muted);margin-top:2px}
+.row .r{margin-left:auto;text-align:right;font-size:12px;font-weight:800}
+.tag{display:inline-block;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800}
+.tag.wait{background:#fff3c4;color:#8a6500}.tag.used{background:#eceae4;color:#6b6457}.tag.plus{background:#e7f6ea;color:var(--ok)}
+nav.bottom{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:#fff;border-top:1px solid var(--line);display:flex;padding:8px 6px calc(10px + env(safe-area-inset-bottom));z-index:40}
+nav.bottom button{flex:1;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:800;color:#9d957f;padding:6px 0}
+nav.bottom button.act{color:var(--k)}
+nav.bottom button.act svg{color:var(--y);background:var(--k);border-radius:10px}
+nav.bottom svg{width:30px;height:30px;padding:4px}
+.page{display:none}.page.act{display:block}
+.pagehead{font-size:24px;font-weight:900;margin:6px 4px 14px;color:#fff}
+/* overlays */
+.ov{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+.ov .bg{position:absolute;inset:0;background:rgba(17,16,14,.72);backdrop-filter:blur(3px)}
+.ov .box{position:relative;background:#fff;border-radius:28px;padding:26px 22px;width:100%;max-width:400px;text-align:center;animation:rise .45s cubic-bezier(.2,1.3,.5,1)}
+@keyframes rise{from{transform:translateY(40px) scale(.9);opacity:0}to{transform:none;opacity:1}}
+.nfcwave{width:170px;height:170px;margin:6px auto 10px;position:relative}
+.nfcwave i{position:absolute;inset:0;border-radius:50%;border:4px solid var(--y);animation:ripple 1.4s infinite}
+.nfcwave i:nth-child(2){animation-delay:.45s}.nfcwave i:nth-child(3){animation-delay:.9s}
+.nfcwave .core{position:absolute;inset:38px;border-radius:50%;background:var(--k);display:flex;align-items:center;justify-content:center}
+@keyframes ripple{0%{transform:scale(.45);opacity:1}100%{transform:scale(1.15);opacity:0}}
+.box h4{font-size:24px;font-weight:900}
+.box p{color:#555;margin-top:8px;line-height:1.5;font-size:15px}
+.code{margin:16px auto 6px;background:var(--y);border-radius:18px;padding:14px;font-size:38px;font-weight:900;letter-spacing:6px}
+.ghost{background:#f1ede3;color:var(--k);font-weight:800;padding:14px;border-radius:16px;width:100%;margin-top:10px;font-size:16px}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:80}
+/* wheel */
+.wheelwrap{position:relative;width:300px;height:318px;margin:10px auto 0}
+.wheelwrap svg.w{position:absolute;left:0;top:18px;width:300px;height:300px;transition:transform 4.6s cubic-bezier(.12,.75,.12,1)}
+.pointer{position:absolute;left:126px;top:0;width:48px}
+.map{height:170px;border-radius:20px;overflow:hidden;position:relative;background:#e9e3d4}
+.map svg{width:100%;height:100%}
+.addr{font-size:15px;line-height:1.5;margin-top:12px;font-weight:600}
+.btnrow{display:flex;gap:10px;margin-top:14px}
+.btn{flex:1;text-align:center;padding:15px;border-radius:16px;font-weight:900;font-size:15px;text-decoration:none}
+.btn.y{background:var(--y);color:var(--k)}.btn.k{background:var(--k);color:var(--y)}
+.hint{display:flex;gap:12px;align-items:center;background:#fff;border:2px dashed #d9cfb7;border-radius:20px;padding:14px;font-size:13.5px;line-height:1.45}
+.hint b{font-size:15px}
+.toast{position:fixed;left:50%;top:18px;transform:translateX(-50%) translateY(-120px);background:var(--k);color:#fff;padding:14px 18px;border-radius:18px;font-weight:700;font-size:14px;z-index:95;display:flex;gap:10px;align-items:center;transition:transform .4s;width:calc(100% - 32px);max-width:440px}
+.toast.on{transform:translateX(-50%) translateY(0)}
+.toast img{width:36px}
+</style>
+</head>
+<body>
+<div class="badge-demo">DEMO</div>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <linearGradient id="lav" x1="0" x2="1"><stop offset="0" stop-color="#F6DAA6"/><stop offset=".6" stop-color="#EBC27F"/><stop offset="1" stop-color="#D7A35C"/></linearGradient>
+ <linearGradient id="pap" x1="0" x2="1"><stop offset="0" stop-color="#FFD54A"/><stop offset=".55" stop-color="#F6BB05"/><stop offset="1" stop-color="#D39A00"/></linearGradient>
+ <symbol id="durum" viewBox="0 0 120 170">
+  <path d="M22 42 Q19 110 32 150 Q60 164 88 150 Q101 110 98 42 Z" fill="url(#lav)"/>
+  <path d="M17 46 Q22 22 36 30 Q44 12 58 25 Q72 10 82 27 Q98 18 103 46 Z" fill="#86C85A"/>
+  <g stroke="#A35F26" stroke-width="2"><rect x="28" y="24" width="24" height="11" rx="5" fill="#D9944A" transform="rotate(-22 40 30)"/><rect x="47" y="17" width="26" height="11" rx="5" fill="#E2A257" transform="rotate(8 60 22)"/><rect x="66" y="24" width="24" height="11" rx="5" fill="#D18A40" transform="rotate(24 78 30)"/></g>
+  <circle cx="34" cy="38" r="7" fill="#E4473A"/><circle cx="84" cy="37" r="7" fill="#E4473A"/><circle cx="64" cy="35" r="6" fill="#E4473A"/>
+  <path d="M26 33 Q34 24 42 31 Q50 38 58 28 Q66 20 74 30 Q82 38 92 30" stroke="#FFF7E8" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+  <path d="M19 45 Q60 62 101 45 Q101 54 99 58 Q60 74 21 58 Q19 53 19 45 Z" fill="#F4D29A"/>
+  <path d="M22 96 L98 80 Q101 118 90 150 Q60 166 30 151 Q18 122 22 96 Z" fill="url(#pap)"/>
+  <path d="M22 114 L99 99 L98.5 111 L22.5 126 Z" fill="#11100E"/>
+ </symbol>
+ <symbol id="fries" viewBox="0 0 120 150"><g stroke="#C98F1E" stroke-width="2"><rect x="22" y="10" width="13" height="80" rx="3" fill="#F7CD55" transform="rotate(-12 28 50)"/><rect x="38" y="2" width="13" height="88" rx="3" fill="#FAD666" transform="rotate(-4 44 46)"/><rect x="54" y="6" width="13" height="84" rx="3" fill="#F4C443"/><rect x="70" y="0" width="13" height="90" rx="3" fill="#FAD666" transform="rotate(6 76 45)"/><rect x="85" y="12" width="13" height="78" rx="3" fill="#F7CD55" transform="rotate(14 92 50)"/></g><path d="M14 58 L106 58 L94 146 Q60 152 26 146 Z" fill="#F6BB05" stroke="#11100E" stroke-width="3"/><path d="M16 72 Q60 90 104 72 L102 86 Q60 104 18 86 Z" fill="#11100E"/></symbol>
+ <symbol id="tea" viewBox="0 0 100 120"><path d="M30 30 Q24 70 34 104 L66 104 Q76 70 70 30 Z" fill="#fff" stroke="#11100E" stroke-width="4"/><path d="M32 50 Q28 76 36 100 L64 100 Q72 76 68 50 Z" fill="#B5361F"/><ellipse cx="50" cy="110" rx="34" ry="7" fill="#F6BB05" stroke="#11100E" stroke-width="3"/><path d="M42 20 q-6 -8 0 -16 M58 20 q-6 -8 0 -16" stroke="#bbb" stroke-width="3" fill="none"/></symbol>
+ <symbol id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="34" fill="none" stroke="#E7A93C" stroke-width="18"/><circle cx="50" cy="50" r="34" fill="none" stroke="#C98422" stroke-width="3" stroke-dasharray="4 7"/></symbol>
+ <symbol id="ball" viewBox="0 0 100 100"><circle cx="34" cy="58" r="20" fill="#E9B04A" stroke="#B57A1E" stroke-width="3"/><circle cx="64" cy="50" r="22" fill="#F1BE58" stroke="#B57A1E" stroke-width="3"/><circle cx="52" cy="76" r="17" fill="#E3A63E" stroke="#B57A1E" stroke-width="3"/></symbol>
+ <symbol id="stick" viewBox="0 0 100 100"><rect x="18" y="40" width="70" height="20" rx="10" fill="#F0B84E" stroke="#B57A1E" stroke-width="3" transform="rotate(-25 53 50)"/><rect x="14" y="58" width="70" height="20" rx="10" fill="#E9A93E" stroke="#B57A1E" stroke-width="3" transform="rotate(-10 49 68)"/><path d="M80 30 q8 4 6 12" stroke="#FFF3C9" stroke-width="5" fill="none"/></symbol>
+ <symbol id="humus" viewBox="0 0 100 100"><circle cx="36" cy="56" r="20" fill="#9C6A2E" stroke="#6E4518" stroke-width="3"/><circle cx="64" cy="50" r="21" fill="#A8743A" stroke="#6E4518" stroke-width="3"/><circle cx="52" cy="76" r="16" fill="#8E5F27" stroke="#6E4518" stroke-width="3"/><circle cx="60" cy="44" r="3" fill="#D9B27A"/><circle cx="32" cy="50" r="3" fill="#D9B27A"/></symbol>
+ <symbol id="nfc" viewBox="0 0 100 100"><path d="M30 25 Q48 50 30 75" stroke="currentColor" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M46 15 Q70 50 46 85" stroke="currentColor" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M62 5 Q92 50 62 95" stroke="currentColor" stroke-width="9" fill="none" stroke-linecap="round"/></symbol>
+ <symbol id="wheelic" viewBox="-50 -50 100 100"><circle r="46" fill="#11100E"/><g id="wicseg"></g><circle r="10" fill="#11100E" stroke="#F6BB05" stroke-width="3"/></symbol>
+</defs></svg>
+
+<!-- LOGIN -->
+<section id="login">
+ <img src="/logo.png" alt="Maydonoz Döner">
+ <h1>Sadakat Kartı</h1>
+ <p class="sub">7 dürüme 1 dürüm bedava.<br>Uygulama indirmeden, telefon numaranla gir.</p>
+ <div class="field"><span>+90</span><input id="phone" inputmode="tel" value="0532 418 27 45" aria-label="Telefon numarası"></div>
+ <button class="cta" id="btnLogin">Giriş Yap</button>
+ <div class="kvkk">Giriş yaparak <u>KVKK Aydınlatma Metni</u>'ni okuduğunu kabul edersin.<br>Bu bir demodur, gerçek SMS gönderilmez.</div>
+</section>
+
+<!-- APP -->
+<section id="app" class="hidden">
+ <header class="top">
+  <div class="toprow">
+   <div class="hello">Merhaba,<b>Elif Kaya</b></div>
+   <img src="/logo.png" alt="">
+  </div>
+ </header>
+ <main>
+  <!-- KART -->
+  <div class="page act" id="p-kart">
+   <div class="card loyal" id="loyal">
+    <h2>Maydonoz Sadakat Kartı</h2>
+    <div class="s">7 DÜRÜME 1 DÜRÜM BEDAVA</div>
+    <div class="count" id="cnt">6/7</div>
+    <div class="stamps" id="stamps"></div>
+    <div class="prog"><i id="progbar" style="width:0"></i></div>
+    <div class="left" id="lefttxt"></div>
+   </div>
+
+   <div class="sec">
+    <div class="wheelcta" id="wheelCta">
+     <svg class="wi" viewBox="-50 -50 100 100"><use href="#wheelic"/></svg>
+     <div><b>Cumartesi Çarkı</b><span>Boş yok, her çevirişte hediye!</span></div>
+     <button class="go" id="goWheel">ÇEVİR</button>
+    </div>
+   </div>
+
+   <div class="sec grid2">
+    <div class="mini"><div class="n" id="mTotal">27</div><div class="l">Toplam ziyaret</div></div>
+    <div class="mini"><div class="n" id="mFree">3</div><div class="l">Kazanılan bedava dürüm</div></div>
+   </div>
+
+   <div class="sec">
+    <h3>Son ziyaretler <a href="#" data-go="gecmis">Tümü ›</a></h3>
+    <div class="card list" id="recent"></div>
+   </div>
+
+   <div class="sec">
+    <div class="hint" id="installHint">
+     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#11100E" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M12 7v7M9 11l3 3 3-3"/></svg>
+     <div><b>Ana ekrana ekle</b><br>Uygulama gibi kullan, cumartesi çark bildirimi al. Eklemesen de numaranla girebilirsin.</div>
+    </div>
+   </div>
+  </div>
+
+  <!-- GEÇMİŞ -->
+  <div class="page" id="p-gecmis">
+   <div class="pagehead">Ziyaret geçmişi</div>
+   <div class="card list" id="history"></div>
+  </div>
+
+  <!-- HEDİYELER -->
+  <div class="page" id="p-hediye">
+   <div class="pagehead">Hediyelerim</div>
+   <div class="card list" id="gifts"></div>
+  </div>
+
+  <!-- KONUM -->
+  <div class="page" id="p-konum">
+   <div class="pagehead">Konum</div>
+   <div class="card">
+    <div class="map"><svg viewBox="0 0 400 170" preserveAspectRatio="xMidYMid slice">
+     <rect width="400" height="170" fill="#ECE6D6"/>
+     <path d="M0 120 L400 70" stroke="#fff" stroke-width="18"/><path d="M120 0 L170 170" stroke="#fff" stroke-width="14"/><path d="M0 40 L400 40" stroke="#fff" stroke-width="8"/><path d="M300 0 L280 170" stroke="#fff" stroke-width="10"/>
+     <rect x="20" y="60" width="80" height="40" rx="6" fill="#d9e8c9"/><rect x="200" y="100" width="60" height="50" rx="6" fill="#d9e8c9"/>
+     <g transform="translate(200 82)"><circle r="26" fill="#F6BB05" opacity=".35"/><path d="M0 8 C-14 -8 -14 -26 0 -26 C14 -26 14 -8 0 8 Z" fill="#11100E" transform="translate(0 -4) scale(1.3)"/><circle cy="-30" r="6" fill="#F6BB05"/></g>
+    </svg></div>
+    <div class="addr"><b>Maydonoz Döner</b><br>Haritada konumu görmek ve yol tarifi almak için aşağıdaki butona dokun.</div>
+    <div class="btnrow">
+     <a class="btn y" id="dirBtn" href="https://maps.app.goo.gl/F1e9AjpKRBZpKYR19?g_st=ac" target="_blank" rel="noopener">Yol Tarifi Al</a>
+
+    </div>
+   </div>
+   <div class="sec card">
+    <h3 style="margin:0 0 8px">Çalışma saatleri</h3>
+    <div style="font-size:14px;line-height:1.9;color:#444">Her gün · 10:00 – 23:00<br>Cumartesi çarkı · 00:00 – 23:59</div>
+   </div>
+  </div>
+ </main>
+
+ <nav class="bottom">
+  <button class="act" data-go="kart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/></svg>Kartım</button>
+  <button data-go="gecmis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Geçmiş</button>
+  <button data-go="hediye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M12 9v12M3 13h18M12 9c-2-4-6-4-6-1s4 1 6 1c2 0 6 2 6-1s-4-3-6 1"/></svg>Hediyeler</button>
+  <button data-go="konum"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Konum</button>
+ </nav>
+</section>
+
+<!-- NFC overlay -->
+<div class="ov hidden" id="ovNfc"><div class="bg"></div><div class="box">
+ <div class="nfcwave"><i></i><i></i><i></i><div class="core"><svg width="64" height="64" style="color:#F6BB05"><use href="#nfc"/></svg></div></div>
+ <h4 id="nfcTitle">Kasa kartı okunuyor…</h4>
+ <p id="nfcText">Kasiyer Maydonoz kartını telefonuna okutuyor.</p>
+</div></div>
+
+<!-- Reward overlay -->
+<div class="ov hidden" id="ovReward"><div class="bg"></div><div class="box">
+ <svg width="110" height="156" viewBox="0 0 120 170" style="margin:0 auto;display:block"><use href="#durum"/></svg>
+ <h4>7. dürüm BEDAVA!</h4>
+ <p>Kartın doldu. Bugünkü dürümün bizden, afiyet olsun!</p>
+ <div class="code">MD-7421</div>
+ <p style="font-size:13px">Bu kodu kasiyere göster.</p>
+ <button class="cta" id="rewardOk">Harika!</button>
+</div></div>
+
+<!-- Wheel overlay -->
+<div class="ov hidden" id="ovWheel"><div class="bg"></div><div class="box" style="padding:20px 16px 22px">
+ <h4>Cumartesi Çarkı</h4>
+ <p style="margin-top:4px">Boş yok! En kötü ihtimalle bir hak daha.</p>
+ <div class="wheelwrap">
+  <svg class="w" id="wheel" viewBox="-200 -200 400 400"></svg>
+  <svg class="pointer" viewBox="0 0 60 60"><path d="M8 4 L52 4 L30 46 Z" fill="#E4473A" stroke="#11100E" stroke-width="4"/></svg>
+ </div>
+ <button class="cta" id="spin">ÇEVİR</button>
+ <div id="wheelRes" class="hidden">
+  <div id="resIcon" style="width:110px;height:110px;margin:12px auto 0"></div>
+  <h4 id="resTitle"></h4>
+  <p id="resText"></p>
+  <div class="code" id="resCode"></div>
+  <p style="font-size:13px" id="resNote">Bu kodu kasada söylemen yeterli.</p>
+  <button class="cta" id="resOk">Hediyelerime ekle</button>
+ </div>
+ <button class="ghost" id="wheelClose">Kapat</button>
+</div></div>
+
+<div class="toast" id="toast"><img src="/logo.png" alt=""><div id="toastTxt"></div></div>
+<canvas id="confetti"></canvas>
+
+<script>
+const $=s=>document.querySelector(s);
+const durSvg='<svg viewBox="0 0 120 170"><use href="#durum"/></svg>';
+const PRIZES=[{n:'Çay',i:'tea'},{n:'Patates Kızartması',i:'fries'},{n:'Soğan Halkası',i:'ring'},{n:'Patates Topu',i:'ball'},{n:'Peynir Çubuğu',i:'stick'},{n:'Humus Topu',i:'humus'},{n:'Tekrar Dene',i:null}];
+const ICON=i=>i==='durum'?`<svg viewBox="0 0 120 170"><use href="#durum"/></svg>`:i==='fries'?`<svg viewBox="0 0 120 150"><use href="#fries"/></svg>`:i==='tea'?`<svg viewBox="0 0 100 120"><use href="#tea"/></svg>`:`<svg viewBox="0 0 100 100"><use href="#${i}"/></svg>`;
+const BR=['Merkez Şube','Çarşı Şube','Sahil Şube'];
+let stamps=6,spinsLeft=1,spinning=false,wheelRot=0;
+const today=new Date();
+const fmt=(d,withTime=true)=>d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',weekday:'short'})+(withTime?' · '+d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'');
+const daysAgo=(n,h,m)=>{const d=new Date(today);d.setDate(d.getDate()-n);d.setHours(h,m,0,0);return d};
+// demo history: 6 stamps in current card + older cards
+const visits=[[2,13,12,0],[5,19,40,1],[8,12,55,0],[11,20,5,2],[15,13,30,0],[18,18,48,0],[24,12,20,1],[27,21,2,0],[31,13,44,0],[36,19,15,2],[40,12,48,0],[45,20,30,0]].map(([d,h,m,b],k)=>({date:daysAgo(d,h,m),branch:BR[b],type:k<5?'stamp':'stamp'}));
+// welcome gift entry when the current card started
+let history=[...visits.slice(0,5).map(v=>({...v,label:'+1 mühür',sub:'Dürüm · '+v.branch})),{date:daysAgo(16,13,31),label:'+2 hediye mühür',sub:'Hoş geldin hediyesi',gift:true},...visits.slice(5).map(v=>({...v,label:'+1 mühür',sub:'Dürüm · '+v.branch}))];
+let gifts=[
+ {icon:'fries',t:'Patates Kızartması',d:'Cumartesi Çarkı · '+fmt(daysAgo(10,15,22),false),st:'used'},
+ {icon:'tea',t:'Çay',d:'Cumartesi Çarkı · '+fmt(daysAgo(17,12,8),false),st:'used'},
+ {icon:'durum',t:'Bedava Dürüm',d:'7 mühür ödülü · '+fmt(daysAgo(19,13,0),false),st:'used'},
+ {icon:'durum',t:'Bedava Dürüm',d:'7 mühür ödülü · '+fmt(daysAgo(41,20,10),false),st:'used'},
+];
+function renderStamps(anim){
+ const el=$('#stamps');el.innerHTML='';
+ for(let i=0;i<8;i++){const d=document.createElement('div');
+  if(i<7){d.className='slot'+(i<stamps?' on':'');if(i<stamps)d.innerHTML=durSvg;if(anim===i)d.firstChild&&(d.firstChild.style.animationDelay='0s')}
+  else{d.className='slot free'+(stamps>=7?' got':'');d.textContent='BEDAVA'}
+  el.appendChild(d)}
+ $('#cnt').textContent=Math.min(stamps,7)+'/7';
+ $('#progbar').style.width=(Math.min(stamps,7)/7*100)+'%';
+ $('#lefttxt').textContent=stamps>=7?'Kartın doldu, bugünkü dürüm bizden!':`${7-stamps} mühür sonra 1 dürüm bedava`;
+}
+function renderLists(){
+ const row=(icon,t,d,r)=>`<div class="row"><div class="ic">${ICON(icon)}</div><div><div class="t">${t}</div><div class="d">${d}</div></div><div class="r">${r}</div></div>`;
+ $('#recent').innerHTML=history.slice(0,3).map(h=>row('durum',h.label,fmt(h.date),h.gift?'<span class="tag plus">Hediye</span>':'<span class="tag plus">+1</span>')).join('').replaceAll('ICONGIFT','');
+ $('#history').innerHTML=history.map(h=>row('durum',h.label,fmt(h.date)+'<br>'+(h.sub||''),h.gift?'<span class="tag plus">+2</span>':'<span class="tag plus">+1</span>')).join('');
+ $('#gifts').innerHTML=gifts.map(g=>row(g.icon,g.t,g.d,g.st==='wait'?'<span class="tag wait">Kullanılabilir</span>':'<span class="tag used">Kullanıldı</span>')).join('');
+ $('#mTotal').textContent=27+(stamps>=7?1:0);
+ $('#mFree').textContent=2+(stamps>=7?1:0);
+}
+// wheel
+(function(){const AL=360/7;let h='<circle r="198" fill="#11100E"/>';
+ PRIZES.forEach((p,i)=>{const a0=(i*AL-90)*Math.PI/180,a1=((i+1)*AL-90)*Math.PI/180,r=178;
+  const col=i==6?'#fff':(i%2?'#11100E':'#F6BB05');const tc=i==6?'#E4473A':(i%2?'#F6BB05':'#11100E');
+  h+=`<path d="M0 0 L${r*Math.cos(a0)} ${r*Math.sin(a0)} A${r} ${r} 0 0 1 ${r*Math.cos(a1)} ${r*Math.sin(a1)} Z" fill="${col}" stroke="#11100E" stroke-width="2"/>`;
+  const parts=p.n.split(' ');const c=i*AL+AL/2;
+  h+=`<g transform="rotate(${c})"><text transform="translate(0 -112) rotate(-90)" text-anchor="middle" font-family="Inter" font-weight="900" font-size="${parts.length>1?18:23}" fill="${tc}">`+(parts.length>1?`<tspan x="0" dy="-4">${parts[0]}</tspan><tspan x="0" dy="20">${parts[1]}</tspan>`:`<tspan x="0" dy="8">${parts[0]}</tspan>`)+`</text></g>`});
+ for(let k=0;k<21;k++){const a=k*360/21*Math.PI/180;h+=`<circle class="bulb" cx="${188*Math.cos(a)}" cy="${188*Math.sin(a)}" r="5" fill="${k%2?'#fff':'#F6BB05'}"/>`}
+ h+='<circle r="44" fill="#11100E" stroke="#F6BB05" stroke-width="4"/><image href="/logo.png" x="-38" y="-38" width="76" height="76"/>';
+ $('#wheel').innerHTML=h;
+ let s='';PRIZES.forEach((p,i)=>{const a0=(i*AL-90)*Math.PI/180,a1=((i+1)*AL-90)*Math.PI/180,r=42;s+=`<path d="M0 0 L${r*Math.cos(a0)} ${r*Math.sin(a0)} A${r} ${r} 0 0 1 ${r*Math.cos(a1)} ${r*Math.sin(a1)} Z" fill="${i==6?'#fff':(i%2?'#11100E':'#F6BB05')}"/>`});
+ document.getElementById('wicseg').innerHTML=s;
+ setInterval(()=>document.querySelectorAll('.bulb').forEach((b,i)=>{b.setAttribute('fill',b.getAttribute('fill')==='#fff'?'#F6BB05':'#fff')}),450);
+})();
+let spinCount=0;
+function spin(){
+ if(spinning)return;spinning=true;$('#spin').disabled=true;$('#spin').style.opacity=.6;
+ const AL=360/7;
+ // demo: first spin -> Tekrar Dene, second -> random real prize
+ spinCount++;
+ const idx=spinCount===1?6:[0,1,2,3,4,5][Math.floor(Math.random()*6)];
+ const target=360-(idx*AL+AL/2)+ (Math.random()*16-8);
+ const base=wheelRot-(wheelRot%360);
+ wheelRot=base+360*6+target;
+ $('#wheel').style.transform=`rotate(${wheelRot}deg)`;
+ setTimeout(()=>{spinning=false;showPrize(idx)},4700);
+}
+function showPrize(idx){
+ const p=PRIZES[idx];
+ $('#wheelRes').classList.remove('hidden');$('#spin').classList.add('hidden');
+ if(idx===6){
+  $('#resIcon').innerHTML='<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#F6BB05"/><path d="M50 26a24 24 0 1 1-22 14" stroke="#11100E" stroke-width="8" fill="none" stroke-linecap="round"/><path d="M22 26 l6 16 16-6" stroke="#11100E" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  $('#resTitle').textContent='Tekrar Dene!';$('#resText').textContent='Boş yok demiştik. Bir çevirme hakkın daha var.';
+  $('#resCode').classList.add('hidden');$('#resNote').classList.add('hidden');$('#resOk').textContent='Tekrar çevir';
+  $('#resOk').onclick=()=>{$('#wheelRes').classList.add('hidden');$('#spin').classList.remove('hidden');$('#spin').disabled=false;$('#spin').style.opacity=1;};
+ }else{
+  const code=String(1000+Math.floor(Math.random()*9000));
+  $('#resIcon').innerHTML=ICON(p.i);$('#resTitle').textContent='Tebrikler! '+p.n;$('#resText').textContent='Hediyen hesabına eklendi.';
+  $('#resCode').classList.remove('hidden');$('#resNote').classList.remove('hidden');$('#resCode').textContent=code;$('#resOk').textContent='Hediyelerime ekle';
+  confetti();
+  $('#resOk').onclick=()=>{gifts.unshift({icon:p.i,t:p.n,d:'Cumartesi Çarkı · Bugün · Kod '+code,st:'wait'});renderLists();close('#ovWheel');go('hediye');toast(p.n+' hediyelerine eklendi. Kodu kasada söyle!');
+   $('#goWheel').textContent='KULLANILDI';$('#goWheel').disabled=true;$('#goWheel').style.opacity=.6;};
+ }
+}
+function open(s){$(s).classList.remove('hidden')} function close(s){$(s).classList.add('hidden')}
+function go(p){document.querySelectorAll('.page').forEach(e=>e.classList.toggle('act',e.id==='p-'+p));document.querySelectorAll('nav.bottom button').forEach(b=>b.classList.toggle('act',b.dataset.go===p));window.scrollTo({top:0,behavior:'smooth'})}
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();go(b.dataset.go)}));
+function toast(t){$('#toastTxt').textContent=t;$('#toast').classList.add('on');clearTimeout(window._tt);window._tt=setTimeout(()=>$('#toast').classList.remove('on'),3200)}
+// confetti
+function confetti(){const c=$('#confetti'),x=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;const P=[...Array(140)].map(()=>({x:innerWidth/2,y:innerHeight/2.4,vx:(Math.random()-.5)*14,vy:-Math.random()*14-4,r:Math.random()*360,c:['#F6BB05','#11100E','#E4473A','#fff','#F6BB05'][Math.floor(Math.random()*5)],w:6+Math.random()*8}));let f=0;(function tick(){x.clearRect(0,0,c.width,c.height);P.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.35;p.r+=8;x.save();x.translate(p.x,p.y);x.rotate(p.r*Math.PI/180);x.fillStyle=p.c;x.fillRect(-p.w/2,-p.w/4,p.w,p.w/2);x.restore()});if(++f<150)requestAnimationFrame(tick);else x.clearRect(0,0,c.width,c.height)})()}
+// flow
+$('#btnLogin').onclick=()=>{
+ $('#login').classList.add('hidden');$('#app').classList.remove('hidden');renderStamps();renderLists();
+ setTimeout(()=>{open('#ovNfc');
+  setTimeout(()=>{$('#nfcTitle').textContent='Kart okundu!';$('#nfcText').textContent='Bugünkü dürümün için +1 mühür eklendi.';},1300);
+  setTimeout(()=>{close('#ovNfc');stamps=7;history.unshift({date:new Date(),label:'+1 mühür',sub:'Dürüm · Merkez Şube'});renderStamps(6);renderLists();
+   setTimeout(()=>{open('#ovReward');confetti();gifts.unshift({icon:'durum',t:'Bedava Dürüm',d:'7 mühür ödülü · Bugün · Kod MD-7421',st:'wait'});renderLists();},700);
+  },2300);
+ },1000);
+};
+$('#rewardOk').onclick=()=>{close('#ovReward');toast('Bugün cumartesi! Çarkını çevirmeyi unutma.')};
+$('#goWheel').onclick=()=>{open('#ovWheel')};
+$('#spin').onclick=spin;
+$('#wheelClose').onclick=()=>close('#ovWheel');
+document.querySelectorAll('.ov .bg').forEach(b=>b.onclick=()=>{if(!spinning)b.parentElement.classList.add('hidden')});
+$('#installHint').onclick=()=>{if(window._dp){window._dp.prompt();}else toast('iPhone: Paylaş › Ana Ekrana Ekle · Android: Menü › Ana ekrana ekle')};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window._dp=e});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+</script>
+</body></html>

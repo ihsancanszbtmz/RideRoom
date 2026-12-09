@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="tr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maydonoz · QR Menü Yönetimi</title><link rel="icon" href="/icon-192.png"><meta name="theme-color" content="#11100E">
+<script src="/qrcode.js"></script>
+<style>
+:root{--y:#F6BB05;--k:#11100E;--k3:#24211b;--bg:#F4F1EA;--line:#ebe5d8;--mut:#7a715f;--red:#D6453A;--ok:#1f8a3b}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--k)}
+button{font-family:inherit;border:0;cursor:pointer}
+.hid{display:none!important}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 30% 20%,#2a2620,#11100E 70%)}
+.lbox{background:#fff;border-radius:28px;padding:30px 26px;width:100%;max-width:390px}
+.lbox img{width:100px;display:block;margin:0 auto 8px}.lbox h1{text-align:center;font-size:22px;font-weight:900}.lbox p{text-align:center;color:var(--mut);font-size:13.5px;margin-top:4px}
+label{display:block;font-size:13px;font-weight:800;margin:14px 0 6px}
+input,select,textarea{width:100%;padding:11px 13px;border:2px solid var(--line);border-radius:12px;font-size:14.5px;font-family:inherit;outline:none;background:#fff;color:var(--k)}
+input:focus,select:focus,textarea:focus{border-color:var(--y)}
+textarea{min-height:70px;resize:vertical}
+.go{width:100%;margin-top:18px;background:var(--y);font-weight:900;font-size:16px;padding:15px;border-radius:14px}
+.err{color:var(--red);font-weight:700;font-size:14px;text-align:center;margin-top:10px;min-height:18px}
+#app{display:flex;min-height:100vh}
+aside{width:240px;background:var(--k);color:#fff;padding:20px 14px;position:sticky;top:0;height:100vh;flex:none;display:flex;flex-direction:column}
+aside .br{display:flex;align-items:center;gap:10px;margin-bottom:20px}aside .br img{width:48px}aside .br b{display:block;font-size:15px}aside .br span{font-size:10.5px;color:#bfb6a2;letter-spacing:1.4px;font-weight:800}
+aside nav button{display:flex;gap:10px;align-items:center;width:100%;background:none;color:#cfc6b3;padding:11px 12px;border-radius:12px;font-size:14.5px;font-weight:700;text-align:left;margin-bottom:2px}
+aside nav button.act{background:var(--y);color:var(--k)}aside nav button:hover:not(.act){background:var(--k3);color:#fff}
+aside nav a{display:block;color:#cfc6b3;text-decoration:none;padding:9px 12px;border-radius:12px;font-size:13.5px;font-weight:700}aside nav a:hover{background:var(--k3);color:#fff}
+aside .sep{height:1px;background:#2e2a22;margin:12px 4px}
+aside .ft{margin-top:auto;font-size:12px;color:#8f8775}aside .ft button{background:var(--k3);color:#fff;padding:10px;border-radius:10px;width:100%;margin-top:8px;font-weight:700}
+.con{flex:1;padding:24px 28px 60px;min-width:0}
+.tb{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}.tb h1{font-size:26px;font-weight:900;flex:1}.tb .s{color:var(--mut);font-size:13.5px;font-weight:600;display:block;margin-top:2px}
+.mob{display:none;background:var(--k);color:var(--y);padding:10px 13px;border-radius:12px;font-weight:900}
+.card{background:#fff;border-radius:20px;padding:18px;box-shadow:0 4px 18px rgba(17,16,14,.05);margin-bottom:16px}
+.card h3{font-size:16px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.card h3 .sp{flex:1}
+.card .hs{font-size:13px;color:var(--mut);margin:4px 0 12px;line-height:1.5}
+.b{background:var(--y);color:var(--k);font-weight:900;padding:10px 14px;border-radius:12px;font-size:13.5px;white-space:nowrap}
+.b.k{background:var(--k);color:var(--y)}.b.g{background:#f1ece0;color:var(--k)}.b.r{background:#FDE3DF;color:#9b2318}.b.sm{padding:7px 10px;font-size:12.5px;border-radius:10px}
+.ib{background:#f1ece0;width:32px;height:32px;border-radius:9px;font-weight:900;font-size:14px;flex:none}
+.ib.r{background:#FDE3DF;color:#9b2318}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:16px}
+.kpi{background:#fff;border-radius:18px;padding:16px;box-shadow:0 4px 18px rgba(17,16,14,.05)}.kpi .l{font-size:12.5px;color:var(--mut);font-weight:800}.kpi .v{font-size:27px;font-weight:900;margin-top:4px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-size:12px;color:var(--mut);font-weight:800;padding:9px 8px;border-bottom:2px solid var(--line);white-space:nowrap}td{padding:10px 8px;border-bottom:1px solid var(--line)}
+.tw{overflow-x:auto}
+.bar{height:10px;background:var(--y);border-radius:5px}
+.mods{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.mod{border:3px solid var(--line);border-radius:18px;padding:16px;cursor:pointer;background:#fff;text-align:left}
+.mod.s{border-color:var(--y);background:#FFFBEA}.mod b{font-size:16px;display:block;margin-bottom:6px}.mod p{font-size:13px;color:var(--mut);line-height:1.45}
+.mod .r{width:22px;height:22px;border-radius:50%;border:3px solid #cfc6b3;float:right}.mod.s .r{border:7px solid var(--y)}
+.bol{border:2px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.bol .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bol .h input{max-width:260px;font-weight:800}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:12px}
+.mc{border:2px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.mc.dolu{border-color:var(--y);background:#FFFBEA}
+.mc .r1{display:flex;gap:6px;align-items:center}.mc input{padding:7px 9px;font-weight:800;font-size:14px}
+.mc .r2{display:flex;gap:6px}
+.kat{border:2px solid var(--line);border-radius:18px;margin-bottom:12px;overflow:hidden}
+.kat .h{display:flex;gap:8px;align-items:center;padding:12px 14px;background:#fbf8f1;flex-wrap:wrap}
+.kat .h b{font-size:16px;flex:1;min-width:150px}
+.tg{font-size:11px;font-weight:900;padding:4px 8px;border-radius:999px;background:#f1ece0;white-space:nowrap}.tg.g{background:#DDF6E4;color:#14692c}.tg.r{background:#FDE3DF;color:#9b2318}.tg.y{background:#FFF4CC;color:#7a5c00}
+.ur{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.ur .n{flex:1;min-width:170px}.ur .n b{font-size:14.5px}.ur .n small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.ur .fy{width:96px;padding:7px 9px;font-weight:900}
+.sw{position:relative;width:44px;height:26px;border-radius:13px;background:#d9d2c2;flex:none;cursor:pointer;transition:.2s}
+.sw:after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+.sw.on{background:var(--ok)}.sw.on:after{left:21px}
+.swl{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--mut)}
+.ort{position:fixed;inset:0;background:rgba(10,9,8,.55);z-index:60;display:flex;align-items:center;justify-content:center;padding:14px}
+.sh{background:#fff;width:100%;max-width:680px;max-height:94vh;border-radius:24px;display:flex;flex-direction:column}
+.sh .hd{padding:16px 20px 10px;display:flex;gap:10px;border-bottom:1px solid var(--line)}.sh .hd h3{flex:1;font-size:19px;font-weight:900}
+.sh .x{width:36px;height:36px;border-radius:12px;background:#f1ece0;font-size:20px}
+.sh .bd{padding:6px 20px 16px;overflow-y:auto}.sh .ft{padding:12px 20px 16px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.f3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:0 12px}
+.og{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px}
+.og .gh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.og .gh input{flex:1;min-width:140px;font-weight:800}
+.og .gh select{width:auto}
+.os{display:flex;gap:6px;margin-top:6px}.os input:first-child{flex:1}.os input.e{width:100px}
+.foto{display:flex;gap:12px;align-items:center}.foto img{width:84px;height:84px;object-fit:cover;border-radius:12px;background:#f1ece0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--k);color:#fff;padding:12px 18px;border-radius:14px;font-weight:800;z-index:99}
+.qrp{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.inf{background:#FFF8DD;border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-bottom:14px}
+@media(max-width:900px){aside{position:fixed;left:-260px;z-index:50;transition:.25s}aside.open{left:0}.mob{display:block}.con{padding:16px 14px 60px}.g2,.mods{grid-template-columns:1fr}.f3{grid-template-columns:1fr 1fr}}
+@media print{body *{visibility:hidden}#baski,#baski *{visibility:visible}#baski{position:absolute;inset:0}}
+</style></head><body>
+<div id="login"><form class="lbox" id="lf"><img src="/logo.png" alt=""><h1>QR Menü Yönetimi</h1><p>Maydonoz Döner yönetici girişi</p>
+<label>Kullanıcı adı</label><input id="lk" autocomplete="username" autocapitalize="none" required><label>Şifre</label><input id="lp" type="password" autocomplete="current-password" required>
+<button class="go">Giriş yap</button><div class="err" id="le"></div></form></div>
+<div id="app" class="hid">
+ <aside id="side"><div class="br"><img src="/logo.png" alt=""><div><b>Maydonoz Döner</b><span>QR MENÜ YÖNETİMİ</span></div></div>
+  <nav id="nav">
+   <button data-p="genel">📊 Genel & Raporlar</button>
+   <button data-p="masalar">🪑 Katlar & Masalar</button>
+   <button data-p="menu">🍽 Menü Yönetimi</button>
+   <button data-p="personel">👥 Personel</button>
+   <button data-p="ayar">⚙️ Sistem & Ödeme Ayarları</button>
+   <div class="sep"></div>
+   <a href="/personel" target="_blank">🔔 Personel ekranı ↗</a>
+   <a href="/demo-yonetim" id="sadLink" target="_blank">⭐ Sadakat paneli ↗</a>
+  </nav>
+  <div class="ft"><span id="ben"></span><button onclick="cikis()">Çıkış yap</button></div></aside>
+ <div class="con"><div class="tb"><button class="mob" onclick="$('#side').classList.toggle('open')">☰</button><div style="flex:1"><h1 id="ttl"></h1><span class="s" id="ttls"></span></div><div id="tbx"></div></div><div id="main"></div></div>
+</div>
+<div id="baski"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const para=n=>(Math.round(n)||0).toLocaleString('tr-TR')+'₺';
+const ROL={yonetici:'Yönetici',garson:'Garson',mutfak:'Mutfak',kasa:'Kasa'};
+let V=null,SAY='genel',GUN=1;
+async function api(p,b){const r=await fetch(p,b?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}:{});let j={};try{j=await r.json()}catch(e){}
+ if(r.status===401&&p!=='/api/p/giris'){$('#login').classList.remove('hid');$('#app').classList.add('hid');throw new Error('Oturum kapandı')}if(!r.ok)throw new Error(j.hata||'Hata');return j}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
+$('#lf').onsubmit=async e=>{e.preventDefault();$('#le').textContent='';try{const j=await api('/api/p/giris',{kadi:$('#lk').value,sifre:$('#lp').value});if(j.ben.rol!=='yonetici'){$('#le').textContent='Bu hesap yönetici değil. Personel ekranına yönlendiriliyorsunuz…';setTimeout(()=>location.href='/personel',1200);return}basla()}catch(er){$('#le').textContent=er.message}};
+async function cikis(){await api('/api/p/cikis',{});location.reload()}
+async function basla(){
+ let j;try{j=await api('/api/p/ben')}catch(e){$('#login').classList.remove('hid');return}
+ if(j.ben.rol!=='yonetici'){location.href='/personel';return}
+ $('#login').classList.add('hid');$('#app').classList.remove('hid');$('#ben').textContent=j.ben.ad+' · Yönetici';
+ await yukle();sayfa(location.hash.slice(1)||'genel');
+}
+async function yukle(){V=await api('/api/y/hepsi');$('#sadLink').classList.toggle('hid',V.ayar.mod==='menu')}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{sayfa(b.dataset.p);$('#side').classList.remove('open')});
+function sayfa(p){SAY=p;location.hash=p;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('act',b.dataset.p===p));$('#tbx').innerHTML='';
+ ({genel:genel,masalar:masalar,menu:menu,personel:personelS,ayar:ayar}[p]||genel)()}
+function T(t,s){$('#ttl').textContent=t;$('#ttls').textContent=s||''}
+async function is(p,b,m){try{const r=await api(p,b);if(m)toast(m);await yukle();sayfa(SAY);return r}catch(e){toast(e.message);throw e}}
+
+// =============================================== GENEL & RAPOR
+async function genel(){
+ T('Genel & Raporlar','Siparişler, ciro, garson performansı');
+ $('#tbx').innerHTML='<select id="gun" style="width:auto;font-weight:800"><option value="1">Bugün</option><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option></select>';
+ $('#gun').value=GUN;$('#gun').onchange=e=>{GUN=+e.target.value;genel()};
+ $('#main').innerHTML='<div class="card">Yükleniyor…</div>';
+ const r=await api('/api/y/rapor?gun='+GUN);const o=r.ozet;
+ const modAd={sadakat:'Yalnızca Sadakat',menu:'Yalnızca QR Menü',ikisi:'Sadakat + QR Menü'}[V.ayar.mod];
+ let h='<div class="inf">Sistem modu: <b>'+modAd+'</b> · Ödeme: <b>'+(V.ayar.odeme_mod==='self'?'Self servis ödeme':'Normal ödeme')+'</b> · <a href="#ayar" onclick="sayfa(\'ayar\')">değiştir</a></div>';
+ h+='<div class="kpis">'+[['Ciro',para(o.ciro)],['Tahsil edilen',para(o.odenen)],['Sipariş',o.siparis],['Masa / grup',o.masa],['Ort. hazırlanma',r.hazir_dk!=null?r.hazir_dk+' dk':'—'],['Çağrı (ort. yanıt)',(r.cagri.n||0)+' · '+(r.cagri.ort!=null?sure(r.cagri.ort):'—')]].map(([l,v])=>'<div class="kpi"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>').join('')+'</div>';
+ const mx=Math.max(1,...r.urunler.map(u=>u.adet));
+ h+='<div class="g2"><div class="card"><h3>En çok satanlar</h3><div class="hs">Müşteri menüsündeki akıllı sıralama bu verilerle (son 30 gün) çalışır.</div>'+(r.urunler.length?'<table>'+r.urunler.map(u=>'<tr><td style="width:45%">'+esc(u.ad)+'</td><td style="width:35%"><div class="bar" style="width:'+Math.round(u.adet/mx*100)+'%"></div></td><td><b>'+u.adet+'</b></td><td>'+para(u.tutar)+'</td></tr>').join('')+'</table>':'<p class="hs">Henüz satış yok.</p>')+'</div>';
+ const hm=Math.max(1,...r.saat.map(s=>s.n));
+ h+='<div class="card"><h3>Saat bazında sipariş</h3><div class="hs">Türkiye saati</div>'+(r.saat.length?'<table>'+r.saat.map(s=>'<tr><td style="width:60px"><b>'+String(s.h).padStart(2,'0')+':00</b></td><td><div class="bar" style="width:'+Math.round(s.n/hm*100)+'%;background:#11100E"></div></td><td>'+s.n+'</td><td>'+para(s.t)+'</td></tr>').join('')+'</table>':'<p class="hs">Veri yok.</p>')+
+  '<h3 style="margin-top:14px">Ödeme yöntemleri</h3><table>'+r.yontem.map(y=>'<tr><td>'+esc(y.y)+'</td><td><b>'+para(y.t)+'</b></td></tr>').join('')+'</table></div></div>';
+ h+='<div class="card"><h3>Personel performansı</h3><div class="hs">Garson çağrısını kim üstlendi, ne kadar sürede yanıt verdi, mutfakta kaç ürünü hazır bildirdi. Yeşil nokta: şu an çevrimiçi.</div><div class="tw"><table><tr><th>Personel</th><th>Rol</th><th>Üstlenilen çağrı</th><th>Ort. yanıt süresi</th><th>Hazır bildirilen ürün</th><th>Son görülme</th></tr>'+
+  r.garson.map(g=>{const k=V.kullanicilar.find(x=>x.id===g.id)||{};const on=k.son&&Date.now()-k.son<150000;return '<tr><td><b>'+(on?'<span style="color:#3ad16a">● </span>':'')+esc(g.ad)+'</b></td><td>'+ROL[g.rol]+'</td><td><b>'+g.cagri+'</b></td><td>'+(g.ort_sn!=null?sure(g.ort_sn):'—')+'</td><td>'+g.hazir+'</td><td>'+(k.son?new Date(k.son).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—')+'</td></tr>'}).join('')+'</table></div></div>';
+ h+='<div class="card"><h3>Çağrı geçmişi</h3><div class="tw"><table><tr><th>Saat</th><th>Masa</th><th>Tür</th><th>Not</th><th>Üstlenen</th><th>Yanıt</th></tr>'+(r.gecmis.map(c=>'<tr><td>'+new Date(c.ts).toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</td><td>'+esc(c.etiket)+'</td><td>'+({garson:'Garson',hesap:'Hesap',masa:'Masa hatalı'}[c.tur])+'</td><td>'+esc(c.notu||'')+'</td><td>'+(c.garson?esc(c.garson):'<span class="tg r">Bekliyor</span>')+'</td><td>'+(c.ustlenme_ts?sure((c.ustlenme_ts-c.ts)/1000):'—')+'</td></tr>').join('')||'<tr><td colspan=6 class="hs">Çağrı yok</td></tr>')+'</table></div></div>';
+ $('#main').innerHTML=h;
+}
+function sure(s){s=Math.round(s);return s<60?s+' sn':Math.floor(s/60)+' dk '+(s%60)+' sn'}
+
+// =============================================== MASALAR
+function qrSvg(t,boy=4){const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({cellSize:boy,margin:2,scalable:true})}
+const murl=k=>location.origin+'/m/'+k;
+function masalar(){
+ T('Katlar & Masalar','Bölüm/kat ekleyin, masaları düzenleyin, QR kodları yazdırın');
+ $('#tbx').innerHTML='<button class="b k" onclick="qrYazdir()">🖨 Tüm QR kodları yazdır</button>';
+ let h='<div class="inf">Masa sırası, müşterinin <b>“Masa birleştir”</b> listesinde yakınlık için kullanılır: Masa 2’deki müşteriye önce Masa 1 ve 3, sonra Masa 4 önerilir. Sıra numarasını ↑↓ ile değiştirin. QR kodu yenilerseniz eski basılı QR çalışmaz.</div>';
+ h+='<div class="card"><h3>Yeni kat / bölüm ekle</h3><div style="display:flex;gap:8px;margin-top:10px"><input id="ybol" placeholder="Örn. Üst Kat · Teras 3"><button class="b" onclick="bolEkle()">Ekle</button></div></div>';
+ for(const [bi,b] of V.bolumler.entries()){
+  const ms=V.masalar.filter(m=>m.bolum_id===b.id);
+  h+='<div class="bol card"><div class="h"><input value="'+esc(b.ad)+'" onchange="is(\'/api/y/bolum\',{id:'+b.id+',ad:this.value},\'Bölüm adı kaydedildi\')"><span class="tg">'+ms.length+' masa</span><span style="flex:1"></span>'+
+   '<button class="ib" title="Yukarı" onclick="tasiSira(\'bolum\','+b.id+',-1)">↑</button><button class="ib" title="Aşağı" onclick="tasiSira(\'bolum\','+b.id+',1)">↓</button><button class="b sm g" onclick="qrYazdir('+b.id+')">🖨 QR</button><button class="ib r" title="Sil" onclick="bolSil('+b.id+')">🗑</button></div>'+
+   '<div class="mgrid">'+ms.map(m=>'<div class="mc'+(m.oturum_id?' dolu':'')+'"><div class="r1"><input value="'+esc(m.ad)+'" onchange="is(\'/api/y/masa\',{id:'+m.id+',ad:this.value},\'Masa adı kaydedildi\')">'+(m.oturum_id?'<span class="tg y">Dolu</span>':'')+'</div>'+
+    '<div class="r2"><button class="ib" onclick="tasiSira(\'masa\','+m.id+',-1)">↑</button><button class="ib" onclick="tasiSira(\'masa\','+m.id+',1)">↓</button><button class="b sm g" style="flex:1" onclick="qrTek('+m.id+')">QR</button><button class="ib r" onclick="masaSil('+m.id+')">🗑</button></div></div>').join('')+'</div>'+
+   '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center"><span style="font-weight:800;font-size:13px">Masa ekle:</span><input id="ma'+b.id+'" type="number" min="1" max="40" value="1" style="width:80px"><input id="mo'+b.id+'" placeholder="Ad öneki (Masa / Teras)" value="Masa" style="width:200px"><button class="b" onclick="masaEkle('+b.id+')">＋ Ekle</button></div></div>';
+ }
+ $('#main').innerHTML=h;
+}
+async function bolEkle(){const ad=$('#ybol').value.trim();if(!ad)return toast('Bölüm adı yazın');await is('/api/y/bolum',{ad},'Bölüm eklendi')}
+async function bolSil(id){if(!confirm('Bölüm ve içindeki tüm masalar silinsin mi?'))return;is('/api/y/bolum_sil',{id},'Bölüm silindi')}
+async function masaEkle(b){is('/api/y/masa',{bolum_id:b,adet:+$('#ma'+b).value,onek:$('#mo'+b).value},'Masa eklendi')}
+async function masaSil(id){if(!confirm('Masa silinsin mi? Basılı QR kodu çalışmayacak.'))return;is('/api/y/masa_sil',{id},'Masa silindi')}
+async function tasiSira(tablo,id,d){
+ let L;if(tablo==='bolum')L=V.bolumler;else if(tablo==='masa'){const m=V.masalar.find(x=>x.id===id);L=V.masalar.filter(x=>x.bolum_id===m.bolum_id)}
+ else if(tablo==='kategori')L=V.menu;else{const k=V.menu.find(k=>k.urunler.some(u=>u.id===id));L=k.urunler}
+ const ids=L.map(x=>x.id);const i=ids.indexOf(id),j=i+d;if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];
+ await is('/api/y/sirala',{tablo,ids});
+}
+function qrTek(id){const m=V.masalar.find(x=>x.id===id);const b=V.bolumler.find(x=>x.id===m.bolum_id);
+ modal('QR · '+esc((b?b.ad+' · ':'')+m.ad),'<div style="text-align:center"><div id="qrb" style="width:260px;margin:10px auto">'+qrSvg(murl(m.kod),6)+'</div><div style="font-size:13px;color:#7a715f;word-break:break-all">'+esc(murl(m.kod))+'</div></div>',
+ '<button class="b r" onclick="kodYenile('+m.id+')">QR’ı yenile</button><a class="b g" href="'+murl(m.kod)+'" target="_blank" style="text-decoration:none">Aç ↗</a><button class="b g" onclick="qrPng('+m.id+')">PNG indir</button><button class="b" onclick="qrYazdir(null,'+m.id+')">🖨 Yazdır</button>')}
+async function kodYenile(id){if(!confirm('Yeni QR kodu üretilsin mi? Eski basılı QR artık çalışmaz.'))return;await is('/api/y/masa_kod',{id},'Yeni QR üretildi');qrTek(id)}
+function qrPng(id){const m=V.masalar.find(x=>x.id===id);const b=V.bolumler.find(x=>x.id===m.bolum_id);
+ const q=qrcode(0,'M');q.addData(murl(m.kod));q.make();const n=q.getModuleCount(),c=16,W=(n+4)*c,H=W+170;
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
+ x.fillStyle='#11100E';x.fillRect(0,0,W,96);x.fillStyle='#F6BB05';x.font='900 40px Inter,Arial';x.textAlign='center';x.fillText(V.ayar.isletme,W/2,62);
+ x.fillStyle='#000';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect((k+2)*c,96+(r+2)*c,c,c);
+ x.fillStyle='#11100E';x.font='900 42px Inter,Arial';x.fillText((b?b.ad+' · ':'')+m.ad,W/2,96+W+10);x.font='600 24px Inter,Arial';x.fillStyle='#7a715f';x.fillText('Okut · Sipariş ver · Garson çağır',W/2,96+W+50);
+ const a=document.createElement('a');a.download=((b?b.ad+'-':'')+m.ad).replace(/[^\wçğıöşüÇĞİÖŞÜ-]+/g,'_')+'-QR.png';a.href=cv.toDataURL('image/png');a.click()}
+function qrYazdir(bid,mid){
+ let L=V.masalar.filter(m=>m.aktif);if(bid)L=L.filter(m=>m.bolum_id===bid);if(mid)L=L.filter(m=>m.id===mid);
+ const w=window.open('','_blank');if(!w){toast('Açılır pencereye izin verin');return}
+ w.document.write('<!doctype html><html lang="tr"><meta charset="utf-8"><title>Masa QR kodları</title><style>body{font-family:Inter,Arial,sans-serif;margin:0}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:0}.c{border:1px dashed #bbb;padding:18px;text-align:center;page-break-inside:avoid;height:92mm;display:flex;flex-direction:column;align-items:center;justify-content:center}.c .t{background:#11100E;color:#F6BB05;font-weight:900;font-size:16px;padding:6px 12px;border-radius:8px}.c svg{width:48mm;height:48mm;margin:8px 0}.c b{font-size:20px}.c small{color:#666;font-size:11px;margin-top:4px}@page{margin:8mm}</style><body><div class="g">'+
+  L.map(m=>{const b=V.bolumler.find(x=>x.id===m.bolum_id);return '<div class="c"><div class="t">'+esc(V.ayar.isletme)+'</div>'+qrSvg(murl(m.kod),4)+'<b>'+esc((b?b.ad+' · ':'')+m.ad)+'</b><small>Okut · Menüye bak · Sipariş ver · Garson çağır</small></div>'}).join('')+'</div><script>setTimeout(()=>print(),300)<\/script></body></html>');w.document.close();
+}
+
+// =============================================== MENÜ
+function menu(){
+ T('Menü Yönetimi','Kategori ve ürün ekleyin, fiyat ve stok güncelleyin, seçenekleri düzenleyin');
+ $('#tbx').innerHTML='<button class="b k" onclick="katYeni()">＋ Kategori</button>';
+ let h='<div class="inf"><b>Akıllı sıralama</b> açık kategorilerde müşteri menüsü son 30 günün satışına göre dizilir, ama <b>aynı cins (alt grup)</b> ürünler hep birlikte kalır. Örnek: Büyük Ayran çok satıyorsa en üste çıkar, Küçük Ayran ve Ayran 1 Lt. hemen altına gelir. Gazlı içecekler de kendi aralarında birbirini takip eder. Satış eşitken aşağıdaki sıra (↑↓) kullanılır. Kapalı kategorilerde tamamen bu sıra geçerlidir.</div>';
+ for(const k of V.menu){
+  h+='<div class="kat card" style="padding:0"><div class="h"><b>'+esc(k.ad)+'</b><span class="tg">'+k.urunler.length+' ürün</span>'+
+   '<span class="swl"><span class="sw'+(k.oto?' on':'')+'" onclick="is(\'/api/y/kategori\',{id:'+k.id+',oto:'+(k.oto?0:1)+'},\'Kaydedildi\')"></span>Akıllı sıralama</span>'+
+   '<span class="swl"><span class="sw'+(k.aktif?' on':'')+'" onclick="is(\'/api/y/kategori\',{id:'+k.id+',aktif:'+(k.aktif?0:1)+'},\'Kaydedildi\')"></span>Görünür</span>'+
+   '<button class="ib" onclick="tasiSira(\'kategori\','+k.id+',-1)">↑</button><button class="ib" onclick="tasiSira(\'kategori\','+k.id+',1)">↓</button><button class="b sm g" onclick="katDuz('+k.id+')">Düzenle</button><button class="b sm" onclick="urunDuz(null,'+k.id+')">＋ Ürün</button></div>'+
+   k.urunler.map(u=>'<div class="ur"><div class="n"><b>'+esc(u.ad)+'</b>'+(u.rozet?' <span class="tg y">'+esc(u.rozet)+'</span>':'')+'<small>'+[u.alt_grup?'Cins: '+u.alt_grup:'',u.gramaj,u.secenek.length?u.secenek.map(g=>g.ad).join(', '):'',u.satis?'30 günde '+u.satis+' adet':''].filter(Boolean).map(esc).join(' · ')+'</small></div>'+
+    '<input class="fy" type="number" value="'+u.fiyat+'" title="Taban fiyat (₺)" onchange="is(\'/api/y/urun_hizli\',{id:'+u.id+',fiyat:this.value},\'Fiyat güncellendi\')">'+
+    '<span class="swl"><span class="sw'+(u.stok?' on':'')+'" onclick="is(\'/api/y/urun_hizli\',{id:'+u.id+',stok:'+(u.stok?0:1)+'},\''+(u.stok?'Tükendi olarak işaretlendi':'Stokta')+'\')"></span>Stokta</span>'+
+    '<span class="swl"><span class="sw'+(u.aktif?' on':'')+'" onclick="is(\'/api/y/urun_hizli\',{id:'+u.id+',aktif:'+(u.aktif?0:1)+'},\'Kaydedildi\')"></span>Görünür</span>'+
+    '<button class="ib" onclick="tasiSira(\'urun\','+u.id+',-1)">↑</button><button class="ib" onclick="tasiSira(\'urun\','+u.id+',1)">↓</button><button class="b sm g" onclick="urunDuz('+u.id+')">Düzenle</button></div>').join('')+'</div>';
+ }
+ $('#main').innerHTML=h;
+}
+function modal(t,g,f){kapat();document.body.insertAdjacentHTML('beforeend','<div class="ort" id="ort"><div class="sh"><div class="hd"><h3>'+t+'</h3><button class="x" onclick="kapat()">×</button></div><div class="bd">'+g+'</div><div class="ft">'+(f||'')+'</div></div></div>');$('#ort').addEventListener('click',e=>{if(e.target.id==='ort')kapat()})}
+function kapat(){const o=$('#ort');if(o)o.remove()}
+function katYeni(){modal('Yeni kategori','<label>Kategori adı</label><input id="ka" placeholder="Örn. Sıcak İçecekler"><label>Açıklama (isteğe bağlı)</label><textarea id="kac"></textarea>','<button class="b" onclick="is(\'/api/y/kategori\',{ad:$(\'#ka\').value,aciklama:$(\'#kac\').value},\'Kategori eklendi\').then(kapat)">Ekle</button>')}
+function katDuz(id){const k=V.menu.find(x=>x.id===id);modal('Kategoriyi düzenle','<label>Kategori adı</label><input id="ka" value="'+esc(k.ad)+'"><label>Açıklama</label><textarea id="kac">'+esc(k.aciklama||'')+'</textarea>',
+ '<button class="b r" onclick="katSil('+id+')">Sil</button><span style="flex:1"></span><button class="b" onclick="is(\'/api/y/kategori\',{id:'+id+',ad:$(\'#ka\').value,aciklama:$(\'#kac\').value},\'Kaydedildi\').then(kapat)">Kaydet</button>')}
+async function katSil(id){const k=V.menu.find(x=>x.id===id);if(!confirm('"'+k.ad+'" kategorisi'+(k.urunler.length?' ve içindeki '+k.urunler.length+' ürün':'')+' silinsin mi?'))return;await is('/api/y/kategori_sil',{id,zorla:true},'Kategori silindi');kapat()}
+let UD=null;
+function urunDuz(id,kid){
+ const u=id?JSON.parse(JSON.stringify(V.menu.flatMap(k=>k.urunler).find(x=>x.id===id))):{kategori_id:kid,ad:'',aciklama:'',gramaj:'',fiyat:0,alt_grup:'',aktif:1,stok:1,secenek:[],rozet:''};
+ UD={...u,foto:undefined};
+ const grs=[...new Set(V.menu.flatMap(k=>k.urunler).map(x=>x.alt_grup).filter(Boolean))];
+ modal(id?'Ürünü düzenle':'Yeni ürün',
+  '<div class="f3"><div><label>Ürün adı</label><input id="ua" value="'+esc(u.ad)+'"></div><div><label>Taban fiyat (₺)</label><input id="uf" type="number" value="'+u.fiyat+'"></div><div><label>Gramaj / boyut</label><input id="ug" value="'+esc(u.gramaj)+'" placeholder="75 Gr."></div></div>'+
+  '<label>Açıklama / içerik</label><textarea id="uac">'+esc(u.aciklama)+'</textarea>'+
+  '<div class="f2"><div><label>Kategori</label><select id="uk">'+V.menu.map(k=>'<option value="'+k.id+'"'+(k.id===u.kategori_id?' selected':'')+'>'+esc(k.ad)+'</option>').join('')+'</select></div>'+
+  '<div><label>Cins / alt grup <small style="color:#7a715f">(aynı cinsler menüde birlikte durur)</small></label><input id="uag" list="agl" value="'+esc(u.alt_grup)+'" placeholder="Örn. Ayran, Gazlı"><datalist id="agl">'+grs.map(g=>'<option value="'+esc(g)+'">').join('')+'</datalist></div></div>'+
+  '<div class="f2"><div><label>Rozet (isteğe bağlı)</label><input id="ur" value="'+esc(u.rozet||'')+'" placeholder="Yeni lezzet"></div><div><label>Fotoğraf</label><div class="foto"><img id="ufi" src="'+(u.fotolu?'/api/q/foto?id='+u.id+'&v='+Date.now():'data:image/gif;base64,R0lGODlhAQABAAAAACw=')+'" alt=""><div><input type="file" id="uff" accept="image/*" style="padding:6px"><button class="b sm r" style="margin-top:6px" onclick="UD.foto=null;$(\'#ufi\').src=\'data:image/gif;base64,R0lGODlhAQABAAAAACw=\'">Fotoğrafı kaldır</button></div></div></div></div>'+
+  '<label style="margin-top:18px;font-size:15px">Seçenek grupları</label><div class="hs" style="font-size:12.5px;color:#7a715f">Tavuk/Et seçimi, menü farkı (+95₺ / +135₺), boy, adet, ekstra döner gibi. “Ek fiyat” taban fiyata eklenir. Örn. Medium Dürüm taban 230₺, Et seçeneği +120₺ → Et 350₺.</div><div id="ogs"></div><button class="b sm g" style="margin-top:10px" onclick="ogEkle()">＋ Seçenek grubu ekle</button>',
+  (id?'<button class="b r" onclick="urunSil('+id+')">Sil</button><span style="flex:1"></span>':'')+'<button class="b g" onclick="kapat()">Vazgeç</button><button class="b" onclick="urunKaydet()">Kaydet</button>');
+ $('#uff').onchange=e=>fotoKucult(e.target.files[0]);
+ ogCiz();
+}
+function ogCiz(){
+ $('#ogs').innerHTML=UD.secenek.map((g,i)=>'<div class="og"><div class="gh"><input value="'+esc(g.ad)+'" oninput="UD.secenek['+i+'].ad=this.value" placeholder="Grup adı"><select onchange="UD.secenek['+i+'].tip=this.value"><option value="tek"'+(g.tip!=='coklu'?' selected':'')+'>Tek seçim</option><option value="coklu"'+(g.tip==='coklu'?' selected':'')+'>Çoklu seçim</option></select>'+
+  '<span class="swl"><span class="sw'+(g.zorunlu?' on':'')+'" onclick="UD.secenek['+i+'].zorunlu=!UD.secenek['+i+'].zorunlu;ogCiz()"></span>Zorunlu</span><button class="ib" onclick="ogTasi('+i+',-1)">↑</button><button class="ib r" onclick="UD.secenek.splice('+i+',1);ogCiz()">🗑</button></div>'+
+  g.s.map((x,j)=>'<div class="os"><input value="'+esc(x.ad)+'" oninput="UD.secenek['+i+'].s['+j+'].ad=this.value" placeholder="Seçenek"><input class="e" type="number" value="'+x.ek+'" oninput="UD.secenek['+i+'].s['+j+'].ek=+this.value" title="Ek fiyat ₺"><button class="ib r" onclick="UD.secenek['+i+'].s.splice('+j+',1);ogCiz()">×</button></div>').join('')+
+  '<button class="b sm g" style="margin-top:6px" onclick="UD.secenek['+i+'].s.push({ad:\'\',ek:0});ogCiz()">＋ Seçenek</button></div>').join('');
+}
+function ogEkle(){UD.secenek.push({ad:'Yeni grup',tip:'tek',zorunlu:false,s:[{ad:'',ek:0}]});ogCiz()}
+function ogTasi(i,d){const j=i+d;if(j<0)return;[UD.secenek[i],UD.secenek[j]]=[UD.secenek[j],UD.secenek[i]];ogCiz()}
+function fotoKucult(f){if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,480/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);UD.foto=c.toDataURL('image/jpeg',.8);$('#ufi').src=UD.foto};im.src=r.result};r.readAsDataURL(f)}
+async function urunKaydet(){
+ const b={id:UD.id,kategori_id:+$('#uk').value,ad:$('#ua').value,fiyat:+$('#uf').value,gramaj:$('#ug').value,aciklama:$('#uac').value,alt_grup:$('#uag').value,rozet:$('#ur').value,aktif:UD.aktif,stok:UD.stok,secenek:UD.secenek};
+ if(UD.foto!==undefined)b.foto=UD.foto;
+ await is('/api/y/urun',b,'Ürün kaydedildi');kapat();
+}
+async function urunSil(id){if(!confirm('Ürün silinsin mi? (Geçici olarak gizlemek için “Görünür” anahtarını kapatabilirsiniz.)'))return;await is('/api/y/urun_sil',{id},'Ürün silindi');kapat()}
+
+// =============================================== PERSONEL
+function personelS(){
+ T('Personel','Garson, mutfak, kasa ve yönetici hesapları');
+ $('#tbx').innerHTML='<button class="b k" onclick="kulDuz()">＋ Personel ekle</button>';
+ $('#main').innerHTML='<div class="inf"><b>Garson:</b> çağrıları görür ve üstlenir, hazır siparişi teslim eder. <b>Mutfak:</b> siparişleri görür, ürünleri tek tek ya da hepsini hazır bildirir. <b>Kasa:</b> ödeme alır, hesabı kapatır, sipariş iptal eder. <b>Yönetici:</b> hepsi + bu panel. Hepsi <b>'+location.origin+'/personel</b> adresinden giriş yapar.</div>'+
+  '<div class="card"><div class="tw"><table><tr><th>Ad</th><th>Kullanıcı adı</th><th>Rol</th><th>Durum</th><th></th></tr>'+V.kullanicilar.filter(k=>k.aktif).map(k=>'<tr><td><b>'+(k.son&&Date.now()-k.son<150000?'<span style="color:#3ad16a">● </span>':'')+esc(k.ad)+'</b></td><td>'+esc(k.kadi)+'</td><td>'+ROL[k.rol]+'</td><td>'+(k.son&&Date.now()-k.son<150000?'<span class="tg g">Çevrimiçi</span>':'<span class="tg">Çevrimdışı</span>')+'</td><td style="text-align:right"><button class="b sm g" onclick="kulDuz('+k.id+')">Düzenle</button></td></tr>').join('')+'</table></div></div>';
+}
+function kulDuz(id){const k=id?V.kullanicilar.find(x=>x.id===id):{ad:'',kadi:'',rol:'garson'};
+ modal(id?'Personeli düzenle':'Yeni personel','<div class="f2"><div><label>Ad soyad</label><input id="pa" value="'+esc(k.ad)+'"></div><div><label>Kullanıcı adı</label><input id="pk" value="'+esc(k.kadi)+'" autocapitalize="none"></div></div><div class="f2"><div><label>Rol</label><select id="pr">'+Object.entries(ROL).map(([v,a])=>'<option value="'+v+'"'+(k.rol===v?' selected':'')+'>'+a+'</option>').join('')+'</select></div><div><label>'+(id?'Yeni şifre (değişmeyecekse boş)':'Şifre (en az 6)')+'</label><input id="pp" type="text" autocomplete="new-password"></div></div>',
+ (id?'<button class="b r" onclick="kulSil('+id+')">Hesabı kapat</button><span style="flex:1"></span>':'')+'<button class="b" onclick="is(\'/api/y/kullanici\',{id:'+(id||0)+',ad:$(\'#pa\').value,kadi:$(\'#pk\').value,rol:$(\'#pr\').value,sifre:$(\'#pp\').value},\'Kaydedildi\').then(kapat)">Kaydet</button>')}
+async function kulSil(id){if(!confirm('Bu personelin hesabı kapatılsın mı?'))return;await is('/api/y/kullanici_sil',{id},'Hesap kapatıldı');kapat()}
+
+// =============================================== AYARLAR
+function ayar(){
+ const a=V.ayar;T('Sistem & Ödeme Ayarları','Hangi sistemin çalışacağını ve ödeme akışını seçin');
+ const M=[['sadakat','Yalnızca Sadakat Sistemi','Mevcut sadakat kartı (NFC mühür, çark, WhatsApp) çalışmaya devam eder. Masa QR kodları “QR menü kapalı” mesajı gösterir.'],
+  ['menu','Yalnızca QR Menü','Masalardaki QR ile menü, sipariş, garson çağırma ve masa birleştirme çalışır. Sadakat kartı sayfası kapanır.'],
+  ['ikisi','Sadakat + QR Menü','İki sistem birlikte kullanılır.']];
+ const O=[['self','Self Servis Ödeme','Müşteri siparişi verince “'+a.kasa_mesaj+'” mesajını görür ve ödemeyi kasaya yapar. Hazır olunca bildirim gelir, siparişini kendisi alır.'],
+  ['normal','Normal Ödeme','Müşteri siparişini hazır olunca teslim alır (self servis). Ödemeyi istediği zaman kasada yapar ve “Hesap iste” butonunu görür.']];
+ $('#main').innerHTML='<div class="card"><h3>Sistem modu</h3><div class="hs">Yönetim panelinden istediğiniz an değiştirebilirsiniz.</div><div class="mods">'+M.map(([v,t,d])=>'<div class="mod'+(a.mod===v?' s':'')+'" onclick="is(\'/api/y/ayar\',{mod:\''+v+'\'},\'Sistem modu kaydedildi\')"><span class="r"></span><b>'+t+'</b><p>'+d+'</p></div>').join('')+'</div></div>'+
+ '<div class="card"><h3>Ödeme yöntemi</h3><div class="hs">Siparişten sonra müşteriye ne söyleneceğini belirler.</div><div class="mods" style="grid-template-columns:1fr 1fr">'+O.map(([v,t,d])=>'<div class="mod'+(a.odeme_mod===v?' s':'')+'" onclick="is(\'/api/y/ayar\',{odeme_mod:\''+v+'\'},\'Ödeme yöntemi kaydedildi\')"><span class="r"></span><b>'+t+'</b><p>('+esc(d)+')</p></div>').join('')+'</div></div>'+
+ '<div class="card"><h3>Müşteriye giden mesajlar</h3><label>Self servis ödeme mesajı (sipariş sonrası)</label><textarea id="a_kasa">'+esc(a.kasa_mesaj)+'</textarea><label>Normal ödeme mesajı (sipariş sonrası)</label><textarea id="a_normal">'+esc(a.normal_mesaj)+'</textarea><label>Sipariş hazır mesajı</label><textarea id="a_hazir">'+esc(a.hazir_mesaj)+'</textarea><label>Garson çağrısı yanıtlandı mesajı</label><textarea id="a_cagri">'+esc(a.cagri_mesaj)+'</textarea>'+
+ '<button class="b" style="margin-top:12px" onclick="is(\'/api/y/ayar\',{kasa_mesaj:$(\'#a_kasa\').value,normal_mesaj:$(\'#a_normal\').value,hazir_mesaj:$(\'#a_hazir\').value,cagri_mesaj:$(\'#a_cagri\').value},\'Mesajlar kaydedildi\')">Mesajları kaydet</button></div>'+
+ '<div class="card"><h3>Genel</h3>'+
+  '<div style="display:flex;gap:18px;flex-wrap:wrap;margin:10px 0"><span class="swl" style="font-size:14px;color:#11100E"><span class="sw'+(a.siparis_acik==='1'?' on':'')+'" onclick="is(\'/api/y/ayar\',{siparis_acik:\''+(a.siparis_acik==='1'?'0':'1')+'\'},\'Kaydedildi\')"></span>QR ile sipariş alınsın</span>'+
+  '<span class="swl" style="font-size:14px;color:#11100E"><span class="sw'+(a.garson_adi_goster==='1'?' on':'')+'" onclick="is(\'/api/y/ayar\',{garson_adi_goster:\''+(a.garson_adi_goster==='1'?'0':'1')+'\'},\'Kaydedildi\')"></span>Çağrıyı üstlenen garsonun adı müşteriye gösterilsin</span></div>'+
+  '<div class="f2"><div><label>İşletme adı</label><input id="a_is" value="'+esc(a.isletme)+'"></div><div><label>Hesabı ödenmiş masayı otomatik boşalt (dakika, 0 = kapalı)</label><input id="a_ok" type="number" value="'+esc(a.oto_kapat_dk)+'"></div></div>'+
+  '<label>Menü alt bilgisi</label><input id="a_alt" value="'+esc(a.alt_bilgi)+'">'+
+  '<button class="b" style="margin-top:12px" onclick="is(\'/api/y/ayar\',{isletme:$(\'#a_is\').value,oto_kapat_dk:$(\'#a_ok\').value,alt_bilgi:$(\'#a_alt\').value},\'Kaydedildi\')">Kaydet</button></div>'+
+ '<div class="card"><h3>Şifremi değiştir</h3><div class="f2"><div><label>Mevcut şifre</label><input id="s1" type="password"></div><div><label>Yeni şifre</label><input id="s2" type="password"></div></div><button class="b k" style="margin-top:12px" onclick="api(\'/api/p/sifre\',{eski:$(\'#s1\').value,yeni:$(\'#s2\').value}).then(()=>toast(\'Şifre değişti\')).catch(e=>toast(e.message))">Şifreyi değiştir</button></div>';
+}
+basla();
+</script>
+</body></html>
