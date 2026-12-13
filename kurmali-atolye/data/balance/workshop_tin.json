@@ -1,0 +1,41 @@
+{
+  "id": "tin",
+  "name": "Teneke Atölye",
+  "slots": 12,
+  "max_level": 12,
+  "income_base": 1.0,
+  "income_growth": 2.2,
+  "box_base_price": 15.0,
+  "box_level_growth": 4.0,
+  "box_count_growth": 1.12,
+  "box_level_gap": 4,
+  "start_levels": [1, 1],
+  "wind_bonus": 0.5,
+  "wind_duration": 5.0,
+  "turbo_multiplier": 2.0,
+  "turbo_seconds_per_ad": 300.0,
+  "turbo_cap_seconds": 1800.0,
+  "offline_cap_seconds": 7200.0,
+  "offline_efficiency": 0.5,
+  "offline_min_seconds": 60.0,
+  "ad_daily_caps": {
+    "turbo": 8,
+    "offline_double": 6,
+    "order_bonus": 6,
+    "gift_box": 6
+  },
+  "toys": [
+    {"level": 1,  "name": "Zıplayan Kurbağa",   "art": "frog",    "color": "#5CC8A8"},
+    {"level": 2,  "name": "Yürüyen Ördek",      "art": "duck",    "color": "#F7C948"},
+    {"level": 3,  "name": "Davulcu Ayı",        "art": "bear",    "color": "#B9784A"},
+    {"level": 4,  "name": "Zilli Fare",         "art": "mouse",   "color": "#A9B4C2"},
+    {"level": 5,  "name": "Bisikletli Maymun",  "art": "monkey",  "color": "#C98A52"},
+    {"level": 6,  "name": "Ateşçi Robot",       "art": "robot",   "color": "#5B8DEF"},
+    {"level": 7,  "name": "Trompetçi Tavşan",   "art": "rabbit",  "color": "#F3E9DC"},
+    {"level": 8,  "name": "Akrobat Fok",        "art": "seal",    "color": "#3E8E8A"},
+    {"level": 9,  "name": "Teneke Tren",        "art": "train",   "color": "#E8553D"},
+    {"level": 10, "name": "Pervaneli Uçak",     "art": "plane",   "color": "#7FD1C0"},
+    {"level": 11, "name": "Roket Kedi",         "art": "cat",     "color": "#9B6FD6"},
+    {"level": 12, "name": "Uzay Kaptanı",       "art": "captain", "color": "#2B3A55"}
+  ]
+}

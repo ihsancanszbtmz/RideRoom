@@ -1,0 +1,11 @@
+# Godot önbelleği ve derleme çıktıları
+.godot/
+build/
+android/
+# AdMob eklentisinin otomatik indirdiği iOS ikilileri ve indirme klasörü (gerekince yeniden iner)
+addons/admob/ios/bin/
+addons/admob/downloads/
+# İmza anahtarları ve gizli bilgiler asla depoya girmez
+*.keystore
+*.jks
+export_credentials.cfg
