@@ -25,7 +25,11 @@ const DMG_COLORS := {"phys": Color(1.0, 0.95, 0.84), "melee": Color(0.93, 0.88, 
 const STUCK_TIME := 3.0
 const FALL_TIME := 0.34
 const BUILD_TIME := 0.55
-const HUMANS := ["bandit", "shield", "shaman", "ogre", "warlord"]
+const HUMANS := ["bandit", "shield", "shaman", "ogre", "warlord", "raider", "pikeman", "talisman", "slinger",
+		"digger", "necro", "skeleton", "berserker", "troll", "brigand", "giant", "witch"]
+const HEAVY := {"ogre": -6.0, "troll": -5.0, "ram": -8.0, "brigand": -4.0, "giant": 0.0, "warlord": 0.0}
+const ARCANE := Color(0.72, 0.45, 1.0)
+const GOLDEN := Color(1.0, 0.82, 0.35)
 const BLOOD := Color(0.55, 0.06, 0.04, 0.95)
 const SPARK := Color(1.0, 0.85, 0.45)
 const EMBER := Color(1.0, 0.55, 0.18)
@@ -136,7 +140,19 @@ func on_event(e: Dictionary) -> void:
 				_impact_by_material("flesh", e["p"] + Vector2(0, -12), Vector2.UP, 1.5)
 				_fx_anim("dust", e["p"], 0.8)
 			else:
-				_fx_anim(n, e["p"])
+				_on_fx(n, e)
+		"miss":
+			_pops.append(["ıska", e["p"] + Vector2(randf_range(-8, 8), -50), 0.2, Color(0.82, 0.82, 0.78)])
+		"level_up":
+			var lp: Vector2 = e["p"]
+			_burst("p_glint", lp + Vector2(0, -30), 18, 110.0, 1.0, 1.2, 0.2, GOLDEN, -40.0, 0.0, 60.0)
+			_part("ring", lp + Vector2(0, 4), Vector2.ZERO, 0.6, 0.2, 1.4, Color(1, 0.85, 0.4, 0.8), 0.0, 0.0, false)
+			_pops.append(["SEVİYE %d" % int(e["n"]), lp + Vector2(0, -64), 0.0, GOLDEN])
+		"tower_stun":
+			var tp: Vector2 = e["p"]
+			_burst("p_chunk", tp + Vector2(0, -40), 12, 150.0, 0.8, 1.0, 0.7, Color(0.75, 0.7, 0.62), 480.0, 10.0, 120.0)
+			_fx_anim("dust", tp + Vector2(0, -10), 1.4)
+			shake_request = maxf(shake_request, 4.0)
 		"built":
 			_builds[e["id"]] = [0.0, e["evolve"]]
 			var p: Vector2 = e["p"]
@@ -169,6 +185,60 @@ func on_event(e: Dictionary) -> void:
 			_on_dmg(e)
 		"leak":
 			_pops.append(["-%d" % e["a"], e["p"] + Vector2(-20, -30), 0.0, Color("#ff6b5a")])
+
+
+func _on_fx(n: String, e: Dictionary) -> void:
+	var p: Vector2 = e["p"]
+	match n:
+		"enrage":
+			_burst("p_dot", p + Vector2(0, -24), 12, 90.0, 0.6, 0.8, 0.2, Color(1.0, 0.2, 0.1), -40.0, 0.0, 40.0)
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.4, 0.1, 0.7, Color(1, 0.25, 0.15, 0.8), 0.0, 0.0, false)
+		"burrow":
+			_fx_anim("dust", p, 1.2)
+			_burst("p_chunk", p, 10, 110.0, 0.6, 0.8, 0.6, Color(0.55, 0.42, 0.3), 420.0, 8.0, 90.0)
+			_decal("d_crack", p + Vector2(0, 4), 5.0, Color(1, 1, 1, 0.8), 0.6)
+		"raise":
+			_burst("p_chunk", p, 6, 70.0, 0.5, 0.6, 0.5, Color(0.5, 0.42, 0.32), 380.0, 8.0, 70.0)
+			_burst("p_glint", p + Vector2(0, -10), 8, 40.0, 0.9, 1.0, 0.2, ARCANE, -50.0)
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.45, Color(0.7, 0.4, 1.0, 0.7), 0.0, 0.0, false)
+		"blink":
+			_burst("p_glint", p + Vector2(0, -30), 18, 120.0, 0.6, 1.2, 0.2, Color(0.55, 1.0, 0.5), -20.0, 0.0, 30.0)
+			_burst("p_puff2", p + Vector2(0, -20), 6, 40.0, 1.0, 0.6, 1.5, Color(0.3, 0.5, 0.25, 0.6), -15.0)
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.45, 0.2, 1.0, Color(0.5, 1.0, 0.45, 0.8), 0.0, 0.0, false)
+		"warcry", "warcry_e":
+			var col := GOLDEN if n == "warcry" else Color(1.0, 0.3, 0.2)
+			var r := float(e.get("r", 120.0))
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.55, 0.2, r / 64.0, Color(col, 0.85), 0.0, 0.0, false)
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.75, 0.1, r / 80.0, Color(col, 0.5), 0.0, 0.0, false)
+			_burst("p_dot", p + Vector2(0, -30), 10, 80.0, 0.6, 0.7, 0.2, col, -40.0)
+			shake_request = maxf(shake_request, 2.0)
+		"bulwark":
+			_burst("p_glint", p + Vector2(0, -24), 14, 70.0, 0.8, 1.1, 0.2, Color(0.7, 0.85, 1.0), -30.0)
+			_part("ring", p + Vector2(0, -18), Vector2.ZERO, 0.5, 0.2, 0.6, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, true)
+		"block":
+			for i in 3:
+				_part("p_spark", p + Vector2(0, -22), Vector2.from_angle(randf() * TAU) * randf_range(60, 120), 0.18,
+						0.6, 0.3, Color(0.75, 0.9, 1.0), 200.0)
+		"whirl":
+			_part("ring", p + Vector2(0, -6), Vector2.ZERO, 0.3, 0.2, 0.75, Color(1, 0.9, 0.85, 0.75), 0.0, 0.0, false)
+			_burst("p_spark", p + Vector2(0, -14), 6, 140.0, 0.2, 0.6, 0.2, SPARK)
+		"icelock":
+			var from: Vector2 = e.get("from", p + Vector2(0, -80))
+			_chains.append([[from, p], 0.0])
+			_burst("p_shard", p, 14, 120.0, 0.7, 1.2, 0.6, Color.WHITE, 300.0, 10.0, 70.0)
+			_burst("p_glint", p, 8, 60.0, 0.9, 1.0, 0.1, ICE)
+			_part("ring", p + Vector2(0, 10), Vector2.ZERO, 0.5, 0.1, 0.8, Color(0.7, 0.9, 1.0, 0.8), 0.0, 0.0, false)
+			_decal("d_frost", p + Vector2(0, 8), 3.5, Color.WHITE, 1.2)
+		"static":
+			var r2 := float(e.get("r", 150.0))
+			_part("ring", p, Vector2.ZERO, 0.35, 0.3, r2 / 64.0, Color(0.6, 0.8, 1.0, 0.7), 0.0, 0.0, false)
+			_burst("p_spark", p + Vector2(0, -60), 10, 180.0, 0.25, 0.7, 0.2, Color(0.8, 0.9, 1.0))
+		"split":
+			_burst("p_chunk", p + Vector2(0, -8), 10, 120.0, 0.6, 0.8, 0.6, Color(0.2, 0.2, 0.24), 420.0, 10.0, 90.0)
+			_burst("p_drop", p + Vector2(0, -8), 6, 80.0, 0.5, 0.7, 0.4, Color(0.4, 0.5, 0.2, 0.9), 380.0)
+		_:
+			if FX_FRAMES.has(n):
+				_fx_anim(n, p)
 
 
 ## Floating damage number above the enemy that was hit. Each hit gets its own
@@ -219,7 +289,7 @@ func _on_hit(e: Dictionary) -> void:
 	var mat: String = e.get("m", "flesh")
 	var dir := Vector2.from_angle(float(e.get("a", 0.0)))
 	match e["n"]:
-		"arrow":
+		"arrow", "sling":
 			_impact_by_material(mat, p, dir)
 		"fire_arrow":
 			_fx_anim("fburst", p, 0.55)
@@ -371,15 +441,15 @@ func _emit(dt: float) -> void:
 			_part("p_drop", e.pos + top + Vector2(randf_range(-4, 4), 4), Vector2(randf_range(-10, 10), 0), 0.4,
 					0.6, 0.4, BLOOD, 300.0)
 		# heavy footsteps: dust puffs (and a light tremor for the boss)
-		if (e.kind == "ogre" or e.kind == "warlord") and e.blocker == null and e.stun_t <= 0.0:
+		if HEAVY.has(e.kind) and e.blocker == null and e.stun_t <= 0.0 and not e.under:
 			var fr := int(e.anim) % 4
 			if _steps.get(e.id, -1) != fr:
 				_steps[e.id] = fr
 				if fr % 2 == 0:
 					_part("p_puff1", e.pos + Vector2(randf_range(-8, 8), 2), Vector2(randf_range(-15, 15), -6), 0.6,
 							0.35, 0.8, DUST, 0.0, 0.0, false)
-					Sfx.play("step_heavy", 0.08, 0.0 if e.kind == "warlord" else -6.0)
-					if e.kind == "warlord":
+					Sfx.play("step_heavy", 0.08, HEAVY[e.kind])
+					if e.kind == "warlord" or e.kind == "giant":
 						shake_request = maxf(shake_request, 1.2)
 	if _steps.size() > 64:
 		_steps.clear()
@@ -493,8 +563,12 @@ func _draw_all() -> void:
 		Atlas.draw(self, d[0], d[1], false, Color(dc, dc.a * a), d[5])
 	for z in b.zones:
 		var za := clampf(z.t / 0.6, 0.0, 1.0)
-		Atlas.draw(self, "d_scorch", z.pos, false, Color(1, 1, 1, za), z.r / 34.0)
-		Atlas.draw(self, "glow", z.pos, false, Color(1.0, 0.45, 0.1, 0.35 * za), z.r / 26.0)
+		if z.kind == "poison":
+			Atlas.draw(self, "d_goo", z.pos, false, Color(0.7, 1.0, 0.6, 0.75 * za), z.r / 30.0)
+			Atlas.draw(self, "glow", z.pos, false, Color(0.4, 0.9, 0.25, 0.3 * za), z.r / 26.0)
+		else:
+			Atlas.draw(self, "d_scorch", z.pos, false, Color(1, 1, 1, za), z.r / 34.0)
+			Atlas.draw(self, "glow", z.pos, false, Color(1.0, 0.45, 0.1, 0.35 * za), z.r / 26.0)
 	for f in _falls:
 		if f[3] >= FALL_TIME and not f[6]:
 			_draw_fall(f)
@@ -507,6 +581,9 @@ func _draw_all() -> void:
 	_draw_rings()
 	# shadows and frost under slowed enemies
 	for e in b.enemies:
+		if e.under:
+			Atlas.draw(self, "mound_%d" % (int(e.anim) % 2), e.pos, e.facing < 0)
+			continue
 		var sc := float(e.def["size"]) * (0.55 if e.flying else 0.66)
 		Atlas.draw(self, "shadow", e.pos + (Vector2(6, 4) if e.flying else Vector2(2, 1)), false,
 				Color(1, 1, 1, 0.5 if e.flying else 0.8), sc)
@@ -516,6 +593,9 @@ func _draw_all() -> void:
 	for u in b.units:
 		if u.alive:
 			Atlas.draw(self, "shadow", u.pos + Vector2(2, 1), false, Color(1, 1, 1, 0.8), 0.72 if u.kind == "hero" else 0.6)
+			if u.buff_t > 0.0:
+				Atlas.draw(self, "glow", u.pos + Vector2(0, -4), false,
+						Color(1.0, 0.75, 0.3, 0.35 + 0.15 * sin(time * 6.0 + u.id)), 0.7)
 	if hero_selected and b.hero.alive:
 		Atlas.draw(self, "sel", b.hero.pos, false, Color(1, 1, 1, 0.75 + 0.25 * sin(time * 6.0)), 0.9)
 	# ---- y-sorted bodies
@@ -526,7 +606,7 @@ func _draw_all() -> void:
 		if u.alive:
 			_items.append([u.pos.y, 1, u])
 	for e in b.enemies:
-		if not e.flying:
+		if not e.flying and not e.under:
 			_items.append([e.pos.y, 2, e])
 	for f in _falls:
 		if f[3] < FALL_TIME and not f[6]:
@@ -565,7 +645,7 @@ func _draw_all() -> void:
 		Atlas.draw(self, "ring", aim_pos, false, Color(1, 0.85, 0.5, 0.85), r / 64.0)
 	# ---- health bars
 	for e in b.enemies:
-		if e.hp < e.max_hp:
+		if e.hp < e.max_hp and not e.under:
 			var w := 24.0 * (1.6 if e.boss else (1.3 if float(e.def["size"]) > 1.3 else 1.0))
 			var top := (84.0 if e.boss else (66.0 if float(e.def["size"]) > 1.3 else 48.0))
 			if e.flying:
@@ -659,9 +739,11 @@ func _draw_shot(s: Battle.Shot) -> void:
 			Atlas.draw_seg(self, "beam", s.pos - dir * 14.0, s.pos, 4.0, Color(0.95, 0.9, 1.0, 0.9))
 			Atlas.draw(self, "glow", s.pos, false, Color(0.75, 0.55, 1.0, 0.8), 0.85)
 			Atlas.draw(self, "bolt", s.pos, false, Color.WHITE, 1.2)
-		"stone", "boulder", "firepot", "flask":
+		"sling":
+			Atlas.draw_rot(self, "stone", s.pos, s.t * 14.0, Color(0.9, 0.85, 0.8), 0.6)
+		"stone", "boulder", "firepot", "flask", "giant_rock":
 			var k := clampf(s.t / s.dur, 0.0, 1.0)
-			var big: float = {"stone": 1.7, "boulder": 2.0, "firepot": 1.45, "flask": 1.3}[s.kind]
+			var big: float = {"stone": 1.7, "boulder": 2.0, "firepot": 1.45, "flask": 1.3, "giant_rock": 2.6}[s.kind]
 			# ground shadow tracks the flight so the arc reads clearly
 			Atlas.draw(self, "shadow", s.from.lerp(s.to, k) + Vector2(0, 40 * (1.0 - k)), false,
 					Color(1, 1, 1, 0.3 + 0.35 * k), 0.3 * big)
@@ -670,7 +752,8 @@ func _draw_shot(s: Battle.Shot) -> void:
 					Atlas.draw(self, "glow", s.pos, false, Color(1, 0.45, 0.1, 0.65), 1.1)
 				"flask":
 					Atlas.draw(self, "glow", s.pos, false, Color(0.45, 1.0, 0.3, 0.55), 0.9)
-			Atlas.draw_rot(self, s.kind, s.pos, s.t * (5.0 if s.kind == "boulder" else 8.0), Color.WHITE, big)
+			Atlas.draw_rot(self, "boulder" if s.kind == "giant_rock" else s.kind, s.pos,
+					s.t * (5.0 if s.kind == "boulder" or s.kind == "giant_rock" else 8.0), Color.WHITE, big)
 			if s.kind == "firepot":
 				Atlas.draw(self, "flame_%d" % (int(time * 14.0 + s.from.x) % 6), s.pos + Vector2(0, -6), false,
 						Color.WHITE, 0.9)
@@ -769,8 +852,15 @@ func _draw_tower(t: Battle.Tower) -> void:
 		if bt[1] != "":
 			var col := _branch_color(bt[1])
 			Atlas.draw_ex(self, "pillar", t.pos + Vector2(0, 10), false, Color(col, 0.7 * glow_k), 1.6, 1.6)
+	if t.stun_t > 0.0:
+		mod = mod * Color(0.7, 0.68, 0.66)
 	Atlas.draw(self, name, t.pos, flip, mod)
 	var m: Dictionary = Atlas.meta.get(name, {})
+	if t.stun_t > 0.0:
+		var top := Vector2(0, float(m.get("top", -70.0)) - 18.0)
+		for i in 3:
+			var a := time * 4.0 + i * TAU / 3.0
+			Atlas.draw(self, "p_dot", t.pos + top + Vector2(cos(a) * 14, sin(a) * 4), false, Color(1, 0.95, 0.75, 0.95), 0.5)
 	match t.kind:
 		"archer":
 			_draw_archers(t, float(m.get("top", -60.0)))
@@ -840,6 +930,10 @@ func _draw_unit(u: Battle.Unit) -> void:
 		mod.a = 0.5 + 0.5 * absf(sin(time * 8.0))
 	var lunge := Vector2(u.facing * 3.0, 0) if u.attacking > 0.15 else Vector2.ZERO
 	Atlas.draw(self, fr, u.pos + lunge, u.facing < 0, mod)
+	if u.shield > 0.0:
+		var sa := clampf(u.shield / 80.0, 0.35, 1.0)
+		Atlas.draw(self, "glow", u.pos + Vector2(0, -20), false, Color(0.55, 0.75, 1.0, 0.3 * sa), 1.1)
+		Atlas.draw(self, "ring", u.pos + Vector2(0, -20), false, Color(0.75, 0.9, 1.0, (0.5 + 0.2 * sin(time * 4.0)) * sa), 0.42)
 
 
 func _draw_enemy(e: Battle.Enemy) -> void:
@@ -864,12 +958,23 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 		mod = Color(0.78, 1.12, 0.68)
 	elif e.slow_t > 0.0:
 		mod = Color(0.72, 0.9, 1.35)
+	if e.enraged or e.haste_t > 0.0:
+		mod = mod * Color(1.3, 0.78, 0.7)
 	if e.hit_flash > 0.0:
 		mod = Color(1.3, 1.2, 1.15) if e.boss else Color(1.75, 1.6, 1.5)
 	var kick := e.hit_dir * 3.0 * (e.hit_flash / 0.12) * (0.5 if e.boss else 1.0)
 	var pos := e.pos + kick + (Vector2(0, -26) if e.flying else Vector2.ZERO)
 	if e.kind == "wolf" and not blocked:
 		pos.y -= absf(sin(e.anim * PI * 0.5)) * 2.5
+	if e.spawn_t > 0.0:
+		# rising out of the ground: sinks in from below and fades in
+		var k := clampf(e.spawn_t / 0.9, 0.0, 1.0)
+		mod = Color(0.8, 0.7, 1.0, 1.0 - k)
+		pos.y += 16.0 * k
+		fr = e.kind + "_h"
+	if e.def.has("regen") and e.hp < e.max_hp and battle.time - e.last_hit > 2.0 and e.burn_t <= 0.0 \
+			and e.poison_t <= 0.0:
+		Atlas.draw(self, "glow", e.pos + Vector2(0, -20), false, Color(0.4, 1.0, 0.4, 0.25 + 0.1 * sin(time * 5.0)), 0.9)
 	Atlas.draw(self, fr, pos, e.facing < 0, mod)
 	if e.stun_t > 0.0:
 		var top := Vector2(0, -34.0 * float(e.def["size"]))

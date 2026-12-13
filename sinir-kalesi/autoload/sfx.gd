@@ -19,12 +19,14 @@ const VOL := {
 	"upgrade": -7.0, "evolve": -4.0, "sell": -9.0, "coin": -21.0, "horn": -6.0, "leak": -7.0, "rain": -6.0,
 	"reinforce": -6.0, "rally": -10.0, "hero_move": -10.0, "heal": -15.0, "click": -11.0, "open": -13.0,
 	"deny": -9.0, "star": -5.0, "freeze": -6.0, "victory": -4.0, "defeat": -4.0,
+	"level_up": -5.0, "warcry": -7.0, "shield_up": -9.0, "roar": -6.0, "burrow": -11.0, "raise": -9.0,
+	"teleport": -8.0, "sling": -15.0,
 }
 const VARIANTS := {"bow": 3, "arrow_hit": 2, "clash": 3, "hurt": 3, "die": 3}
 const MIN_GAP := {"bow": 0.06, "bow_draw": 0.2, "arrow_hit": 0.05, "arrow_armor": 0.08, "clash": 0.08, "die": 0.09,
 	"hurt": 0.2, "coin": 0.09, "zap": 0.09, "zap_hit": 0.08, "explosion": 0.12, "launch": 0.15, "fire_hit": 0.1,
 	"ice_hit": 0.1, "thunder": 0.25, "poison_hit": 0.15, "crusher_hit": 0.2, "naphtha_hit": 0.2, "step_heavy": 0.25,
-	"fire_shot": 0.07, "ice_shot": 0.07}
+	"fire_shot": 0.07, "ice_shot": 0.07, "sling": 0.12, "burrow": 0.3, "raise": 0.5, "roar": 0.6}
 const MAX_VOICES := {"bow": 3, "arrow_hit": 3, "arrow_armor": 2, "clash": 3, "hurt": 2, "die": 3, "coin": 2,
 	"explosion": 2, "thunder": 2, "fire_hit": 2, "ice_hit": 2, "step_heavy": 1, "bow_draw": 1}
 const MUSIC_DB := -11.0

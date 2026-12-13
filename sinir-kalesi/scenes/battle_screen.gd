@@ -12,6 +12,7 @@ const MAX_STEPS := 10
 const FUNDS := 100
 
 var level_n := 1
+var heroic := false
 var battle: Battle
 var view: BattleView
 var world: Node2D
@@ -65,9 +66,11 @@ var funds_btn: Button
 var overlay: Control
 
 
-func setup(n: int) -> void:
+func setup(n: int, p_heroic := false) -> void:
 	level_n = n
-	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi())
+	heroic = p_heroic
+	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi(),
+			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp})
 	Atlas.ensure()
 	world = Node2D.new()
 	add_child(world)
@@ -173,6 +176,10 @@ func _handle_events() -> void:
 				_shake = maxf(_shake, 5.0)
 			"wave":
 				_on_wave(e["n"], e["boss"])
+			"new_enemy":
+				_introduce(e["k"])
+			"level_up":
+				_flash_announce("KOMUTAN %d. SEVİYE!" % e["n"], Color("#c9a0ff"))
 			"won":
 				_on_won()
 			"lost":
@@ -292,7 +299,63 @@ func _tap(p: Vector2) -> void:
 	if battle.hero.alive and p.distance_to(battle.hero.pos + Vector2(0, -20)) < 30.0:
 		_select_hero(true)
 		return
+	var en := _enemy_at(p)
 	_close_menus()
+	if en != null:
+		_show_enemy(en.kind, en)
+
+
+func _enemy_at(p: Vector2) -> Battle.Enemy:
+	var best: Battle.Enemy = null
+	var bd := 36.0
+	for e in battle.enemies:
+		if not e.alive or e.under:
+			continue
+		var c := e.pos + Vector2(0, -26.0 if e.flying else -18.0) * float(e.def["size"])
+		var d := c.distance_to(p) / sqrt(float(e.def["size"]))
+		if d < bd:
+			bd = d
+			best = e
+	return best
+
+
+static func armor_word(v: float) -> String:
+	if v <= 0.0:
+		return "yok"
+	if v <= 0.3:
+		return "düşük"
+	if v <= 0.6:
+		return "orta"
+	return "yüksek"
+
+
+func _enemy_text(kind: String, e: Battle.Enemy = null) -> String:
+	var d: Dictionary = battle.defs["enemies"][kind]
+	var hp := "%d" % int(round(float(d["hp"]) * battle.hp_mul))
+	if e != null:
+		hp = "%d / %d" % [int(ceil(e.hp)), int(round(e.max_hp))]
+	return "%s\nCan %s  ·  Zırh: %s  ·  Büyü direnci: %s  ·  Kapıda %d can" % [d.get("desc", ""), hp,
+			armor_word(float(d["armor"])), armor_word(float(d["mres"])), int(d["lives"])]
+
+
+func _show_enemy(kind: String, e: Battle.Enemy = null) -> void:
+	var d: Dictionary = battle.defs["enemies"][kind]
+	_show_info(d["name"], _enemy_text(kind, e))
+	Sfx.play("click")
+
+
+## First meeting with an enemy kind: a short field note.
+func _introduce(kind: String) -> void:
+	if Profile.seen.get(kind, false) or bot != null:
+		return
+	Profile.seen[kind] = true
+	Profile.save()
+	var d: Dictionary = battle.defs["enemies"][kind]
+	var nm := String(d["name"])
+	_show_info(("YENİ DÜŞMAN: " if not d.get("boss", false) else "BOSS: ") + nm, _enemy_text(kind))
+	get_tree().create_timer(7.0).timeout.connect(func():
+		if is_instance_valid(info_title) and info_title.text.ends_with(nm) and _sel_spot < 0 and _aim == "":
+			_hide_info())
 
 
 func _spot_at(p: Vector2) -> int:
@@ -359,10 +422,16 @@ func _open_spot(si: int) -> void:
 		_show_info("%s III  ·  Uzmanlaşma" % battle.defs["towers"][t.kind]["name"],
 				"İki yoldan birini seç. Seçim kalıcıdır; onaylamak için tekrar dokun.")
 	else:
-		var up_cost := battle.upgrade_cost(t) if t.level < 3 else -1
-		var up := _ring_button("ic_upgrade" if up_cost > 0 else "ic_lock", str(up_cost) if up_cost > 0 else "EN ÜST",
-				"upgrade", Vector2(0, -RING_R))
-		up.tapped.connect(_on_tower_btn)
+		if t.level >= 3:
+			# specialised: two skills, each with three ranks bought with gold
+			var sk := battle.skill_defs(t)
+			for i in sk.size():
+				var sb := _ring_button("ic_" + String(sk[i]["id"]), _skill_cap(t, i), "skill:%d" % i,
+						Vector2((-1 if i == 0 else 1) * RING_R * 0.72, -RING_R * 0.72))
+				sb.tapped.connect(_on_tower_btn)
+		else:
+			var up := _ring_button("ic_upgrade", str(battle.upgrade_cost(t)), "upgrade", Vector2(0, -RING_R))
+			up.tapped.connect(_on_tower_btn)
 		var sell := _ring_button("ic_sell", "+%d" % battle.sell_value(t), "sell", Vector2(0, RING_R))
 		sell.tapped.connect(_on_tower_btn)
 		if t.kind == "barracks":
@@ -395,6 +464,11 @@ func _update_ring() -> void:
 				b.set_usable(true)
 			var k when k.begins_with("evo:"):
 				b.set_usable(t != null and battle.can_evolve(t, k.substr(4)))
+			var k when k.begins_with("skill:"):
+				var i := int(k.substr(6))
+				b.set_usable(t != null and battle.can_buy_skill(t, i))
+				if t != null and _preview != k:
+					b.caption.text = _skill_cap(t, i)
 			_:
 				b.set_usable(battle.gold >= battle.tower_cost(b.key, 0))
 
@@ -467,6 +541,31 @@ func _on_tower_btn(b: MedalButton) -> void:
 			else:
 				Sfx.play("deny")
 				_show_info("Yetersiz altın", "Bu uzmanlaşma için %d altın gerekiyor." % battle.evolve_cost(t.kind, br))
+		var k when k.begins_with("skill:"):
+			var i := int(k.substr(6))
+			var sd: Dictionary = battle.skill_defs(t)[i]
+			if battle.skill_cost(t, i) < 0:
+				Sfx.play("deny")
+				_show_info(sd["name"] + "  ·  EN ÜST", sd["desc"])
+				return
+			if _preview != k:
+				_preview = k
+				for o in _ring_btns:
+					o.set_selected(o == b)
+					if o.key.begins_with("skill:"):
+						var oi := int(o.key.substr(6))
+						o.icon_rect.texture = Atlas.ui("ic_check" if o == b else "ic_" + String(battle.skill_defs(t)[oi]["id"]))
+				Sfx.play("click")
+				var rk := battle.skill_rank(t, sd["id"])
+				_show_info("%s %s  ·  %d altın" % [sd["name"], ["I", "II", "III"][rk], battle.skill_cost(t, i)],
+						"%s\nŞu an: %d / 3. Onaylamak için tekrar dokun." % [sd["desc"], rk])
+				return
+			if battle.buy_skill(t, i):
+				Analytics.log_event("skill", {"id": sd["id"], "rank": battle.skill_rank(t, sd["id"]), "level": level_n})
+				_close_menus()
+			else:
+				Sfx.play("deny")
+				_show_info("Yetersiz altın", "Bu yetenek için %d altın gerekiyor." % battle.skill_cost(t, i))
 		"sell":
 			if _preview != "sell":
 				_preview = "sell"
@@ -476,6 +575,12 @@ func _on_tower_btn(b: MedalButton) -> void:
 				return
 			battle.sell(t)
 			_close_menus()
+
+
+func _skill_cap(t: Battle.Tower, i: int) -> String:
+	var c := battle.skill_cost(t, i)
+	var rk := battle.skill_rank(t, battle.skill_defs(t)[i]["id"])
+	return "%s %d" % ["●".repeat(rk) + "○".repeat(3 - rk), c] if c > 0 else "●●●"
 
 
 func _mark(b: MedalButton) -> void:
@@ -513,7 +618,12 @@ func _show_tower_info(t: Battle.Tower, next: bool) -> void:
 	var roman := ["I", "II", "III"]
 	if t.level >= 3:
 		var bd := battle.branch_def(t)
-		_show_info(bd["name"], "%s\n%s" % [bd["desc"], _branch_line(t.kind, bd)])
+		var lines := "%s\n%s" % [bd["desc"], _branch_line(t.kind, bd)]
+		for sd in battle.skill_defs(t):
+			lines += "\n%s %d/3" % [sd["name"], battle.skill_rank(t, sd["id"])]
+		if t.stun_t > 0.0:
+			lines += "\nKaya darbesiyle sustu: %d sn" % ceili(t.stun_t)
+		_show_info(bd["name"], lines)
 		return
 	if next and t.level < 2:
 		_show_info("%s %s  ·  %d altın" % [td["name"], roman[t.level + 1], battle.upgrade_cost(t)],
@@ -528,7 +638,13 @@ func _select_hero(on: bool) -> void:
 	if _hero_sel:
 		_close_menus()
 		Sfx.play("click")
-		_show_info(battle.defs["hero"]["name"], "Gitmesini istediğin yere dokun.")
+		var hd: Dictionary = battle.defs["hero"]
+		var txt := "Seviye %d  ·  can %d  ·  hasar %d-%d. Gitmesini istediğin yere dokun." % [battle.hero_level,
+				int(battle.hero.max_hp), battle.hero.dmg.x, battle.hero.dmg.y]
+		for id in hd["skills"]:
+			var r := battle.hero_skill_rank(id)
+			txt += "\n%s: %s" % [hd["skills"][id]["name"], ("%d/3" % r) if r > 0 else "%d. seviyede açılır" % int(hd["skills"][id]["at"][0])]
+		_show_info(hd["name"], txt)
 	elif _sel_spot < 0 and _aim == "":
 		_hide_info()
 
@@ -692,7 +808,7 @@ func _refresh_hud() -> void:
 	var h := battle.hero
 	if h.alive:
 		btn_hero.cooldown.value = 0.0
-		btn_hero.caption.text = "%d%%" % int(100.0 * h.hp / h.max_hp)
+		btn_hero.caption.text = "Sv. %d" % battle.hero_level
 	else:
 		btn_hero.cooldown.value = h.respawn_t / float(battle.defs["hero"]["respawn"])
 		btn_hero.caption.text = str(ceili(h.respawn_t))
@@ -818,17 +934,25 @@ func _toggle_speed() -> void:
 
 
 func _on_wave(n: int, boss: bool) -> void:
-	var txt := "KARA BEY GELİYOR!" if boss else "DALGA %d / %d" % [n, battle.total_waves()]
-	announce.text = txt
-	announce.add_theme_color_override("font_color", Color("#ff5a45") if boss else UiTheme.GOLD)
-	var tw := create_tween()
-	announce.modulate.a = 0.0
-	tw.tween_property(announce, "modulate:a", 1.0, 0.25)
-	tw.tween_interval(1.4 if not boss else 2.4)
-	tw.tween_property(announce, "modulate:a", 0.0, 0.5)
+	var txt := "DALGA %d / %d" % [n, battle.total_waves()]
+	if boss:
+		for g in battle.level["waves"][n - 1]["groups"]:
+			if battle.defs["enemies"][g["e"]].get("boss", false):
+				txt = String(battle.defs["enemies"][g["e"]]["name"]).to_upper() + " GELİYOR!"
+	_flash_announce(txt, Color("#ff5a45") if boss else UiTheme.GOLD, 2.4 if boss else 1.4)
 	if n == 1 and level_n == 1 and Profile.battles == 0:
 		_show_info("Savaş başladı", "Komutanı seçip yola gönderebilir, yetenekleri sol alttan kullanabilirsin.")
 		get_tree().create_timer(6.0).timeout.connect(func(): if _sel_spot < 0 and _aim == "" and not _hero_sel: _hide_info())
+
+
+func _flash_announce(txt: String, col: Color, hold := 1.6) -> void:
+	announce.text = txt
+	announce.add_theme_color_override("font_color", col)
+	var tw := create_tween()
+	announce.modulate.a = 0.0
+	tw.tween_property(announce, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(hold)
+	tw.tween_property(announce, "modulate:a", 0.0, 0.5)
 
 
 func _on_funds() -> void:
@@ -922,17 +1046,19 @@ func _on_won() -> void:
 	finished = true
 	_close_menus()
 	var s := battle.stars()
-	Profile.record_result(level_n, s)
-	Analytics.log_event("battle_won", {"level": level_n, "stars": s, "lives": battle.lives})
+	Profile.record_result(level_n, s, heroic)
+	Profile.add_hero_xp(battle.xp_gained)
+	Analytics.log_event("battle_won", {"level": level_n, "stars": s, "lives": battle.lives, "heroic": heroic,
+			"difficulty": battle.difficulty})
 	Sfx.music("")
 	Sfx.play("victory")
 	await get_tree().create_timer(1.2).timeout
-	var v := _panel("ZAFER")
+	var v := _panel("KAHRAMANLIK ZAFERİ" if heroic else ("SEFER TAMAM" if level_n == GameData.LEVEL_COUNT else "ZAFER"))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
 	var stars_ui: Array[TextureRect] = []
-	for i in 3:
+	for i in (1 if heroic else 3):
 		var st := TextureRect.new()
 		st.texture = Atlas.ui("ic_star_empty")
 		st.custom_minimum_size = Vector2(86, 86)
@@ -943,6 +1069,7 @@ func _on_won() -> void:
 	var info := UiTheme.label("Kale ayakta: %d can  ·  %d düşman yenildi" % [battle.lives, battle.kills], 24)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(info)
+	v.add_child(_xp_line())
 	if level_n < GameData.LEVEL_COUNT:
 		_btn(v, "Sefere Devam", func(): exit_requested.emit("map"))
 	else:
@@ -961,7 +1088,10 @@ func _on_won() -> void:
 func _on_lost() -> void:
 	finished = true
 	_close_menus()
-	Analytics.log_event("battle_lost", {"level": level_n, "wave": battle.wave})
+	Analytics.log_event("battle_lost", {"level": level_n, "wave": battle.wave, "heroic": heroic})
+	if not battle.second_chance_used:
+		Profile.add_hero_xp(battle.xp_gained)
+		battle.xp_gained = 0
 	Sfx.music("")
 	Sfx.play("defeat")
 	await get_tree().create_timer(1.0).timeout
@@ -969,12 +1099,20 @@ func _on_lost() -> void:
 	var info := UiTheme.label("Dalga %d / %d" % [battle.wave, battle.total_waves()], 24)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(info)
+	v.add_child(_xp_line())
 	if not battle.second_chance_used and AdService.can_show("second_chance"):
 		var b := _btn(v, "İkinci Şans: +%d can  (reklam)" % int(battle.defs["rules"]["second_chance_lives"]),
 				_second_chance)
 		b.add_theme_color_override("font_color", UiTheme.GOLD)
 	_btn(v, "Tekrar Dene", func(): exit_requested.emit("retry"))
 	_btn(v, "Haritaya Dön", func(): exit_requested.emit("map"))
+
+
+func _xp_line() -> Label:
+	var l := UiTheme.label("Komutan Alp: %d. seviye  ·  +%d deneyim" % [battle.hero_level, Profile.hero_xp - int(battle.opts.get("hero_xp", 0))],
+			22, Color("#c9a0ff"))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
 
 
 func _second_chance() -> void:

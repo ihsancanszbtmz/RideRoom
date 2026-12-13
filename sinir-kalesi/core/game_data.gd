@@ -2,7 +2,7 @@ class_name GameData
 extends RefCounted
 ## Loads the JSON content (unit stats and levels) once.
 
-const LEVEL_COUNT := 3
+const LEVEL_COUNT := 12
 static var _defs: Dictionary = {}
 static var _levels: Dictionary = {}
 

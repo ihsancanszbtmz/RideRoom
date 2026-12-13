@@ -57,7 +57,7 @@ func _spend() -> void:
 			break
 	var cheapest: Battle.Tower = null
 	for t in b.towers:
-		if t.level < 3 and (cheapest == null or _next_cost(t) < _next_cost(cheapest)):
+		if _next_cost(t) > 0 and (cheapest == null or _next_cost(t) < _next_cost(cheapest)):
 			cheapest = t
 	if not next_build.is_empty() and (b.towers.size() < want_towers or cheapest == null):
 		if b.gold >= b.tower_cost(next_build[1], 0):
@@ -65,8 +65,10 @@ func _spend() -> void:
 	elif cheapest != null and b.gold >= _next_cost(cheapest):
 		if cheapest.level < 2:
 			b.upgrade(cheapest)
-		else:
+		elif cheapest.level == 2:
 			b.evolve(cheapest, _branch_for(cheapest))
+		else:
+			b.buy_skill(cheapest, _skill_for(cheapest))
 
 
 ## Evolution choice: alternate the two branches between towers of a kind.
@@ -76,7 +78,22 @@ func _branch_for(t: Battle.Tower) -> String:
 
 
 func _next_cost(t: Battle.Tower) -> int:
-	return b.upgrade_cost(t) if t.level < 2 else b.evolve_cost(t.kind, _branch_for(t))
+	if t.level < 2:
+		return b.upgrade_cost(t)
+	if t.level == 2:
+		return b.evolve_cost(t.kind, _branch_for(t))
+	var i := _skill_for(t)
+	return -1 if i < 0 else b.skill_cost(t, i)
+
+
+## Skill to raise next: the cheaper of the two, -1 when both are maxed.
+func _skill_for(t: Battle.Tower) -> int:
+	var best := -1
+	for i in b.skill_defs(t).size():
+		var c := b.skill_cost(t, i)
+		if c > 0 and (best < 0 or c < b.skill_cost(t, best)):
+			best = i
+	return best
 
 
 func _front_enemy() -> Battle.Enemy:
@@ -88,8 +105,8 @@ func _front_enemy() -> Battle.Enemy:
 
 
 ## Runs a whole battle; returns the battle for inspection.
-static func play(level_n: int, abilities := true, mods := {}, seed_value := 7, max_secs := 1800.0) -> Battle:
-	var battle := Battle.new(GameData.defs(), GameData.level(level_n), mods, seed_value)
+static func play(level_n: int, abilities := true, mods := {}, seed_value := 7, max_secs := 1800.0, opts := {}) -> Battle:
+	var battle := Battle.new(GameData.defs(), GameData.level(level_n), mods, seed_value, opts)
 	var bot := BattleBot.new(battle, abilities)
 	var t := 0.0
 	while t < max_secs and battle.state != Battle.State.WON and battle.state != Battle.State.LOST:
@@ -98,3 +115,43 @@ static func play(level_n: int, abilities := true, mods := {}, seed_value := 7, m
 		battle.events.clear()
 		t += Battle.DT
 	return battle
+
+
+## Star upgrades a typical player would own after earning `stars` (priority order,
+## tiers bought in sequence). Used by balance tests to model campaign progress.
+const CAMPAIGN_PICKS := ["archer_dmg", "barracks_hp", "mage_dmg", "rain_more", "fort_gold", "catapult_splash",
+		"reinf_mail", "archer_rate", "barracks_dmg", "mage_rate", "rain_cd", "fort_cd", "catapult_dmg",
+		"reinf_three", "archer_range", "barracks_respawn", "rain_heavy", "fort_hero"]
+
+
+static func campaign_mods(stars: int) -> Dictionary:
+	var defs := GameData.defs()
+	var cost := {}
+	for line in defs["upgrades"].values():
+		for tier in line["tiers"]:
+			cost[tier["id"]] = int(tier["cost"])
+	var owned := {}
+	var left := stars
+	for id in CAMPAIGN_PICKS:
+		if cost.has(id) and int(cost[id]) <= left:
+			owned[id] = true
+			left -= int(cost[id])
+	return owned
+
+
+## Plays the campaign in order up to `last` the way a player would: stars buy
+## upgrades and hero XP carries over. Returns one result dict per level.
+static func campaign(last: int, seed_value := 7, opts := {}) -> Array:
+	var out := []
+	var stars := 0
+	var xp := 0
+	for n in range(1, last + 1):
+		var o: Dictionary = opts.duplicate()
+		o["hero_xp"] = xp
+		var b := play(n, true, campaign_mods(stars), seed_value + n, 1800.0, o)
+		var s := b.stars()
+		out.append({"level": n, "won": b.state == Battle.State.WON, "lives": b.lives, "stars": s,
+				"wave": b.wave, "waves": b.total_waves(), "hero_level": b.hero_level, "stars_in": stars})
+		stars += maxi(s, 2)     # a player replays a lost level until it is won
+		xp += b.xp_gained
+	return out

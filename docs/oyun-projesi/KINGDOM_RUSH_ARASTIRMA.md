@@ -194,6 +194,15 @@ tablolardan kopyalamayacağız.
 Her aşamanın sonunda APK + telefon testi yapılır. Sıra, oyunun derinliğine
 en çok katkı yapan işten başlıyor.
 
+> **Durum (Aralık 2026):** A, B, C ve D aşamalarının tamamı tek turda
+> uygulandı. Planla farklar:
+> - Zırh kademeleri rozet yerine düşman bilgi kartında yazıyla ("düşük / orta / yüksek") gösteriliyor.
+> - Kahraman seviyesi savaş içinde değil, savaşlar boyunca birikiyor (XP kalıcı; 1–10).
+> - Dalış kuşu yerine iki canlık uçan "Yaban Ejderi" yapıldı.
+> - Gerçek hasar (zırh ve büyü direncini yok sayar) şimdilik iki yansıtmada var: kahramanın Kalkan Duvarı ve Demir Muhafız'ın Dikenler yeteneği.
+> - Kuleleri sersemleten düşman koçbaşı değil, Kuşatma Devi boss'u; Koçbaşı engellenemeyen, 3 can götüren ağır birim oldu.
+> - Bölgeler: Çayır, Nehir, Bataklık, Kuzey.
+
 **Aşama A — Savaş sisteminin derinliği (~1 hafta)**
 - Hasar türleri:
   - patlayıcı: mancınık, zırhın yarısını deler;

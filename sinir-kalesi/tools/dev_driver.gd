@@ -94,6 +94,14 @@ func _capture(dir: String) -> void:
 	main.show_campaign()
 	await _wait(0.6)
 	await _shot(dir, "02_campaign")
+	Profile.stars["3"] = 3
+	Profile.hero_xp = 4200
+	main.show_level(3)
+	await _wait(0.5)
+	await _shot(dir, "02b_level")
+	main.show_hero()
+	await _wait(0.5)
+	await _shot(dir, "02c_hero")
 	main.start_battle(2)
 	await _wait(0.4)
 	var bs: BattleScreen = main.battle()
@@ -133,7 +141,8 @@ func _capture(dir: String) -> void:
 	await _wait(1.5)
 	b1.call_wave()
 	for i in 30:
-		var e := b1._spawn(["bandit", "shield", "ogre", "wolf", "shaman", "crow"][i % 6], i % b1.paths.size())
+		var e := b1._spawn(["raider", "pikeman", "troll", "beetle", "necro", "wyvern", "berserker", "ram", "talisman",
+				"slinger", "digger", "ogre"][i % 12], i % b1.paths.size())
 		e.dist = 160.0 + i * 22.0
 		b1._place_enemy(e)
 	await _wait(2.2)
@@ -172,7 +181,28 @@ func _capture(dir: String) -> void:
 			await _wait(0.4)
 			await _shot(dir, "06d_evolve_choice")
 			bs._close_menus()
+			b1.evolve(ta, "fire")
+			b1.buy_skill(ta, 0)
+			b1.buy_skill(ta, 1)
+			await _wait(1.0)
+			bs.tap_world(ta.pos)
+			await _wait(0.4)
+			await _shot(dir, "06i_skills")
+			bs._close_menus()
 			break
+	# the three new bosses side by side on the last map
+	main.start_battle(12)
+	await _wait(0.3)
+	bs = main.battle()
+	bs.battle.call_wave()
+	var bi := 0
+	for k in ["brigand", "giant", "witch", "warlord", "skeleton", "skeleton", "mite", "mite"]:
+		var eb := bs.battle._spawn(k, bi % bs.battle.paths.size())
+		eb.dist = 260.0 + bi * 45.0
+		bs.battle._place_enemy(eb)
+		bi += 1
+	await _wait(1.2)
+	await _shot(dir, "06h_bosses")
 	main.start_battle(3)
 	await _wait(0.3)
 	bs = main.battle()
@@ -258,9 +288,17 @@ func _selftest() -> void:
 	# menu -> campaign
 	main.show_campaign()
 	await _wait(0.5)
+	var l1: Button = main.find_child("Level1", true, false)
+	var l2: Button = main.find_child("Level2", true, false)
+	check(l1 != null and not l1.disabled, "campaign shows level 1")
+	check(main.find_child("Level12", true, false) != null, "campaign lists 12 levels")
+	check(l2 != null and l2.disabled, "level 2 locked")
+	await _press(l1)
+	await _wait(0.3)
 	var p1: Button = main.find_child("Play1", true, false)
-	check(p1 != null, "campaign shows level 1")
-	check(main.find_child("Play2", true, false) == null, "level 2 locked")
+	var h1: Button = main.find_child("Heroic1", true, false)
+	check(p1 != null, "level screen has a battle button")
+	check(h1 != null and h1.disabled, "heroic locked before 3 stars")
 	await _press(p1)
 	await _wait(0.3)
 	var bs: BattleScreen = main.battle()
@@ -305,6 +343,38 @@ func _selftest() -> void:
 			await _press(evo)
 			await _press(evo)
 			check(b.towers[0].level == 3 and b.towers[0].branch == "frost", "evolve to frost archers")
+			# specialisation skills appear on the evolved tower's ring
+			bs._close_menus()
+			await _click(b.spots[2] + bs._offset + Vector2(0, -30))
+			await _wait(0.3)
+			var sk: MedalButton = null
+			for x in bs._ring_btns:
+				if x.key == "skill:0":
+					sk = x
+			check(sk != null, "evolved tower offers skills")
+			if sk != null:
+				var gs := b.gold
+				await _press(sk)
+				await _press(sk)
+				check(b.skill_rank(b.towers[0], String(b.skill_defs(b.towers[0])[0]["id"])) == 1 and b.gold < gs, "skill rank 1 bought")
+			bs._close_menus()
+	# tapping an enemy shows its field note
+	var en := b._spawn("bandit", 0, 300.0)
+	for dd in range(120, 900, 20):   # a stretch of road clear of plots and the hero
+		en.dist = float(dd)
+		b._place_enemy(en)
+		var clear := en.pos.distance_to(b.hero.pos) > 60.0
+		for spt in b.spots:
+			if absf(en.pos.x - spt.x) < 50.0 and en.pos.y > spt.y - 100.0 and en.pos.y < spt.y + 40.0:
+				clear = false
+		if clear:
+			break
+	await _frames(2)
+	await _click(en.pos + bs._offset + Vector2(0, -18))
+	check(bs.info_title.text.ends_with(String(b.defs["enemies"]["bandit"]["name"])), "enemy info on tap")
+	bs._hide_info()
+	en.alive = false
+	b.enemies.erase(en)
 	# wave call
 	await _press(bs._wave_btns[0])
 	check(b.state == Battle.State.RUNNING, "wave started from horn button")
@@ -361,6 +431,21 @@ func _selftest() -> void:
 	await _wait(3.0)
 	check(Profile.level_stars(1) > 0, "stars saved")
 	check(Profile.level_unlocked(2), "level 2 unlocked")
+	check(Profile.hero_xp > 0, "hero gained experience (%d xp)" % Profile.hero_xp)
+	# heroic mode: one life, the last six waves, more gold
+	Profile.stars["1"] = 3
+	check(Profile.heroic_unlocked(1), "heroic opens at 3 stars")
+	main.start_battle(1, true)
+	await _wait(0.2)
+	bs = main.battle()
+	check(bs.battle.heroic and bs.battle.lives == 1 and bs.battle.total_waves() == 6, "heroic battle rules")
+	# difficulty scales enemy health
+	Profile.difficulty = "hard"
+	main.start_battle(1)
+	await _wait(0.2)
+	bs = main.battle()
+	check(bs.battle.hp_mul > 1.1, "hard difficulty: tougher enemies")
+	Profile.difficulty = "normal"
 	# defeat + second chance
 	main.start_battle(2)
 	await _wait(0.2)
@@ -399,7 +484,7 @@ func _perf() -> void:
 		b.evolve(t, names[(i / 4) % 2])
 	b.call_wave()
 	for i in 140:
-		var e := b._spawn(["bandit", "wolf", "shield", "shaman", "crow", "ogre"][i % 6], 0)
+		var e := b._spawn(["bandit", "wolf", "pikeman", "necro", "crow", "troll", "raider", "wyvern", "beetle", "berserker"][i % 10], 0)
 		e.dist = 100.0 + i * 12.0
 		b._place_enemy(e)
 	await _wait(1.0)

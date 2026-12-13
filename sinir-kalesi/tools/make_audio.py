@@ -386,6 +386,60 @@ def extra(S):
         mixin(x, knock, 0.12 * k + rng.uniform(0, 0.02))
     mixin(x, thud(0.25, 110, depth=0.6), 0.55)
     S["build"] = reverb(x, secs=0.6, wet=0.15)
+    # hero level-up: rising brass arpeggio over a drum, bright shimmer
+    x = np.zeros(int(2.0 * SR))
+    mixin(x, drum_low(f=62), 0.0, gain=1.0)
+    for k, nt in enumerate(("D4", "F#4", "A4", "D5")):
+        b = brass(hz(nt), 0.9 - 0.1 * k, bright=2600) * (0.32 - 0.04 * k)
+        mixin(x, b * np.clip(t_(len(b) / SR) / 0.04, 0, 1), 0.12 * k)
+    mixin(x, pings(1.2, 30, 3000, 7800, (5, 12), seed=21) * 0.5, 0.35)
+    S["level_up"] = reverb(x, secs=1.6, wet=0.3)
+    # war cry: a hoarse shout over a drum hit (no words)
+    y = voice(150, 115, 0.7, ((700, 1.0), (1150, 0.7), (2500, 0.3)), 0.45, rough=0.35)
+    x = np.zeros(int(1.2 * SR))
+    mixin(x, y * env_ad(len(y), 0.04, 0.3), 0.02)
+    mixin(x, drum_low(f=58), 0.0, gain=1.2)
+    mixin(x, drum_low(f=70), 0.3, gain=0.8)
+    S["warcry"] = reverb(x, secs=0.9, wet=0.22)
+    # shield raised: metal ring + leather slap
+    t = t_(0.9)
+    ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) * a for f, d, a in ((620, 6, 0.4), (1270, 9, 0.25), (2110, 14, 0.15)))
+    x = ring + thud(0.9, 140, depth=0.7)
+    mixin(x, whoosh(0.3, 600, 2600, 0.35), 0)
+    S["shield_up"] = x
+    # beast roar (rage, war lord's call)
+    y = voice(95, 60, 1.1, ((380, 1.0), (760, 0.7), (1900, 0.25)), 0.5, rough=0.6)
+    x = np.zeros(int(1.5 * SR))
+    mixin(x, y * env_ad(len(y), 0.08, 0.45), 0)
+    mixin(x, lowpass(noise(1.2), 300) * np.exp(-t_(1.2) * 2.5) * 0.8, 0.05)
+    S["roar"] = reverb(x, secs=1.1, wet=0.25)
+    # burrowing: dirt rumble and scraping
+    t = t_(0.9)
+    x = lowpass(noise(0.9), 220) * np.sin(np.pi * t / 0.9) * 1.6
+    for k in range(18):
+        mixin(x, band(noise(0.05), 600, 2400) * np.hanning(int(0.05 * SR)) * rng.uniform(0.2, 0.5), rng.uniform(0, 0.8))
+    S["burrow"] = x
+    # the dead rise: bone rattle, low breathy groan
+    x = np.zeros(int(1.4 * SR))
+    for k in range(26):
+        tt = t_(0.025)
+        f = rng.uniform(900, 2300)
+        mixin(x, (np.sin(2 * np.pi * f * tt) + band(noise(0.025), 1500, 5000)) * np.exp(-tt * 140) * rng.uniform(0.2, 0.5),
+              0.05 + rng.uniform(0, 0.9) ** 1.3)
+    g = voice(70, 52, 1.2, ((350, 1.0), (620, 0.5), (1800, 0.15)), 0.8, rough=0.3)
+    mixin(x, g * env_ad(len(g), 0.3, 0.5) * 0.5, 0.0)
+    S["raise"] = reverb(x, secs=1.4, wet=0.35)
+    # teleport: rising reversed whoosh + glassy shimmer
+    t = t_(0.8)
+    w = whoosh(0.8, 400, 5000, 0.6)[::-1]
+    S["teleport"] = reverb(w + pings(0.8, 16, 1800, 5200, (8, 20), seed=23) * 0.35
+                           + sweep(220, 880, 0.8) * np.exp(-((t - 0.6) / 0.2) ** 2) * 0.2, secs=1.0, wet=0.3)
+    # sling: leather whirr then release
+    t = t_(0.5)
+    whirr = band(noise(0.5), 300, 1400) * (0.5 + 0.5 * np.sin(2 * np.pi * 9 * t)) * np.clip(t / 0.3, 0, 1) * 0.5
+    x = whirr.copy()
+    mixin(x, band(noise(0.06), 1200, 4000) * np.exp(-t_(0.06) * 60), 0.4)
+    S["sling"] = x
     # UI: wooden click, parchment open
     t = t_(0.06)
     S["click"] = band(noise(0.06), 1200, 4200) * np.exp(-t * 110) * 0.8 + np.sin(2 * np.pi * 900 * t) * np.exp(-t * 90) * 0.5
@@ -399,7 +453,7 @@ def ambience(kind, dur=24.0, sr=SR):
     lfo = 0.6 + 0.4 * np.sin(2 * np.pi * t / dur * 3 + 1) * np.sin(2 * np.pi * t / dur * 2)
     wind = lowpass(noise(dur, sr), 500 if kind != "snow" else 900, sr) * lfo * 0.5
     x = wind.copy()
-    rr = np.random.default_rng({"meadow": 1, "river": 2, "snow": 3}[kind])
+    rr = np.random.default_rng({"meadow": 1, "river": 2, "snow": 3, "marsh": 4}[kind])
     if kind == "snow":
         howl = np.zeros(n)
         nn = noise(dur, sr)
@@ -416,6 +470,22 @@ def ambience(kind, dur=24.0, sr=SR):
             at = rr.uniform(0, dur - 1)
             for rep in range(rr.integers(1, 4)):
                 mixin(x, chirp, at + rep * (L + 0.05), sr)
+        if kind == "marsh":
+            # frogs croak in slow clusters, bubbles rise from the mud
+            for _ in range(int(dur * 1.5)):
+                f = rr.uniform(140, 260)
+                L = rr.uniform(0.08, 0.14)
+                tt = np.arange(int(L * sr)) / sr
+                croak = np.sign(np.sin(2 * np.pi * f * tt)) * np.sin(np.pi * tt / L) * (0.5 + 0.5 * np.sin(2 * np.pi * 30 * tt))
+                croak = band(croak, 150, 1400, sr) * rr.uniform(0.08, 0.2)
+                at = rr.uniform(0, dur - 1)
+                for rep in range(rr.integers(1, 4)):
+                    mixin(x, croak, at + rep * (L + 0.07), sr)
+            for _ in range(int(dur * 2)):
+                L = rr.uniform(0.03, 0.06)
+                tt = np.arange(int(L * sr)) / sr
+                bub = np.sin(2 * np.pi * np.cumsum(np.linspace(rr.uniform(300, 500), rr.uniform(700, 1100), len(tt))) / sr)
+                mixin(x, bub * np.sin(np.pi * tt / L) * rr.uniform(0.03, 0.08), rr.uniform(0, dur - 1), sr)
         if kind == "river":
             water = band(noise(dur, sr), 300, 2600, sr) * 0.35 * (0.8 + 0.2 * np.sin(2 * np.pi * t * 0.31))
             x += water + crackle(dur, 120, sr, 13, 800, 3000) * 0.08
@@ -697,9 +767,11 @@ if __name__ == "__main__":
     which = sys.argv[1:] or ["sfx", "music"]
     if "sfx" in which:
         print("sfx:", ", ".join(sfx()))
+    if "amb_marsh" in which:
+        write_ogg("amb_marsh", ambience("marsh"), sr=SR)
     if "music" in which:
         write_ogg("music_battle", battle_music())
         write_ogg("music_menu", menu_music())
-        for k in ("meadow", "river", "snow"):
+        for k in ("meadow", "river", "snow", "marsh"):
             write_ogg("amb_" + k, ambience(k), sr=SR)
         print("music ok")

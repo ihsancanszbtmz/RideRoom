@@ -466,6 +466,149 @@ def ic_crusher(c):
         c.line([(-18 + k * 3, -12 - k * 3), (-10 + k * 3, -6 - k * 3)], ICON_FG, 1.4)
 
 
+# ---------------------------------------------------------------- skill icons
+
+def _arrow_ico(c, x0, y0, x1, y1, head, shaft=rgb("#d9c7a0"), w=1.6):
+    c.line([(x0, y0), (x1, y1)], shaft, w)
+    ang = math.atan2(y1 - y0, x1 - x0)
+    hx, hy = math.cos(ang), math.sin(ang)
+    c.poly([(x1 + hx * 5, y1 + hy * 5), (x1 - hy * 3, y1 + hx * 3), (x1 + hy * 3, y1 - hx * 3)], head)
+    for k in (-1, 1):
+        c.line([(x0, y0), (x0 - hx * 4 - hy * 3 * k, y0 - hy * 4 + hx * 3 * k)], rgb("#c9473a"), 1.2)
+
+
+def ic_embers(c):
+    glow(c, 0, 4, 15, (255, 110, 30), 160)
+    for x, y, r_ in ((-7, 8, 5), (4, 10, 6), (8, 2, 4), (-2, 1, 4.5)):
+        c.shaded_ellipse(x, y, r_, r_ * 0.8, rgb("#e2531f"), dark=0.5, light=1.6, ew=0.3)
+        c.ellipse(x - r_ * 0.2, y - r_ * 0.2, r_ * 0.45, r_ * 0.35, rgb("#ffd27a"))
+    for k in range(6):
+        c.ellipse(-10 + k * 4, -8 - (k % 3) * 4, 1.0, 1.0, rgb("#ffcf6a"))
+
+
+def ic_fire_volley(c):
+    glow(c, 0, 0, 16, (255, 120, 40), 120)
+    for k in range(3):
+        y = -9 + k * 9
+        _arrow_ico(c, -15, y + 4, 9, y - 4, rgb("#ffb347"))
+        c.line([(-15, y + 4), (-21, y + 6)], rgba(rgb("#ff8a2a"), 200), 2.2)
+
+
+def ic_biting_cold(c):
+    glow(c, 0, 0, 15, (140, 210, 255), 110)
+    c.shaded_poly([(-14, 8), (-6, -14), (0, 2), (6, -12), (14, 8)], rgb("#bfe8ff"), dark=0.5, light=1.4, ew=0.6)
+    for x in (-8, 0, 8):
+        c.poly([(x - 2, 8), (x + 2, 8), (x, 16)], rgb("#e6f7ff"))
+
+
+def ic_ice_lock(c):
+    c.shaded_poly([(-12, -14), (12, -14), (14, 14), (-14, 14)], rgb("#9fd4f2"), dark=0.55, light=1.5, ew=0.7)
+    c.line([(-8, -8), (6, 10)], rgba(rgb("#ffffff"), 180), 1.2)
+    c.ellipse(0, 0, 5, 6, rgb("#3a4a5c"))
+    c.line([(-12, -14), (12, -14), (14, 14), (-14, 14), (-12, -14)], ICON_FG, 1.4)
+
+
+def ic_steel_wall(c):
+    for k, x in enumerate((-9, 0, 9)):
+        c.shaded_poly([(x - 6, -12), (x + 6, -12), (x + 5, 6), (x, 14), (x - 5, 6)], rgb("#8995a3"), dark=0.4, light=1.4, ew=0.6)
+        c.line([(x, -10), (x, 10)], ICON_FG, 1.0)
+
+
+def ic_thorns(c):
+    c.shaded_poly([(-12, -13), (12, -13), (11, 3), (0, 15), (-11, 3)], rgb("#6e7b88"), dark=0.4, light=1.4, ew=0.8)
+    for a in range(10):
+        ang = a * math.pi / 5
+        x, y = math.cos(ang) * 13, math.sin(ang) * 13
+        c.poly([(x * 0.8, y * 0.8), (x * 1.35, y * 1.35), (x * 0.8 - y * 0.15, y * 0.8 + x * 0.15)], rgb("#e4e7ea"))
+
+
+def ic_whirlwind(c):
+    for k in range(3):
+        r_ = 15 - k * 4.5
+        pts = [(math.cos(a) * r_, math.sin(a) * r_ * 0.75) for a in np.linspace(0.3 + k, 0.3 + k + 4.6, 14)]
+        c.line(pts, [rgb("#e4e7ea"), rgb("#c9cfd6"), rgb("#9ea7b2")][k], 2.2 - k * 0.4)
+    c.line([(10, -10), (15, -15)], rgb("#c9a447"), 2.0)
+
+
+def ic_deep_cut(c):
+    for k in range(3):
+        c.line([(-12 + k * 6, -14), (-4 + k * 6, 14)], rgb("#b22a22"), 2.4)
+    for k in range(5):
+        c.ellipse(-8 + k * 4, 8 + (k % 2) * 5, 1.4, 2.0, rgb("#7a1410"))
+
+
+def ic_fork(c):
+    glow(c, 0, 0, 15, (150, 200, 255), 130)
+    c.line([(-14, -14), (-2, -2), (-8, 4), (4, 15)], rgb("#e6f2ff"), 2.0)
+    c.line([(-2, -2), (12, -10)], rgb("#e6f2ff"), 1.6)
+    c.line([(-8, 4), (13, 6)], rgb("#e6f2ff"), 1.4)
+
+
+def ic_static(c):
+    glow(c, 0, 0, 16, (150, 200, 255), 150)
+    c.ellipse(0, 0, 14, 14, rgba(rgb("#8fb7e8"), 90), edge=rgb("#e6f2ff"), ew=1.2)
+    for a in range(6):
+        ang = a * math.pi / 3
+        x, y = math.cos(ang), math.sin(ang)
+        c.line([(x * 4, y * 4), (x * 9 + y * 3, y * 9 - x * 3), (x * 14, y * 14)], rgb("#e6f2ff"), 1.3)
+
+
+def ic_corrode(c):
+    c.shaded_poly([(-12, -13), (12, -13), (11, 3), (0, 15), (-11, 3)], rgb("#7d8a6a"), dark=0.4, light=1.3, ew=0.6)
+    for x, y, r_ in ((-4, -4, 4), (5, 2, 3), (-1, 8, 2.5)):
+        c.ellipse(x, y, r_, r_ * 0.8, rgb("#9fd06f"), edge=rgb("#3f6a25"), ew=0.5)
+    for k in range(3):
+        c.ellipse(-6 + k * 6, 14 + k * 1.5, 1.2, 2.0, rgb("#9fd06f"))
+
+
+def ic_miasma(c):
+    glow(c, 0, 2, 16, (140, 230, 90), 120)
+    for x, y, r_ in ((-7, 4, 8), (6, 2, 9), (0, -6, 8), (2, 9, 7)):
+        c.ellipse(x, y, r_, r_ * 0.75, rgba(rgb("#8fbf5a"), 170))
+    c.ellipse(-2, -1, 2.2, 1.6, rgb("#1e2a14"))
+    c.ellipse(4, -1, 2.2, 1.6, rgb("#1e2a14"))
+
+
+def ic_sticky(c):
+    glow(c, 0, 6, 15, (255, 120, 40), 140)
+    c.shaded_ellipse(0, 8, 15, 6, rgb("#2a2420"), dark=0.6, light=1.8, ew=0.4)
+    for x in (-8, -1, 6):
+        c.poly([(x - 3, 6), (x + 3, 6), (x + 1, -6), (x - 0.5, -12)], rgb("#ff9a3a"))
+        c.poly([(x - 1.2, 5), (x + 1.2, 5), (x, -2)], rgb("#fff0b0"))
+
+
+def ic_hellrain(c):
+    glow(c, 0, 0, 16, (255, 120, 40), 120)
+    for x, y in ((-9, -8), (2, -12), (10, -2), (-3, 4)):
+        c.shaded_ellipse(x, y, 4.2, 4.0, rgb("#3a302a"), dark=0.4, light=1.6, ew=0.4)
+        c.line([(x - 3, y - 4), (x - 8, y - 10)], rgb("#ffb347"), 2.0)
+    c.ellipse(0, 14, 13, 3, rgba(rgb("#ff7a2a"), 200))
+
+
+def ic_quake(c):
+    c.shaded_poly([(-15, 4), (15, 4), (15, 12), (-15, 12)], rgb("#8b7b62"), dark=0.4, light=1.3, ew=0.6)
+    c.line([(-12, 4), (-6, 10), (0, 5), (5, 11), (12, 4)], rgb("#2a2018"), 1.5)
+    for k in range(3):
+        c.line([(-10 + k * 8, -4), (-8 + k * 8, -10), (-6 + k * 8, -4)], ICON_FG, 1.4)
+
+
+def ic_rockfall(c):
+    r = random.Random(9)
+    for x, y, r_ in ((-8, -6, 5.5), (6, -10, 4.5), (2, 4, 6.5), (-6, 10, 3.5)):
+        pts = [(x + math.cos(a) * r_ * r.uniform(0.8, 1.05), y + math.sin(a) * r_ * r.uniform(0.8, 1.05))
+               for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)]
+        tex_poly(c, pts, "stone", rgb("#9a958c"), 3, dark=0.4, light=1.3)
+    for k in range(3):
+        c.line([(-16 + k * 5, -16), (-12 + k * 5, -10)], ICON_FG, 1.2)
+
+
+SKILL_ICONS = {"ic_embers": ic_embers, "ic_fire_volley": ic_fire_volley, "ic_biting_cold": ic_biting_cold,
+               "ic_ice_lock": ic_ice_lock, "ic_steel_wall": ic_steel_wall, "ic_thorns": ic_thorns,
+               "ic_whirlwind": ic_whirlwind, "ic_deep_cut": ic_deep_cut, "ic_fork": ic_fork, "ic_static": ic_static,
+               "ic_corrode": ic_corrode, "ic_miasma": ic_miasma, "ic_sticky": ic_sticky, "ic_hellrain": ic_hellrain,
+               "ic_quake": ic_quake, "ic_rockfall": ic_rockfall}
+
+
 EVO_ICONS = {"ic_fire": ic_fire, "ic_frost": ic_frost, "ic_guard": ic_guard, "ic_blade": ic_blade,
              "ic_storm": ic_storm, "ic_venom": ic_venom, "ic_naphtha": ic_naphtha, "ic_crusher": ic_crusher}
 
@@ -487,5 +630,7 @@ def all_fx():
         for i, f in enumerate(fn()):
             out["%s_%d" % (name, i)] = f
     for k, fn in EVO_ICONS.items():
+        out[k] = _ico(fn)
+    for k, fn in SKILL_ICONS.items():
         out[k] = _ico(fn)
     return out

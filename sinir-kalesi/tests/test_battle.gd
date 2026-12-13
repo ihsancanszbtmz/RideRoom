@@ -92,10 +92,11 @@ func test_second_chance() -> void:
 
 
 func test_balance_bot_wins_every_level() -> void:
-	for n in GameData.LEVEL_COUNT:
-		var b := BattleBot.play(n + 1)
-		print("    level %d: state=%s lives=%d wave=%d/%d time=%.0fs gold=%d" % [n + 1, Battle.State.keys()[b.state], b.lives, b.wave, b.total_waves(), b.time, b.gold])
-		t.eq(b.state, Battle.State.WON, "bot wins level %d" % (n + 1))
+	# The bot plays the campaign in order: stars buy upgrades, hero XP carries over.
+	for r in BattleBot.campaign(GameData.LEVEL_COUNT, 11):
+		print("    level %d: won=%s lives=%d wave=%d/%d hero=%d stars_in=%d" % [r["level"], r["won"], r["lives"],
+				r["wave"], r["waves"], r["hero_level"], r["stars_in"]])
+		t.check(r["won"], "bot wins level %d" % r["level"])
 
 
 func test_balance_not_trivial() -> void:
@@ -326,3 +327,122 @@ func test_star_upgrades_apply() -> void:
 	t.check(up.hero.max_hp > plain.hero.max_hp, "hero upgrade")
 	var u2 := Battle.new(GameData.defs(), GameData.level(1), {"fort_gold": true}, 1)
 	t.eq(u2.gold, int(GameData.level(1)["start_gold"]) + 50, "war chest gold")
+
+
+func _lone(b: Battle, kind: String, dist := 300.0) -> Battle.Enemy:
+	var e := b._spawn(kind, 0, dist)
+	b._place_enemy(e)
+	e.spawn_t = 0.0
+	return e
+
+
+func test_damage_types() -> void:
+	var b := _b()
+	b.call_wave()
+	var e := _lone(b, "pikeman")   # armour 0.75
+	var a := float(e.def["armor"])
+	var hp0 := e.hp
+	t.near(b._damage(e, 100.0, "phys"), 100.0 * (1.0 - a), 0.01, "physical: armour cuts")
+	t.near(b._damage(e, 100.0, "blast"), 100.0 * (1.0 - a * 0.5), 0.01, "blast: half armour")
+	t.near(b._damage(e, 10.0, "true"), 10.0, 0.01, "true damage ignores armour")
+	t.near(hp0 - e.hp, 100.0 * (1.0 - a) + 100.0 * (1.0 - a * 0.5) + 10.0, 0.01, "hp loss matches")
+	var m := _lone(b, "talisman")
+	t.near(b._damage(m, 100.0, "magic"), 100.0 * (1.0 - float(m.def["mres"])), 0.01, "magic: resistance cuts")
+
+
+func test_branch_skills() -> void:
+	var b := _b()
+	var tw := _evolved(b, "archer", "fire")
+	var sk := b.skill_defs(tw)
+	t.eq(sk.size(), 2, "two skills per specialisation")
+	var burn0 := float(b.branch_def(tw)["burn"][0])
+	var g := b.gold
+	t.check(b.buy_skill(tw, 0), "buy embers rank 1")
+	t.eq(b.gold, g - int(sk[0]["cost"][0]), "skill costs gold")
+	t.check(float(b.branch_def(tw)["burn"][0]) > burn0, "embers raise burn damage")
+	b.buy_skill(tw, 0)
+	b.buy_skill(tw, 0)
+	t.check(not b.can_buy_skill(tw, 0), "skill maxes at rank 3")
+	t.check(b.buy_skill(tw, 1), "volley skill")
+	t.check(tw.spec_cd.has(String(sk[1]["id"])), "special skill gets a timer")
+	var tw2 := _evolved(b, "barracks", "guard", 1)
+	t.check(b.buy_skill(tw2, 1), "thorns")
+	t.check(float(b.branch_def(tw2).get("reflect", 0.0)) > 0.0, "thorns reflect damage")
+
+
+func test_hero_levels_and_skills() -> void:
+	var b := _b()
+	t.eq(b.hero_level, 1, "fresh hero is level 1")
+	var hp1 := b.hero.max_hp
+	var need: int = int(b.defs["hero"]["xp"][3])
+	b._give_xp(need)
+	t.eq(b.hero_level, 5, "xp levels the hero up")
+	t.check(b.hero.max_hp > hp1, "levels add health")
+	t.eq(b.hero_skill_rank("warcry"), 2, "war cry rank at level 5")
+	t.eq(b.hero_skill_rank("bulwark"), 1, "bulwark rank at level 5")
+	var lv := 0
+	for ev in b.events:
+		if ev["t"] == "level_up":
+			lv += 1
+	t.eq(lv, 1, "one level-up event")
+	var b2 := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"hero_xp": 999999})
+	t.eq(b2.hero_level, 10, "carried xp caps at level 10")
+
+
+func test_enemy_abilities() -> void:
+	var b := _b()
+	b.call_wave()
+	# split
+	var be := _lone(b, "beetle")
+	var n0 := b.enemies.size()
+	b._damage(be, 99999.0, "true")
+	b.step()
+	t.eq(b.enemies.filter(func(x): return x.alive and x.kind == "mite").size(), 3, "beetle splits into three mites")
+	# regeneration after not being hit
+	var tr := _lone(b, "troll", 200.0)
+	tr.hp = tr.max_hp * 0.5
+	tr.last_hit = b.time - 3.0
+	var h0 := tr.hp
+	b._step_abilities(tr, tr.def, 0.5)
+	t.check(tr.hp > h0, "troll regenerates")
+	# enrage below half health
+	var bz := _lone(b, "berserker", 250.0)
+	bz.hp = bz.max_hp * 0.4
+	b._step_abilities(bz, bz.def, 0.016)
+	t.check(bz.enraged and bz.speed_mul() > 1.0, "berserker enrages and speeds up")
+	# burrowing digger can't be hit
+	var dg := _lone(b, "digger")
+	dg.dist = b.exit_dist[0] * 0.45
+	b._place_enemy(dg)
+	b._step_abilities(dg, dg.def, 0.016)
+	t.check(dg.under, "digger burrows mid-road")
+	t.near(b._damage(dg, 50.0, "true"), 0.0, 0.001, "burrowed enemy takes no damage")
+	# necromancer raises skeletons
+	var nc := _lone(b, "necro", 150.0)
+	nc.raise_cd = 0.0
+	b._step_abilities(nc, nc.def, 0.016)
+	t.check(b.enemies.filter(func(x): return x.kind == "skeleton").size() >= 1 or b._born.size() >= 1,
+			"necromancer raises skeletons")
+
+
+func test_difficulty_and_heroic() -> void:
+	var easy := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"difficulty": "easy"})
+	var hard := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"difficulty": "hard"})
+	t.check(easy.hp_mul < 1.0 and hard.hp_mul > 1.0, "difficulty scales enemy health")
+	var normal := _b()
+	var her := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"heroic": true})
+	t.eq(her.total_waves(), 6, "heroic: six waves")
+	t.eq(her.lives, 1, "heroic: one life")
+	t.check(her.gold > normal.gold, "heroic: more starting gold")
+	t.check(her.hp_mul > normal.hp_mul, "heroic: tougher enemies")
+
+
+func test_campaign_levels_are_valid() -> void:
+	for n in GameData.LEVEL_COUNT:
+		var lv := GameData.level(n + 1)
+		t.check(lv.has("name") and lv["waves"].size() >= 8, "level %d has waves" % (n + 1))
+		var b := Battle.new(GameData.defs(), lv, {}, 1)
+		for w in lv["waves"]:
+			for g in w["groups"]:
+				t.check(b.defs["enemies"].has(g["e"]), "level %d: known enemy %s" % [n + 1, g["e"]])
+				t.check(int(g.get("path", 0)) < b.paths.size(), "level %d: path exists" % (n + 1))

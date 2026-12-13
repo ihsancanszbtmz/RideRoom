@@ -3,10 +3,14 @@ extends Node
 
 signal changed
 
-const VERSION := 1
+const VERSION := 2
 const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15}
 
 var stars := {}            # "1" -> 0..3
+var heroic := {}           # "1" -> true once the heroic challenge is won (+1 star)
+var hero_xp := 0           # the commander's experience, kept between battles
+var difficulty := "normal" # easy | normal | hard
+var seen := {}             # enemy kinds already introduced
 var owned := {}            # upgrade id -> true
 var music_on := true
 var sfx_on := true
@@ -25,12 +29,23 @@ func _ready() -> void:
 
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
-		"ads": ads, "battles": battles}
+		"ads": ads, "battles": battles, "heroic": heroic, "hero_xp": hero_xp, "difficulty": difficulty,
+		"seen": seen}
 
 
 func from_dict(d: Dictionary) -> void:
 	stars = d.get("stars", {})
+	if int(d.get("v", VERSION)) < 2:
+		# the three first battles are now levels 1, 4 and 10 of a 12-level campaign
+		var old := stars.duplicate()
+		stars = {}
+		for k in old:
+			stars[{"1": "1", "2": "4", "3": "10"}.get(str(k), str(k))] = old[k]
 	owned = d.get("owned", {})
+	heroic = d.get("heroic", {})
+	hero_xp = int(d.get("hero_xp", 0))
+	difficulty = String(d.get("difficulty", "normal"))
+	seen = d.get("seen", {})
 	# saves from before the tiered upgrades: map the old single upgrades over
 	var old := {"sharp_arrows": "archer_dmg", "iron_mail": "barracks_hp", "fire_stone": "catapult_splash",
 			"wise_seal": "mage_dmg", "war_chest": "fort_gold"}
@@ -61,13 +76,31 @@ func level_stars(n: int) -> int:
 
 
 func level_unlocked(n: int) -> bool:
-	return n == 1 or level_stars(n - 1) > 0
+	return n == 1 or level_stars(n - 1) > 0 or level_stars(n) > 0
 
 
-func record_result(n: int, s: int) -> void:
+## The heroic challenge opens once the level is won with three stars.
+func heroic_unlocked(n: int) -> bool:
+	return level_stars(n) >= 3
+
+
+func heroic_won(n: int) -> bool:
+	return bool(heroic.get(str(n), false))
+
+
+func record_result(n: int, s: int, was_heroic := false) -> void:
 	battles += 1
-	if s > level_stars(n):
+	if was_heroic:
+		if s > 0:
+			heroic[str(n)] = true
+	elif s > level_stars(n):
 		stars[str(n)] = s
+	save()
+
+
+## Experience the commander earned in a battle (won or lost) is kept.
+func add_hero_xp(xp: int) -> void:
+	hero_xp += maxi(0, xp)
 	save()
 
 
@@ -75,6 +108,9 @@ func total_stars() -> int:
 	var t := 0
 	for k in stars:
 		t += int(stars[k])
+	for k in heroic:
+		if heroic[k]:
+			t += 1
 	return t
 
 

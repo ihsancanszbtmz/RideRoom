@@ -29,6 +29,8 @@ THEMES = {
                    edge="#6a7a3a", tree="#2c5e2b", tree2="#447833", rock="#a39d93", line="#6e4f2c"),
     "river": dict(g=["#456e29", "#557d30", "#678d39", "#7a9c45"], road="#d4b072", road_dark="#ad854d",
                   edge="#66773a", tree="#285a2c", tree2="#3f7432", rock="#a09a90", line="#6e4f2c"),
+    "marsh": dict(g=["#3c4527", "#48512d", "#555d35", "#646a3f"], road="#a08c62", road_dark="#6f5d3e",
+                  edge="#4c5030", tree="#34482a", tree2="#4c5c32", rock="#7a7a6c", line="#4a3a26"),
     "snow": dict(g=["#c4d2e0", "#d8e3ec", "#e9f0f6", "#f8fbfd"], road="#b9a68a", road_dark="#8e7a60",
                  edge="#a9bccd", tree="#2b6150", tree2="#3a7562", rock="#8d93a0", line="#5e4b38"),
 }
@@ -58,6 +60,28 @@ def make_tree(seed, theme):
             c.shaded_poly([(-wdt, y), (wdt, y + 2), (r.uniform(-2, 2), top)], base, dark=0.55, light=1.12)
             c.poly([(-wdt + 2, y - 1), (-wdt * 0.2, y - 4), (r.uniform(-2, 2) - 1, top + 3)],
                    rgba(rgb("#e9eef2"), 215))
+        return c.result(), (45 * MS * TREE_K, 96 * MS * TREE_K)
+    if theme == "marsh" and r.random() < 0.45:
+        # Dead swamp tree: bare, twisted, grey-brown limbs.
+        bark = shade(rgb("#5a4a3a"), r.uniform(0.85, 1.1))
+        h = r.uniform(44, 62)
+        lean = r.uniform(-6, 6)
+        c.shaded_poly([(-4.5, 0), (4.5, 0), (2 + lean * 0.5, -h * 0.55), (lean, -h), (-2 + lean * 0.4, -h * 0.55)],
+                      bark, dark=0.45, light=1.25)
+        for k in range(r.randint(4, 6)):
+            y0 = -h * r.uniform(0.4, 0.9)
+            x0 = lean * (-y0 / h)
+            sg = r.choice((-1, 1))
+            L = r.uniform(10, 20)
+            mx, my = x0 + sg * L * 0.6, y0 - L * 0.35
+            ex, ey = x0 + sg * L, y0 - L * r.uniform(0.5, 0.9)
+            c.line([(x0, y0), (mx, my), (ex, ey)], shade(bark, 0.85), r.uniform(1.4, 2.2))
+            c.line([(mx, my), (mx + sg * 4, my - 6)], shade(bark, 0.8), 0.9)
+        # hanging moss
+        for k in range(6):
+            x = lean * 0.6 + r.uniform(-14, 14)
+            y = -h * r.uniform(0.55, 0.85)
+            c.line([(x, y), (x + r.uniform(-1, 1), y + r.uniform(6, 12))], rgba(rgb("#6f7a4a"), 190), 1.1)
         return c.result(), (45 * MS * TREE_K, 96 * MS * TREE_K)
     # Broadleaf: trunk + clustered canopy, with per-tree size and hue variation.
     c.shaded_poly([(-3.5, 0), (3.5, 0), (2.5, -20), (-2.5, -20)], rgb("#6e4627"))
@@ -295,6 +319,28 @@ def build_map(n):
         wcol = wcol * (0.85 + 0.3 * flow[..., None])
         img = img * (1 - water[..., None]) + wcol * water[..., None]
 
+    # bog pools
+    pools_d = None
+    if lv.get("pools"):
+        ys_, xs_ = np.mgrid[0:H, 0:W].astype(np.float32)
+        pools_d = np.full((H, W), 1e9, np.float32)
+        for px, py, pr in lv["pools"]:
+            cx_, cy_ = to_px((px, py))
+            dd = np.hypot((xs_ - cx_) / 1.25, ys_ - cy_) - pr * MS
+            pools_d = np.minimum(pools_d, dd)
+        pn = pools_d + edge_noise * 1.4
+        bank = 1 - smoothstep(4 * MS, 16 * MS, pn)
+        water = 1 - smoothstep(-2 * MS, 2 * MS, pn)
+        mud = np.array(rgb("#4a3f28"), np.float32)
+        img = img * (1 - bank[..., None] * 0.8) + mud * bank[..., None] * 0.8
+        deep = np.array(rgb("#1f3326"), np.float32)
+        shallow = np.array(rgb("#4a5e3c"), np.float32)
+        k = np.clip(-pn / (26 * MS), 0, 1)[..., None]
+        wcol = shallow * (1 - k) + deep * k
+        scum = value_noise(W, H, 14, seed + 19, 3)
+        wcol = wcol * (0.85 + 0.3 * scum[..., None])
+        img = img * (1 - water[..., None]) + wcol * water[..., None]
+
     # road
     rd = road_d + edge_noise
     road_a = 1 - smoothstep(24 * MS, 28 * MS, rd)
@@ -337,7 +383,7 @@ def build_map(n):
             d.ellipse([x - s, y - s * 0.7, x + s, y + s * 0.7], fill=rgba(col, 200))
 
     # meadow detail: soft earth patches and sparse wild flowers
-    if theme != "snow":
+    if theme in ("meadow", "river"):
         dd = ImageDraw.Draw(im, "RGBA")
         for _ in range(900):
             x, y = r.uniform(0, W), r.uniform(0, H)
@@ -349,6 +395,25 @@ def build_map(n):
     avoid = road_d.copy()
     if river_d is not None:
         avoid = np.minimum(avoid, river_d - 10 * MS)
+    if pools_d is not None:
+        avoid = np.minimum(avoid, pools_d + 30 * MS)
+        # reeds and lily pads around the pools
+        dd = ImageDraw.Draw(im, "RGBA")
+        for _ in range(2600):
+            x, y = r.uniform(0, W), r.uniform(0, H)
+            pv = pools_d[int(y), int(x)]
+            if road_d[int(y), int(x)] < 34 * MS:
+                continue
+            if -14 * MS < pv < 6 * MS and r.random() < 0.7:
+                L = r.uniform(5, 12) * MS
+                a = -math.pi / 2 + r.uniform(-0.35, 0.35)
+                col = rgba(shade(rgb("#6b7a3a"), r.uniform(0.7, 1.2)), 230)
+                dd.line([x, y, x + math.cos(a) * L, y + math.sin(a) * L], fill=col, width=max(1, int(0.9 * MS)))
+                if r.random() < 0.15:
+                    dd.ellipse([x - 1.2 * MS, y - L - 2 * MS, x + 1.2 * MS, y - L + 2 * MS], fill=(92, 62, 36, 255))
+            elif pv < -12 * MS and r.random() < 0.08:
+                s_ = r.uniform(2.5, 4.5) * MS
+                dd.ellipse([x - s_, y - s_ * 0.6, x + s_, y + s_ * 0.6], fill=rgba(shade(rgb("#5c7a3a"), r.uniform(0.8, 1.2)), 235))
     scatter_strokes(im, theme, seed + 3, avoid)
 
     # bridge
@@ -378,6 +443,8 @@ def build_map(n):
         if road_d[yi, xi] < road_min * MS:
             return False
         if river_d is not None and river_d[yi, xi] < 48 * MS:
+            return False
+        if pools_d is not None and pools_d[yi, xi] < 18 * MS:
             return False
         for s in spots_px:
             if math.hypot(x - s[0], y - s[1]) < spot_min * MS:
@@ -415,7 +482,7 @@ def build_map(n):
     # tree clusters: dense forest near the map edges, sparse inside
     tries = 0
     count = 0
-    target = 190 if theme != "river" else 160
+    target = {"river": 160, "marsh": 150}.get(theme, 190)
     while count < target and tries < 30000:
         tries += 1
         x, y = r.uniform(0, W), r.uniform(-10 * MS, H + 60 * MS)
@@ -460,6 +527,12 @@ def build_map(n):
 
     draw_gate(im, lv, theme, paths_px)
 
+    if theme == "marsh":
+        mist = value_noise(W, H, 300, seed + 41, 3)
+        ml = Image.fromarray(np.clip((mist - 0.45) * 2.4, 0, 1).__mul__(80).astype(np.uint8), "L")
+        mist_layer = Image.new("RGBA", (W, H), (196, 206, 190, 0))
+        mist_layer.putalpha(ml.filter(ImageFilter.GaussianBlur(24)))
+        im.alpha_composite(mist_layer)
     # drifting cloud shadows: large soft light/dark areas give the field depth
     cloud = value_noise(W, H, 420, seed + 31, 3)
     cl = Image.fromarray(np.clip((0.5 - cloud) * 2.2, 0, 1).__mul__(70).astype(np.uint8), "L")
@@ -569,7 +642,7 @@ def draw_gate(im, lv, theme, paths_px):
 
 
 if __name__ == "__main__":
-    which = [int(a) for a in sys.argv[1:]] or [1, 2, 3]
+    which = [int(a) for a in sys.argv[1:]] or list(range(1, 13))
     for n in which:
         build_map(n)
         print("map", n, "ok")

@@ -1,10 +1,23 @@
 extends SceneTree
-## Balance report: bot results over several random seeds per level.
+## Balance report: the bot plays the campaign in order (stars buy upgrades, hero
+## XP carries over) over several seeds and difficulties.
 func _initialize() -> void:
-	for n in [1, 2, 3]:
-		var line := "level %d:" % n
-		for seed_v in [1, 2, 3, 4, 5, 6, 7, 8]:
-			var b := BattleBot.play(n, true, {}, seed_v)
-			line += " %s%d" % ["W" if b.state == Battle.State.WON else "L", b.lives]
-		print(line)
+	var diffs: Array = ["normal"]
+	var seeds: Array = [1, 2, 3, 4]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--diff="):
+			diffs = a.substr(7).split(",")
+		if a.begins_with("--seeds="):
+			seeds = Array(a.substr(8).split(",")).map(func(x): return int(x))
+	for d in diffs:
+		printerr("== difficulty ", d)
+		var rows := {}
+		for seed_v in seeds:
+			for r in BattleBot.campaign(GameData.LEVEL_COUNT, seed_v * 11, {"difficulty": d}):
+				var n: int = r["level"]
+				if not rows.has(n):
+					rows[n] = "L%02d (★in %2d, hero %d):" % [n, r["stars_in"], r["hero_level"]]
+				rows[n] += " %s%2d %d/%d" % ["W" if r["won"] else "L", r["lives"], r["wave"], r["waves"]]
+		for n in rows:
+			printerr(rows[n])
 	quit()
