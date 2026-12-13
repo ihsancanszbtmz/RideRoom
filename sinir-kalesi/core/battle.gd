@@ -196,7 +196,12 @@ var hero_xp := 0                 # total (persistent) hero experience
 var xp_gained := 0               # earned in this battle
 var hero_id := "alp"
 var hd: Dictionary = {}          # the chosen hero's definition
-var skill_cd := {}               # hero skill id -> seconds until it can fire
+## Starred commander (subscription): skills need half the power, half the respawn time.
+const STAR_POWER := 0.5
+const STAR_RESPAWN := 0.5
+var hero_star := false
+var skill_pw := {}               # hero skill id -> power gathered toward its cost
+var _hero_dmg := false           # damage being dealt right now comes from the hero
 var heal_cd := 0.0               # healer hero: next heal
 var seen := {}                   # enemy kinds spawned in this battle
 
@@ -226,6 +231,7 @@ func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 
 		level["start_gold"] = int(round(float(p_level["start_gold"]) * float(hr["gold_mul"]) / 10.0)) * 10
 		hp_mul *= float(hr["hp"])
 	hero_id = String(opts.get("hero", "alp"))
+	hero_star = bool(opts.get("hero_star", false))
 	if not defs["heroes"].has(hero_id):
 		hero_id = "alp"
 	hd = defs["heroes"][hero_id]
@@ -249,7 +255,7 @@ func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 
 	rain_cd = float(ab["rain"]["start_cd"])
 	reinforce_cd = float(ab["reinforce"]["start_cd"])
 	for id in hd["skills"]:
-		skill_cd[id] = 4.0 if skill_cd.is_empty() else 0.0
+		skill_pw[id] = 0.0
 
 
 func total_waves() -> int:
@@ -1202,13 +1208,15 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 	if attacker != null and u.tower != null and u.tower.level >= 3 and u.tower.bd.has("reflect"):
 		_damage(attacker, dmg * float(u.tower.bd["reflect"]), "true", (attacker.pos - u.pos).normalized(), "thorns")
 	u.hp -= dmg * (1.0 - u.armor)
+	if u == hero:
+		hero_power(dmg * 0.5)
 	if u.hp <= 0.0:
 		u.alive = false
 		_release_target(u)
 		if u.kind == "soldier":
 			u.respawn_t = float(defs["towers"]["barracks"]["respawn"]) * (0.65 if has_mod("barracks_respawn") else 1.0)
 		elif u.kind == "hero":
-			u.respawn_t = float(hd["respawn"])
+			u.respawn_t = hero_respawn()
 		_ev({"t": "fx", "n": "fall", "p": u.pos})
 		_ev({"t": "sfx", "n": "unit_die", "p": u.pos})
 	else:
@@ -1222,7 +1230,41 @@ func _release_target(u: Unit) -> void:
 	u.target = null
 
 
+## Hero skills charge from what the hero does: a share of the damage it deals
+## (and heals, or takes while holding the line). Each learned skill has its own
+## meter; the first costs 100 power, the second 150.
+func hero_power(amount: float) -> void:
+	var k := float(defs["rules"].get("hero_power_rate", 0.35))
+	for id in skill_pw:
+		if hero_skill_rank(id) > 0:
+			skill_pw[id] = minf(hero_skill_cost(id), float(skill_pw[id]) + amount * k)
+
+
+func hero_skill_cost(id: String) -> float:
+	return float(hd["skills"][id].get("cost", 100)) * (STAR_POWER if hero_star else 1.0)
+
+
+## Seconds until a fallen commander stands up again (a starred one: half).
+func hero_respawn() -> float:
+	return float(hd["respawn"]) * (STAR_RESPAWN if hero_star else 1.0)
+
+
+## The learned skill closest to being ready: [id, fill 0..1] or ["", 0].
+func next_skill() -> Array:
+	var best := ""
+	var bf := -1.0
+	for id in skill_pw:
+		if hero_skill_rank(id) <= 0:
+			continue
+		var f := float(skill_pw[id]) / hero_skill_cost(id)
+		if f > bf:
+			bf = f
+			best = id
+	return [best, maxf(bf, 0.0)]
+
+
 func _hero_hit_xp(e: Enemy, dealt: float) -> void:
+	hero_power(dealt)
 	_give_xp((dealt + (float(e.def["gold"]) * 3.0 if not e.alive else 0.0)) * float(defs["rules"]["hero_xp_rate"]))
 
 
@@ -1236,8 +1278,6 @@ func _hero_engaged() -> bool:
 
 
 func _step_hero_skills(dt: float) -> void:
-	for id in skill_cd:
-		skill_cd[id] -= dt
 	var h := hero
 	if h.shield_t > 0.0:
 		h.shield_t -= dt
@@ -1248,11 +1288,14 @@ func _step_hero_skills(dt: float) -> void:
 	var engaged := _hero_engaged()
 	for id in hd["skills"]:
 		var r := hero_skill_rank(id)
-		if r <= 0 or skill_cd[id] > 0.0:
+		if r <= 0 or float(skill_pw[id]) < hero_skill_cost(id):
 			continue
 		var sk: Dictionary = hd["skills"][id]
-		if _use_hero_skill(id, sk, r - 1, engaged):
-			skill_cd[id] = float(sk["every"])
+		_hero_dmg = true
+		var used := _use_hero_skill(id, sk, r - 1, engaged)
+		_hero_dmg = false
+		if used:
+			skill_pw[id] = 0.0
 			_ev({"t": "hero_skill", "id": id, "name": sk["name"], "p": h.pos})
 
 
@@ -1481,6 +1524,7 @@ func _step_ranged_hero(u: Unit, dt: float) -> void:
 			var before := best.hp
 			best.hp = minf(best.max_hp, best.hp + amt)
 			_give_xp((best.hp - before) * 0.6 * float(defs["rules"]["hero_xp_rate"]))
+			hero_power(best.hp - before)
 			u.attacking = 0.3
 			u.facing = 1 if best.pos.x >= u.pos.x else -1
 			_ev({"t": "heal_beam", "from": u.pos + Vector2(u.facing * 10.0, -40), "to": best.pos + Vector2(0, -18),
@@ -1574,7 +1618,11 @@ func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
 		_ev({"t": "miss", "p": e.pos, "id": e.id})
 		return
 	var bd := branch_def(u.tower) if u.tower != null else {}
+	_hero_dmg = u.kind == "hero"
+	if _hero_dmg:
+		_ev({"t": "slash", "p": u.pos, "f": u.facing, "to": _aim_pos(e)})
 	var dealt := _damage(e, amt, "phys", dir, "melee")
+	_hero_dmg = false
 	if not bd.is_empty():
 		_apply_status(e, bd)
 		if bd.has("whirl") and rng.randf() < float(bd["whirl"]):
@@ -1939,7 +1987,9 @@ func _step_shots(dt: float) -> void:
 		if s.pos.distance_squared_to(prev) > 0.01:
 			s.angle = (s.pos - prev).angle()
 		if k >= 1.0:
+			_hero_dmg = s.hero
 			_impact(s)
+			_hero_dmg = false
 			s.dur = -1.0   # mark done
 	for z in zones:
 		z.t -= dt
@@ -2046,7 +2096,7 @@ func _damage(e: Enemy, amount: float, dtype: String, dir := Vector2.ZERO, tint :
 	e.last_hit = time
 	# floating number: the damage that actually landed, coloured by its source
 	_ev({"t": "dmg", "p": e.pos, "a": maxi(1, int(round(dealt))), "c": tint if tint != "" else dtype,
-			"id": e.id, "fly": e.flying, "big": dealt >= 40.0 or dealt >= e.max_hp * 0.25})
+			"id": e.id, "fly": e.flying, "big": dealt >= 40.0 or dealt >= e.max_hp * 0.25, "hero": _hero_dmg})
 	e.hit_flash = 0.12
 	e.hit_dir = dir
 	if e.hp <= 0.0:

@@ -4,10 +4,16 @@ extends Node
 signal changed
 
 const VERSION := 2
-const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15, "train": 8, "adfree": 12}
+const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15, "train": 8, "adfree": 12, "speed": 40}
 const ADFREE_ADS := 6          # rewarded ads in a row for an hour without level-end ads
 const ADFREE_SECS := 3600.0
 const TRAIN_XP := 600          # experience one training ad gives the chosen commander
+const SUB_GRACE := 3.0 * 86400.0   # a subscription seen by Google Play stays valid this long offline
+## Subscription tiers: 1 no ads (+ free 2x), 2 + starred commanders, 3 + boosts without ads.
+const SUB_NONE := 0
+const SUB_ADFREE := 1
+const SUB_HEROES := 2
+const SUB_FULL := 3
 
 var stars := {}            # "1" -> 0..3
 var heroic := {}           # "1" -> true once the heroic challenge is won (+1 star)
@@ -22,6 +28,8 @@ var hero_xp: int:
 var adfree_until := 0.0    # unix time: no level-end ads until then
 var adfree_progress := 0   # ads watched toward the next ad-free hour
 var tutorial_done := false
+var sub_tier := 0          # highest active subscription Google Play reported
+var sub_seen := 0.0        # unix time of that report
 var difficulty := "normal" # easy | normal | hard
 var seen := {}             # enemy kinds already introduced
 var owned := {}            # upgrade id -> true
@@ -44,7 +52,7 @@ func to_dict() -> Dictionary:
 	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
 		"ads": ads, "battles": battles, "heroic": heroic, "hero": hero, "hero_xps": hero_xps,
 		"difficulty": difficulty, "seen": seen, "adfree_until": adfree_until, "adfree_progress": adfree_progress,
-		"tutorial_done": tutorial_done}
+		"tutorial_done": tutorial_done, "sub_tier": sub_tier, "sub_seen": sub_seen}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -63,6 +71,8 @@ func from_dict(d: Dictionary) -> void:
 	hero = String(d.get("hero", "alp"))
 	adfree_until = float(d.get("adfree_until", 0.0))
 	adfree_progress = int(d.get("adfree_progress", 0))
+	sub_tier = int(d.get("sub_tier", 0))
+	sub_seen = float(d.get("sub_seen", 0.0))
 	# an existing save has seen the first battle already
 	tutorial_done = bool(d.get("tutorial_done", not d.get("stars", {}).is_empty()))
 	difficulty = String(d.get("difficulty", "normal"))
@@ -152,6 +162,40 @@ func adfree_left() -> float:
 
 func is_adfree() -> bool:
 	return adfree_left() > 0.0
+
+
+## The active subscription tier (0 = none). Google Play is asked at every start;
+## the last answer is trusted for a few days when the phone is offline.
+func sub() -> int:
+	if sub_tier <= 0:
+		return 0
+	return sub_tier if Time.get_unix_time_from_system() - sub_seen < SUB_GRACE else 0
+
+
+func set_sub(tier: int) -> void:
+	var changed_tier := tier != sub_tier
+	sub_tier = tier
+	sub_seen = Time.get_unix_time_from_system()
+	save()
+	if changed_tier:
+		Analytics.log_event("subscription", {"tier": tier})
+
+
+## No level-end ads: a subscriber, or inside a watched ad-free hour.
+func no_ads() -> bool:
+	return sub() >= SUB_ADFREE or is_adfree()
+
+
+func free_speed() -> bool:
+	return sub() >= SUB_ADFREE
+
+
+func star_heroes() -> bool:
+	return sub() >= SUB_HEROES
+
+
+func free_boost() -> bool:
+	return sub() >= SUB_FULL
 
 
 ## One ad of the ad-free series watched; true when it completed the hour.

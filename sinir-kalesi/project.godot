@@ -26,6 +26,7 @@ Analytics="*res://autoload/analytics.gd"
 Profile="*res://autoload/profile.gd"
 Sfx="*res://autoload/sfx.gd"
 AdService="*res://autoload/ad_service.gd"
+Billing="*res://autoload/billing.gd"
 
 [display]
 
@@ -37,8 +38,7 @@ window/handheld/orientation=4
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/admob/plugin.cfg")
-pointing/emulate_touch_from_mouse=true
+enabled=PackedStringArray("res://addons/admob/plugin.cfg", "res://addons/sk_billing/plugin.cfg")
 
 [physics]
 

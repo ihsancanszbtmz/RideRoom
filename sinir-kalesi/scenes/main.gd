@@ -10,6 +10,9 @@ var _bg: TextureRect
 func _ready() -> void:
 	Atlas.ensure()
 	RenderingServer.set_default_clear_color(Color("#120e0a"))
+	Billing.changed.connect(_on_billing_changed)
+	Billing.purchase_done.connect(_on_purchase_done)
+	Billing.purchase_failed.connect(_on_purchase_failed)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf":
@@ -101,16 +104,97 @@ func show_menu() -> void:
 	play.add_theme_font_size_override("font_size", 34)
 	play.custom_minimum_size = Vector2(420, 80)
 	_button(bb, "Komutanlar", func(): show_heroes("", show_menu), 420).name = "HeroesBtn"
-	_button(bb, "Kule Geliştirmeleri", func(): show_upgrades(show_menu), 420).name = "UpgradesBtn"
+	var ubm := _button(bb, "Kule Geliştirmeleri" + ("  (%d★ boşta)" % Profile.free_stars() if Profile.free_stars() > 0 else ""),
+			func(): show_upgrades(show_menu), 420)
+	ubm.name = "UpgradesBtn"
+	_attention(ubm, Profile.free_stars() > 0)
 	_button(bb, "Ayarlar", show_settings, 420)
 	for b in bb.get_children():
 		(b as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_adfree_button(root)
+	_sub_button(root)
 	_fade_in(root)
+
+
+## Unspent stars: the button glows gold and gently pulses so it is not missed.
+func _attention(b: Button, on: bool) -> void:
+	if not on:
+		return
+	b.add_theme_color_override("font_color", Color("#ffe48a"))
+	b.add_theme_color_override("font_hover_color", Color("#fff1b8"))
+	var sb := UiTheme.box(Color("#5a3f1c"), Color("#ffd75e"), 3, 6, 10)
+	sb.shadow_color = Color(1.0, 0.8, 0.25, 0.55)
+	sb.shadow_size = 10
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.pivot_offset = b.custom_minimum_size / 2
+	var tw := b.create_tween().set_loops()
+	tw.tween_property(b, "scale", Vector2.ONE * 1.04, 0.6).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(b, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_SINE)
+	var glow := create_tween().set_loops()
+	glow.bind_node(b)
+	glow.tween_property(sb, "shadow_size", 18, 0.6).set_trans(Tween.TRANS_SINE)
+	glow.tween_property(sb, "shadow_size", 8, 0.6).set_trans(Tween.TRANS_SINE)
+
+
+## Before a battle: unspent stars? Offer to spend them first.
+func _start_checked(n: int, heroic: bool) -> void:
+	var free := Profile.free_stars()
+	var any_buyable := false
+	for id in Profile.upgrade_tiers():
+		if Profile.can_buy_upgrade(id):
+			any_buyable = true
+	if free <= 0 or not any_buyable:
+		start_battle(n, heroic)
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	layer.name = "StarWarning"
+	ui_root.add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.theme = UiTheme.make_theme()
+	layer.add_child(dim)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.07, 0.05, 0.97), Color("#ffd75e"), 3, 10, 24))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	var si := TextureRect.new()
+	si.texture = Atlas.ui("ic_star")
+	si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	si.custom_minimum_size = Vector2(64, 64)
+	h.add_child(si)
+	h.add_child(UiTheme.title("%d YILDIZIN BOŞTA" % free, 40))
+	v.add_child(UiTheme.rich("Kullanabileceğin **%d yıldızın** var. **Kule Geliştirmeleri**'nde harcarsan kulelerin bu savaşta **daha güçlü** olur." % free,
+			23, 560.0))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	var spend := _button(row, "Yıldızları Harca", func():
+		layer.queue_free()
+		show_upgrades(func(): show_level(n)), 280)
+	spend.name = "SpendStars"
+	_attention(spend, true)
+	var go := _button(row, "Yine de Başla", func():
+		layer.queue_free()
+		start_battle(n, heroic), 280)
+	go.name = "StartAnyway"
 
 
 ## Bottom-right: watch six ads in a row for an hour without level-end ads.
 func _adfree_button(root: Control) -> void:
+	if Profile.sub() >= Profile.SUB_ADFREE:
+		return   # subscribers already play without level-end ads
 	var b := Button.new()
 	b.name = "AdFreeBtn"
 	b.add_theme_font_size_override("font_size", 20)
@@ -136,6 +220,30 @@ func _adfree_button(root: Control) -> void:
 	b.pressed.connect(func():
 		Sfx.play("click")
 		_adfree_chain(upd))
+
+
+## Bottom-left: the subscriptions. Gold and gently pulsing until one is taken.
+func _sub_button(root: Control) -> void:
+	var b := Button.new()
+	b.name = "SubBtn"
+	b.add_theme_font_size_override("font_size", 21)
+	b.custom_minimum_size = Vector2(330, 74)
+	b.icon = Atlas.ui("ic_star")
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", 40)
+	b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	b.offset_left = 20
+	b.offset_top = -92
+	b.offset_right = 350
+	b.offset_bottom = -18
+	var t := Profile.sub()
+	b.text = ("Abonelik: %s\nAktif" % Billing.NAMES[t - 1]) if t > 0 else "Abonelik\nReklamsız · Yıldızlı komutan"
+	root.add_child(b)
+	b.custom_minimum_size = Vector2(330, 74)
+	_attention(b, t < Profile.SUB_FULL)
+	b.pressed.connect(func():
+		Sfx.play("click")
+		show_subs(show_menu))
 
 
 ## Plays the ad-free series: each ad starts by itself a few seconds after the
@@ -335,7 +443,8 @@ func show_campaign() -> void:
 	bottom.offset_top = -84
 	bottom.offset_bottom = -12
 	root.add_child(bottom)
-	_button(bottom, "Kule Geliştirmeleri  (%d★ boşta)" % Profile.free_stars(), func(): show_upgrades(show_campaign), 420)
+	var ub := _button(bottom, "Kule Geliştirmeleri  (%d★ boşta)" % Profile.free_stars(), func(): show_upgrades(show_campaign), 420)
+	_attention(ub, Profile.free_stars() > 0)
 	var tmp := Battle.new(GameData.defs(), GameData.level(1), {}, 1, {"hero_xp": Profile.hero_xp, "hero": Profile.hero})
 	_button(bottom, "%s  ·  %d. seviye" % [tmp.hd["name"], tmp.hero_level], func(): show_heroes(Profile.hero, show_campaign), 360)
 	var diff: Dictionary = GameData.defs()["rules"]["difficulty"]
@@ -454,10 +563,10 @@ func show_level(n: int) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
-	var play := _button(row, "Savaş", func(): start_battle(n), 300)
+	var play := _button(row, "Savaş", func(): _start_checked(n, false), 300)
 	play.name = "Play%d" % n
 	var hr: Dictionary = defs["rules"]["heroic"]
-	var hb := _button(row, "Kahramanlık", func(): start_battle(n, true), 300)
+	var hb := _button(row, "Kahramanlık", func(): _start_checked(n, true), 300)
 	hb.name = "Heroic%d" % n
 	hb.disabled = not Profile.heroic_unlocked(n)
 	var note := UiTheme.label(("Kahramanlık: en zor %d dalga, tek can, +1 yıldız." % int(hr["waves"])) +
@@ -548,8 +657,9 @@ func show_heroes(id := "", back: Callable = Callable()) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
-	var tmp := Battle.new(defs, GameData.level(1), Profile.mods(), 1, {"hero": hero_view, "hero_xp": Profile.xp_of(hero_view)})
-	var nm := UiTheme.title(String(hd["name"]).to_upper(), 36, col.lerp(UiTheme.GOLD, 0.35))
+	var starred := Profile.star_heroes()
+	var tmp := Battle.new(defs, GameData.level(1), Profile.mods(), 1, {"hero": hero_view, "hero_xp": Profile.xp_of(hero_view), "hero_star": starred})
+	var nm := UiTheme.title(("★ " if starred else "") + String(hd["name"]).to_upper(), 36, col.lerp(UiTheme.GOLD, 0.35))
 	v.add_child(nm)
 	v.add_child(UiTheme.label("%s  ·  %s" % [hd["title"], "  ·  ".join(hd.get("tags", []))], 19, UiTheme.MUTED, UiTheme.bold_font()))
 	var story := UiTheme.label(String(hd.get("story", "")), 19, UiTheme.TEXT)
@@ -593,9 +703,13 @@ func show_heroes(id := "", back: Callable = Callable()) -> void:
 		var pips := "●".repeat(r) + "○".repeat(3 - r)
 		var at: Array = sk["at"]
 		var when := "seviye %s" % "/".join(at.map(func(x): return str(int(x))))
-		var line := "**%s**  %s   (%s, her %d sn)\n%s" % [sk["name"], pips, when, int(sk["every"]), sk["desc"]]
+		var line := "**%s**  %s   (%s · %d güç)\n%s" % [sk["name"], pips, when, int(tmp.hero_skill_cost(sid)), sk["desc"]]
 		var rt := UiTheme.rich(line, 18, 470.0, UiTheme.TEXT if r > 0 else UiTheme.MUTED)
 		v.add_child(rt)
+	if starred:
+		v.add_child(UiTheme.rich("**★ Yıldızlı komutan:** yetenekler yarı güçle dolar, **%d sn**'de doğar, altın efektler." % int(tmp.hero_respawn()), 17, 470.0, UiTheme.GREEN))
+	else:
+		v.add_child(UiTheme.rich("Yeniden doğma **%d sn**. **★ Yıldızlı** komutan (abonelik): yetenekler yarı güçle dolar, yarı sürede doğar." % int(tmp.hero_respawn()), 17, 470.0, UiTheme.MUTED))
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
@@ -705,6 +819,7 @@ func show_upgrades(back: Callable = Callable()) -> void:
 	var sc := ScrollContainer.new()
 	sc.name = "UpgradeScroll"
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.scroll_deadzone = 12
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sc.offset_left = 24
 	sc.offset_right = -24
@@ -719,7 +834,8 @@ func show_upgrades(back: Callable = Callable()) -> void:
 	for line in ups:
 		var u: Dictionary = ups[line]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 6))
+		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 5))
+		p.mouse_filter = Control.MOUSE_FILTER_PASS
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
 		p.add_child(h)
@@ -754,13 +870,29 @@ func show_upgrades(back: Callable = Callable()) -> void:
 		show_upgrades(), 380)
 
 
+var _card_styles := {}
+
+
 func _tier_card(tier: Dictionary) -> Control:
 	var id: String = tier["id"]
 	var have: bool = Profile.owned.get(id, false)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(250, 52)
+	b.custom_minimum_size = Vector2(250, 50)
 	b.clip_text = true
 	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_constant_override("line_spacing", -3)
+	b.mouse_filter = Control.MOUSE_FILTER_PASS   # a drag on a card scrolls the list
+	if _card_styles.is_empty():
+		var th := UiTheme.make_theme()
+		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var sb := (th.get_stylebox(st, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
+			sb.content_margin_top = 4
+			sb.content_margin_bottom = 4
+			sb.content_margin_left = 10
+			sb.content_margin_right = 10
+			_card_styles[st] = sb
+	for st in _card_styles:
+		b.add_theme_stylebox_override(st, _card_styles[st])
 	var stars := "★".repeat(int(tier["cost"]))
 	if have:
 		b.text = "✓ %s\n%s" % [tier["name"], tier["desc"]]
@@ -854,3 +986,149 @@ func _on_battle_exit(to: String) -> void:
 
 func battle() -> BattleScreen:
 	return screen as BattleScreen
+
+
+# ---------------------------------------------------------------- subscriptions
+
+const SUB_PERKS := [
+	["Reklamsız oyun: bölüm sonu reklamı yok", "**2× hız** reklamsız, sınırsız", "Abonelik süresince geçerli"],
+	["Reklamsız'ın hepsi", "**Yıldızlı komutanlar**: yetenekler yarı güçle dolar (**50 / 75**)",
+		"Komutan **yarı sürede** doğar (20 sn → 10 sn)", "Altın aura, altın iz ve daha büyük yetenek efektleri"],
+	["Yıldızlı Komutan'ın hepsi", "**GÜÇ** (alevli Ok Yağmuru / 4 kişilik Destek) **reklamsız**",
+		"Savaş başına 3 güçlendirme, hiç reklam yok"],
+]
+
+var _subs_back := Callable()
+var _subs_msg := ""
+
+
+func show_subs(back: Callable = Callable()) -> void:
+	if back.is_valid():
+		_subs_back = back
+	elif not _subs_back.is_valid():
+		_subs_back = show_menu
+	_clear()
+	var root := _ui()
+	root.name = "SubsScreen"
+	_top_bar(root, "ABONELİK", func():
+		var b := _subs_back
+		_subs_back = Callable()
+		b.call())
+	var row := HBoxContainer.new()
+	row.name = "SubCards"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 20
+	row.offset_right = -20
+	row.offset_top = 96
+	row.offset_bottom = -150
+	root.add_child(row)
+	var cur := Profile.sub()
+	for t in [1, 2, 3]:
+		row.add_child(_sub_card(t, cur))
+	var foot := VBoxContainer.new()
+	foot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	foot.offset_top = -144
+	foot.offset_bottom = -10
+	foot.offset_left = 30
+	foot.offset_right = -30
+	foot.add_theme_constant_override("separation", 6)
+	root.add_child(foot)
+	var msg := UiTheme.outlined(UiTheme.label(_subs_msg, 20, UiTheme.GREEN if _subs_msg.begins_with("Teşekkür") else UiTheme.GOLD, UiTheme.bold_font()), 5)
+	msg.name = "SubMsg"
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	foot.add_child(msg)
+	var legal := UiTheme.label("Abonelik her ay otomatik yenilenir ve Google Play hesabından ödenir. İstediğin zaman Google Play → Ödemeler ve abonelikler'den iptal edebilirsin; ödenen ay sonuna kadar avantajlar sürer. Ödüllü reklamlar (Dondur, İkinci Şans, Eğitim) isteğe bağlı kalır.", 16, UiTheme.MUTED)
+	legal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	legal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	foot.add_child(legal)
+	var bs := HBoxContainer.new()
+	bs.alignment = BoxContainer.ALIGNMENT_CENTER
+	bs.add_theme_constant_override("separation", 14)
+	foot.add_child(bs)
+	var rs := _button(bs, "Satın alımları geri yükle", func():
+		_subs_msg = "Google Play'den kontrol ediliyor…"
+		Billing.refresh()
+		show_subs(), 330)
+	rs.name = "SubRestore"
+	rs.custom_minimum_size.y = 52
+	var mg := _button(bs, "Aboneliği yönet / iptal et", func(): Billing.manage(), 330)
+	mg.name = "SubManage"
+	mg.custom_minimum_size.y = 52
+	mg.disabled = cur <= 0
+	_fade_in(root)
+
+
+func _sub_card(t: int, cur: int) -> Control:
+	var pc := PanelContainer.new()
+	pc.name = "SubCard%d" % t
+	pc.custom_minimum_size = Vector2(380, 0)
+	var best := t == Profile.SUB_FULL
+	var active := t == cur
+	var border := UiTheme.GREEN if active else (Color("#ffd75e") if best else UiTheme.BRONZE)
+	var sb := UiTheme.box(Color("#2a1d12") if not best else Color("#3a2914"), border, 3 if (active or best) else 2, 8, 14)
+	if best:
+		sb.shadow_color = Color(1.0, 0.8, 0.25, 0.35)
+		sb.shadow_size = 10
+	pc.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	pc.add_child(v)
+	var hd := HBoxContainer.new()
+	hd.add_theme_constant_override("separation", 4)
+	v.add_child(hd)
+	for i in t:
+		var st := TextureRect.new()
+		st.texture = Atlas.ui("ic_star")
+		st.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		st.custom_minimum_size = Vector2(26, 26)
+		hd.add_child(st)
+	var nm := UiTheme.label(" " + String(Billing.NAMES[t - 1]).to_upper(), 24, UiTheme.GOLD, UiTheme.bold_font())
+	hd.add_child(nm)
+	if best:
+		var tag := UiTheme.label("  EN İYİ", 16, Color("#ffe48a"), UiTheme.bold_font())
+		hd.add_child(tag)
+	var pr := UiTheme.outlined(UiTheme.title(Billing.price(t), 34, UiTheme.TEXT), 6)
+	pr.name = "SubPrice%d" % t
+	v.add_child(pr)
+	var lines := ""
+	for f in SUB_PERKS[t - 1]:
+		lines += "• %s\n" % f
+	var rt := UiTheme.rich(lines.strip_edges(), 20, 350.0)
+	rt.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(rt)
+	var b := Button.new()
+	b.name = "SubBuy%d" % t
+	b.custom_minimum_size = Vector2(0, 58)
+	b.add_theme_font_size_override("font_size", 22)
+	if active:
+		b.text = "✓  Aktif plan"
+		b.disabled = true
+	elif cur > 0:
+		b.text = "Bu plana geç" + ("  ↑" if t > cur else "  ↓")
+	else:
+		b.text = "Abone ol"
+	if best and not active:
+		_attention(b, true)
+	b.pressed.connect(func():
+		Sfx.play("click")
+		_subs_msg = ""
+		Billing.subscribe(t))
+	v.add_child(b)
+	return pc
+
+
+func _on_billing_changed() -> void:
+	if ui_root != null and ui_root.find_child("SubsScreen", true, false) != null:
+		show_subs()
+
+
+func _on_purchase_done(tier: int) -> void:
+	_subs_msg = "Teşekkürler! %s aboneliğin aktif." % Billing.NAMES[tier - 1]
+	Sfx.play("victory")
+
+
+func _on_purchase_failed(msg: String) -> void:
+	_subs_msg = msg
+	_on_billing_changed()

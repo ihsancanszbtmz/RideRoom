@@ -62,7 +62,7 @@ func show_rewarded(placement: String, on_reward: Callable) -> void:
 ## Bölüm sonu geçiş reklamı. Reklamsız saat açıksa ya da reklam hazır değilse
 ## on_done hemen çağrılır. Oyun akışını hiçbir zaman kilitlemez.
 func show_interstitial(on_done: Callable) -> void:
-	if showing or Profile.is_adfree():
+	if showing or Profile.no_ads():
 		on_done.call_deferred()
 		return
 	showing = true

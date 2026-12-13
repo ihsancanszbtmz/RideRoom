@@ -10,6 +10,8 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
   Komutan İhsan (yakın dövüş; Savaş Narası, Kalkan Duruşu), Avcı Hilal (okçu, uçanları vurur; Delici Ok, Ok Fırtınası),
   Bilge Kerem (büyücü; Zincir Yıldırım, Buz Halkası), Şifacı Elif (yakındaki yaralı dostu iyileştirir, yoksa saldırır; Şifa Halkası, Diriliş).
   Hilal 2., Kerem 4., Elif 6. bölüm kazanılınca katılır. Ana menüde **Komutanlar** ekranı: portre, seviye çubuğu, yetenekler, seçim ve reklamla eğitim (+600 deneyim).
+- Komutan yetenekleri güçle dolar: verdiği hasarın %35'i (iyileştirdiği can ve aldığı hasarın yarısı da sayılır) her yeteneğin kendi sayacına eklenir. 1. yetenek 100, 2. yetenek 150 güç ister. Komutanın üstündeki çubuk hazır olmaya en yakın yeteneği gösterir (solda simgesi); dolunca kırmızı parlar ve yanıp söner.
+- Komutan gücü III. seviye bir kuleye denk tutulur: Hilal bir vuruşta 15-24 (III. seviye okçu kulesi: 3 okçu × 5-8), İhsan 18-32, Kerem 38-66 büyü, Elif 20-36 kutsal hasar; her seviye biraz daha ekler. Komutanın okunun/büyüsünün izi ve kılıç savuruşunun parlayan yayı kule saldırılarından ayrı görünür, hasar sayıları daha büyük yazılır.
 - Düşman yetenekleri: kaçınma, yenilenme, ikiye/üçe bölünme, yer altından geçme, iskelet diriltme, sapanla askere ateş, öfkelenme, kuleyi kaya ile susturma, ışınlanma, savaş narası.
 - Modlar: zorluk (Acemi / Asker / Usta), Kahramanlık (3★ alınan bölümde; tek can, son 6 dalga, +1 yıldız). Yeni düşmanla ilk karşılaşmada oyun durur ve bilgi kartı çıkar (resmi, zayıf yönü kalın yazılı); düşmana dokununca bilgisi çıkar. İlk bölümde 6 adımlık eğitim.
 - III. seviyedeki her kule iki uzmanlaşmadan birine evrilir (`data/defs.json` → `branches`):
@@ -18,6 +20,8 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Komutan seçiliyken dokunulan her yere gider (kule ya da inşa alanı olsa bile), hedefte mor bayrak çıkar. Kışla toplanma yeri menzil dışına verilirse menzildeki en yakın yol noktasına düzeltilir (mavi bayrak). Bayraklar birlik varınca kalkar.
 - Harita iki parmakla yakınlaştırılır, tek parmakla kaydırılır (fareyle: tekerlek + sürükle).
 - Reklamlı güçler (isteğe bağlı): **Güçlendir** — sıradaki Ok Yağmuru alevli yağar ya da sıradaki Destek 4 asker getirir (hangisi önce kullanılırsa; diğeri için yeni reklam). **Buz Nefesi** — bütün düşmanlar birkaç saniye donar, kuleler vurmaya devam eder.
+- Kule halkası: boş alanda sol üstte kırmızı X menüyü kapatır; bir seçim onay bekliyorken (yeşil tik) yanındaki kırmızı X seçimi geri alır.
+- Boşta yıldız varken savaşa başlanırsa uyarı çıkar (Yıldızları Harca / Yine de Başla); Kule Geliştirmeleri düğmesi boşta yıldız varken parlar.
 - Kule geliştirmeleri: 7 dal (4 kule, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★), sırayla açılır, her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
 - Durum etkileri: yanma, yavaşlama, zehir (zırh aşındırır), kanama, sersemletme, yanan zemin.
 - Her vuruşun gerçek hasarı düşmanın üstünde, kaynağının renginde sayı olarak çıkar; süreli hasar yarım saniyede bir toplanır, yoğun ateşte bir düşmandaki sayılar birleşir.
@@ -26,6 +30,13 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Sanat betikleri: `tools/art_lib.py` (çizim çekirdeği), `sprites_towers.py`, `sprites_units.py` (dost birlikler), `sprites_enemies.py` ve `sprites_enemies2.py` (düşmanlar: yürüme, saldırı, sarsılma kareleri), `sprites_fx.py`, `sprites_world.py`, `make_maps.py`.
 - Görseller, haritalar, sesler ve müzik `tools/` altındaki Python betikleriyle üretilir (numpy + Pillow + ffmpeg).
 - Reklamlar: isteğe bağlı ödüllü reklamlar ve bölüm sonunda (Ana Sayfa / Tekrar Dene'ye basınca) bir geçiş reklamı. Ana menüdeki "Reklam izle, 1 saat reklamsız oyna" düğmesi 6 ödüllü reklamı arka arkaya, kendiliğinden başlatır; sonuncudan sonra 1 saat geçiş reklamı çıkmaz (yarıda kalırsa ilerleme saklanır). Şu an Google test kimlikleri kullanılır.
+- Abonelik (aylık, Google Play): `autoload/billing.gd`, Android köprüsü `addons/sk_billing` (kaynağı `tools/android-billing`, `build.sh` ile Gradle'sız derlenir; dışa aktarmada `com.android.billingclient:billing:8.0.0` eklenir).
+  - **Reklamsız** (`sk_reklamsiz`, 50 TL): bölüm sonu reklamı yok, 2× hız reklamsız ve sınırsız.
+  - **Yıldızlı Komutan** (`sk_komutan`, 100 TL): + yetenekler yarı güçle dolar (50 / 75), komutan yarı sürede doğar (20 sn → 10 sn), altın aura / iz / yetenek efektleri.
+  - **Sınır Beyi** (`sk_sinir_beyi`, 150 TL): + GÜÇ (alevli Ok Yağmuru / 4 kişilik Destek) reklamsız.
+  - Abonesiz oyuncu 2× hızı her savaşta bir kısa ödüllü reklamla açar (reklam yoksa ücretsiz açılır). Abonelik Google Play'den her açılışta okunur; çevrimdışıyken son durum 3 gün geçerli sayılır. Satın alımlar uygulama içinde onaylanır (acknowledge); sunucu tarafı doğrulama henüz yok.
+  - Play Console'da yapılacaklar: bu üç ürün kimliğiyle üç abonelik, her birinde aylık otomatik yenilenen bir temel plan ve fiyat; test için lisans test kullanıcısı. Uygulama Play'e yüklenmeden ürünler listelenmez (oyun bu durumda yedek fiyatları gösterir).
+- Komutanların yeniden doğma süresi 20 sn (Kerem 22 sn); yıldızlıysa yarısı.
 - Kayıt `user://sinir_kalesi.json` içinde; oyundan çıkıp girince ilerleme korunur (`tests/test_save.gd`).
 
 ## Komutlar

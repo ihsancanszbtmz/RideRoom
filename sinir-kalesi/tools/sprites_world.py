@@ -619,6 +619,36 @@ def ic_check(c):
     c.line([(-11, 1), (-3, 9), (12, -9)], rgb("#9fca7c"), 4.0)
 
 
+def ic_cross(c):
+    red = rgb("#e0553f")
+    c.line([(-10, -10), (10, 10)], rgb("#3a120c"), 6.5)
+    c.line([(10, -10), (-10, 10)], rgb("#3a120c"), 6.5)
+    c.line([(-10, -10), (10, 10)], red, 4.2)
+    c.line([(10, -10), (-10, 10)], red, 4.2)
+
+
+def ic_heal(c):
+    g = rgb("#7fd36a")
+    c.shaded_poly([(-4, -13), (4, -13), (4, -4), (13, -4), (13, 4), (4, 4), (4, 13), (-4, 13), (-4, 4), (-13, 4),
+                   (-13, -4), (-4, -4)], g, dark=0.5, light=1.3, ew=0.7)
+
+
+def ic_revive(c):
+    gold = rgb("#ffe08a")
+    for a in np.linspace(math.pi * 1.1, math.pi * 1.9, 5):
+        c.line([(math.cos(a) * 7, 4 + math.sin(a) * 7), (math.cos(a) * 15, 4 + math.sin(a) * 15)], gold, 1.8)
+    c.shaded_poly([(-3, 14), (3, 14), (3, 0), (8, 0), (0, -9), (-8, 0), (-3, 0)], gold, dark=0.55, light=1.25, ew=0.5)
+
+
+def ic_pierce(c):
+    c.line([(-15, 11), (9, -7)], rgb("#ffe7a8"), 2.6)
+    c.poly([(14, -11), (4, -9), (9, -2)], rgb("#fff4d0"))
+    c.line([(-15, 11), (-11, 4)], rgb("#9fca7c"), 1.8)
+    c.line([(-15, 11), (-8, 10)], rgb("#9fca7c"), 1.8)
+    for k in (-6, 0, 6):
+        c.line([(k - 6, k + 3), (k - 10, k + 9)], rgb("#ffd36a"), 1.0)
+
+
 def ic_play(c):
     c.shaded_poly([(-8, -13), (13, 0), (-8, 13)], ICON_FG, ew=0.4)
 
@@ -675,6 +705,7 @@ ICONS = {
     "ic_gold": ic_gold, "ic_wave": ic_wave, "ic_star": ic_star, "ic_star_empty": lambda c: ic_star(c, False),
     "ic_rain": ic_rain, "ic_reinforce": ic_reinforce, "ic_hero": ic_hero, "ic_pause": ic_pause,
     "ic_speed1": ic_speed, "ic_speed2": lambda c: ic_speed(c, True), "ic_horn": ic_horn, "ic_check": ic_check,
+    "ic_cross": ic_cross, "ic_heal": ic_heal, "ic_revive": ic_revive, "ic_pierce": ic_pierce,
     "ic_play": ic_play, "ic_back": ic_back, "ic_retry": ic_retry, "ic_map": ic_map, "ic_gear": ic_gear, "ic_ad": ic_ad,
 }
 

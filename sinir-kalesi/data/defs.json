@@ -1338,7 +1338,8 @@
    15000,
    20000
   ],
-  "hero_xp_rate": 0.3
+  "hero_xp_rate": 0.3,
+  "hero_power_rate": 0.35
  },
  "upgrades": {
   "archer": {
@@ -1450,7 +1451,7 @@
     {
      "id": "fort_cd",
      "name": "Hızlı Ulaklar",
-     "desc": "Yetenek bekleme süresi -%20",
+     "desc": "Ok Yağmuru ve Takviye beklemesi -%20",
      "cost": 2
     },
     {
@@ -1513,20 +1514,20 @@
  "heroes": {
   "alp": {
    "name": "Komutan İhsan",
-   "hp": 280,
+   "hp": 340,
    "dmg": [
-    11,
-    17
+    18,
+    32
    ],
    "rate": 0.9,
    "armor": 0.35,
    "speed": 95,
    "regen": 7.0,
-   "respawn": 14.0,
+   "respawn": 20,
    "engage": 72,
    "grow": {
-    "hp": 22,
-    "dmg": 1.6,
+    "hp": 26,
+    "dmg": 2.0,
     "armor": 0.015
    },
    "skills": {
@@ -1537,7 +1538,6 @@
       5,
       8
      ],
-     "every": 15.0,
      "r": 120,
      "heal": [
       30,
@@ -1550,7 +1550,9 @@
       0.45
      ],
      "t": 6.0,
-     "desc": "Yakındaki askerleri **iyileştirir** ve hasarlarını **artırır**."
+     "desc": "Yakındaki askerleri **iyileştirir** ve hasarlarını **artırır**.",
+     "cost": 100,
+     "icon": "ic_horn"
     },
     "bulwark": {
      "name": "Kalkan Duruşu",
@@ -1559,7 +1561,6 @@
       7,
       10
      ],
-     "every": 18.0,
      "absorb": [
       80,
       140,
@@ -1567,7 +1568,9 @@
      ],
      "t": 8.0,
      "reflect": 0.3,
-     "desc": "Canı azalınca kalkan kaldırır; darbeleri **emer** ve **geri yansıtır**."
+     "desc": "Canı azalınca kalkan kaldırır; darbeleri **emer** ve **geri yansıtır**.",
+     "cost": 150,
+     "icon": "ic_steel_wall"
     }
    },
    "title": "Komutan",
@@ -1580,7 +1583,8 @@
     "Düşmanı durdurur",
     "Dayanıklı"
    ],
-   "unlock": 0
+   "unlock": 0,
+   "xp_mul": 0.8
   },
   "sena": {
    "name": "Avcı Hilal",
@@ -1596,14 +1600,14 @@
    ],
    "hp": 210,
    "dmg": [
-    5,
-    8
+    15,
+    24
    ],
-   "rate": 0.75,
+   "rate": 1.0,
    "armor": 0.15,
    "speed": 105,
    "regen": 6.0,
-   "respawn": 14.0,
+   "respawn": 20,
    "engage": 0,
    "range": 175,
    "air": true,
@@ -1611,7 +1615,7 @@
    "dtype": "phys",
    "grow": {
     "hp": 14,
-    "dmg": 0.65,
+    "dmg": 1.6,
     "armor": 0.01
    },
    "skills": {
@@ -1622,13 +1626,14 @@
       5,
       8
      ],
-     "every": 8.0,
      "dmg": [
-      46,
-      72,
-      104
+      90,
+      140,
+      200
      ],
-     "desc": "Menzildeki **en güçlü** düşmana dev bir ok atar; **zırh işlemez** (gerçek hasar)."
+     "desc": "Menzildeki **en güçlü** düşmana dev bir ok atar; **zırh işlemez** (gerçek hasar).",
+     "cost": 100,
+     "icon": "ic_pierce"
     },
     "volley": {
      "name": "Ok Fırtınası",
@@ -1637,23 +1642,24 @@
       7,
       10
      ],
-     "every": 13.0,
      "n": [
       8,
       12,
       16
      ],
      "dmg": [
-      8,
-      10,
-      13
+      14,
+      18,
+      22
      ],
      "r": 70,
-     "desc": "En kalabalık düşman grubunun üstüne **ok yağdırır**."
+     "desc": "En kalabalık düşman grubunun üstüne **ok yağdırır**.",
+     "cost": 150,
+     "icon": "ic_rain"
     }
    },
    "unlock": 2,
-   "xp_mul": 0.6
+   "xp_mul": 0.42
   },
   "kerem": {
    "name": "Bilge Kerem",
@@ -1669,14 +1675,14 @@
    ],
    "hp": 190,
    "dmg": [
-    7,
-    11
+    38,
+    66
    ],
-   "rate": 1.35,
+   "rate": 1.9,
    "armor": 0.1,
    "speed": 90,
    "regen": 5.0,
-   "respawn": 16.0,
+   "respawn": 22,
    "engage": 0,
    "range": 160,
    "air": true,
@@ -1684,7 +1690,7 @@
    "dtype": "magic",
    "grow": {
     "hp": 12,
-    "dmg": 0.8,
+    "dmg": 3.5,
     "armor": 0.01
    },
    "skills": {
@@ -1695,18 +1701,19 @@
       5,
       8
      ],
-     "every": 9.0,
      "jumps": [
       3,
       4,
       5
      ],
      "dmg": [
-      22,
-      32,
-      45
+      55,
+      80,
+      110
      ],
-     "desc": "Düşmandan düşmana **sıçrayan yıldırım** (büyü hasarı)."
+     "desc": "Düşmandan düşmana **sıçrayan yıldırım** (büyü hasarı).",
+     "cost": 100,
+     "icon": "ic_storm"
     },
     "frost": {
      "name": "Buz Halkası",
@@ -1715,23 +1722,24 @@
       7,
       10
      ],
-     "every": 15.0,
      "r": 100,
      "dmg": [
-      12,
-      20,
-      30
+      35,
+      55,
+      80
      ],
      "stun": [
       0.8,
       1.2,
       1.6
      ],
-     "desc": "Çevresindeki düşmanları **dondurur** ve hasar verir."
+     "desc": "Çevresindeki düşmanları **dondurur** ve hasar verir.",
+     "cost": 150,
+     "icon": "ic_frost"
     }
    },
    "unlock": 4,
-   "xp_mul": 0.6
+   "xp_mul": 0.38
   },
   "ayla": {
    "name": "Şifacı Elif",
@@ -1747,14 +1755,14 @@
    ],
    "hp": 240,
    "dmg": [
-    7,
-    11
+    20,
+    36
    ],
-   "rate": 1.1,
+   "rate": 1.6,
    "armor": 0.2,
    "speed": 95,
    "regen": 8.0,
-   "respawn": 14.0,
+   "respawn": 20,
    "engage": 0,
    "range": 150,
    "air": true,
@@ -1769,7 +1777,7 @@
    },
    "grow": {
     "hp": 16,
-    "dmg": 0.8,
+    "dmg": 2.0,
     "armor": 0.012
    },
    "skills": {
@@ -1780,7 +1788,6 @@
       5,
       8
      ],
-     "every": 12.0,
      "r": 140,
      "heal": [
       50,
@@ -1789,7 +1796,9 @@
      ],
      "buff": 0.15,
      "t": 5.0,
-     "desc": "Çevresindeki **bütün dostları iyileştirir** ve kısa süre **güçlendirir**."
+     "desc": "Çevresindeki **bütün dostları iyileştirir** ve kısa süre **güçlendirir**.",
+     "cost": 100,
+     "icon": "ic_heal"
     },
     "revive": {
      "name": "Diriliş",
@@ -1798,18 +1807,19 @@
       7,
       10
      ],
-     "every": 20.0,
      "r": 230,
      "hp": [
       0.5,
       0.75,
       1.0
      ],
-     "desc": "Yakında düşmüş askerleri **anında diriltir**."
+     "desc": "Yakında düşmüş askerleri **anında diriltir**.",
+     "cost": 150,
+     "icon": "ic_revive"
     }
    },
    "unlock": 6,
-   "xp_mul": 0.85
+   "xp_mul": 0.6
   }
  }
 }

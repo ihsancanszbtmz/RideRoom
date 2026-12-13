@@ -19,6 +19,7 @@ var world: Node2D
 var world_ui: Control
 var hud: CanvasLayer
 var speed := 1
+var speed_unlocked := false   # the 2x ad was watched in this battle
 var bot: BattleBot = null
 var finished := false
 
@@ -70,7 +71,8 @@ func setup(n: int, p_heroic := false) -> void:
 	level_n = n
 	heroic = p_heroic
 	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi(),
-			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp, "hero": Profile.hero})
+			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp, "hero": Profile.hero,
+			"hero_star": Profile.star_heroes()})
 	Atlas.ensure()
 	world = Node2D.new()
 	add_child(world)
@@ -501,7 +503,7 @@ func _open_spot(si: int) -> void:
 	view.selected_spot = si
 	Sfx.play("open")
 	var c := battle.spots[si] + Vector2(0, -14)
-	c.x = clampf(c.x, 96, WORLD.x - 96)
+	c.x = clampf(c.x, 130, WORLD.x - 96)
 	c.y = clampf(c.y, 150, WORLD.y - 90)
 	_ring = Control.new()
 	_ring.position = c
@@ -547,7 +549,42 @@ func _open_spot(si: int) -> void:
 			var rally := _ring_button("ic_rally", "", "rally", Vector2(-RING_R, 0))
 			rally.tapped.connect(_on_tower_btn)
 		_show_tower_info(t, false)
+	var close := MedalButton.new().setup("ic_cross", 44.0, "", "close")
+	close.name = "RingClose"
+	close.position = Vector2(-RING_R * 1.25, -RING_R * 1.2) - Vector2(22, 22)
+	close.tapped.connect(func(_b):
+		Sfx.play("click")
+		_close_menus())
+	_ring.add_child(close)
 	_update_ring()
+
+
+## A choice is armed (green tick): a small red X beside it takes the tap back.
+func _arm_undo(b: MedalButton) -> void:
+	var old := _ring.get_node_or_null("RingUndo") if _ring != null else null
+	if old != null:
+		old.queue_free()
+		old.name = "RingUndoOld"
+	if _ring == null:
+		return
+	var u := MedalButton.new().setup("ic_cross", 40.0, "", "undo")
+	u.name = "RingUndo"
+	var rc := _ring.get_node_or_null("RingClose") as Control
+	if rc != null:
+		rc.visible = false   # one red X at a time: while a choice is armed it means "take it back"
+	u.position = b.position + Vector2(48, -18)
+	u.scale = Vector2.ONE * 0.3
+	u.tapped.connect(func(_b): _undo_preview())
+	_ring.add_child(u)
+	u.create_tween().tween_property(u, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK)
+
+
+func _undo_preview() -> void:
+	if _sel_spot < 0:
+		return
+	Sfx.play("click")
+	var si := _sel_spot
+	_open_spot(si)
 
 
 func _ring_button(icon: String, cap: String, key: String, off: Vector2) -> MedalButton:
@@ -591,6 +628,7 @@ func _on_build_btn(b: MedalButton) -> void:
 			o.set_selected(o == b)
 			o.icon_rect.texture = Atlas.ui(KIND_ICON[o.key] if o != b else "ic_check")
 		Sfx.play("click")
+		_arm_undo(b)
 		var td: Dictionary = battle.defs["towers"][kind]
 		_show_info("%s  ·  %d altın" % [td["name"], td["cost"][0]], "%s\n%s" % [td["desc"], _stats_line(kind, 0)])
 		return
@@ -624,6 +662,7 @@ func _on_tower_btn(b: MedalButton) -> void:
 			if _preview != "upgrade":
 				_preview = "upgrade"
 				_mark(b)
+				_arm_undo(b)
 				_show_tower_info(t, true)
 				Sfx.play("click")
 				return
@@ -641,6 +680,7 @@ func _on_tower_btn(b: MedalButton) -> void:
 					if o.key.begins_with("evo:"):
 						o.icon_rect.texture = Atlas.ui("ic_check" if o == b else "ic_" + o.key.substr(4))
 				Sfx.play("click")
+				_arm_undo(b)
 				var bd: Dictionary = battle.defs["towers"][t.kind]["branches"][br]
 				_show_info("%s  ·  %d altın" % [bd["name"], bd["cost"]], "%s\n%s" % [bd["desc"], _branch_line(t.kind, bd)])
 				return
@@ -665,6 +705,7 @@ func _on_tower_btn(b: MedalButton) -> void:
 						var oi := int(o.key.substr(6))
 						o.icon_rect.texture = Atlas.ui("ic_check" if o == b else "ic_" + String(battle.skill_defs(t)[oi]["id"]))
 				Sfx.play("click")
+				_arm_undo(b)
 				var rk := battle.skill_rank(t, sd["id"])
 				_show_info("%s %s  ·  %d altın" % [sd["name"], ["I", "II", "III"][rk], battle.skill_cost(t, i)],
 						"%s\nŞu an: %d / 3. Onaylamak için tekrar dokun." % [sd["desc"], rk])
@@ -679,6 +720,7 @@ func _on_tower_btn(b: MedalButton) -> void:
 			if _preview != "sell":
 				_preview = "sell"
 				_mark(b)
+				_arm_undo(b)
 				Sfx.play("click")
 				_show_info("Kuleyi sat", "Onaylamak için tekrar dokun: +%d altın." % battle.sell_value(t))
 				return
@@ -709,8 +751,14 @@ func _stats_line(kind: String, lvl: int) -> String:
 			return "Asker canı %d  ·  hasar %d-%d  ·  menzil %d" % [td["soldier_hp"][lvl], td["soldier_dmg"][lvl][0],
 					td["soldier_dmg"][lvl][1], td["range"][lvl]]
 		_:
-			var dps := (float(td["dmg"][lvl][0]) + float(td["dmg"][lvl][1])) / 2.0 / float(td["rate"][lvl])
-			return "Hasar %d-%d  ·  saniyede %.1f  ·  menzil %d" % [td["dmg"][lvl][0], td["dmg"][lvl][1], dps,
+			var n := 1
+			if td.has("archers"):
+				n = int(td["archers"][lvl])
+			elif td.has("shots"):
+				n = int(td["shots"][lvl])
+			var dps := (float(td["dmg"][lvl][0]) + float(td["dmg"][lvl][1])) / 2.0 / float(td["rate"][lvl]) * n
+			var who := (" × %d okçu" % n) if td.has("archers") and n > 1 else ((" × %d gülle" % n) if n > 1 else "")
+			return "Hasar %d-%d%s  ·  saniyede %.0f hasar  ·  menzil %d" % [td["dmg"][lvl][0], td["dmg"][lvl][1], who, dps,
 					td["range"][lvl]]
 
 
@@ -827,7 +875,7 @@ func _build_hud() -> void:
 	gap.custom_minimum_size = Vector2(6, 0)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bl.add_child(gap)
-	btn_boost = MedalButton.new().setup("ic_ad", 66.0, "GÜÇ")
+	btn_boost = MedalButton.new().setup("ic_rain" if Profile.free_boost() else "ic_ad", 66.0, "GÜÇ")
 	btn_boost.tapped.connect(func(_b): _on_boost())
 	bl.add_child(btn_boost)
 	btn_freeze = MedalButton.new().setup("ic_frost", 66.0, "DONDUR")
@@ -911,7 +959,7 @@ func _refresh_hud() -> void:
 	var glow := Color(1.35, 0.95, 0.6) if boosted and fmod(view.time, 1.0) < 0.6 else Color.WHITE
 	btn_rain.icon_rect.self_modulate = glow
 	btn_reinf.icon_rect.self_modulate = glow
-	btn_boost.set_usable(battle.can_add_boost() and AdService.can_show("boost"))
+	btn_boost.set_usable(battle.can_add_boost() and (Profile.free_boost() or AdService.can_show("boost")))
 	btn_boost.caption.text = "HAZIR" if boosted else "GÜÇ"
 	btn_freeze.set_usable(battle.can_freeze() and AdService.can_show("freeze"))
 	var h := battle.hero
@@ -919,7 +967,7 @@ func _refresh_hud() -> void:
 		btn_hero.cooldown.value = 0.0
 		btn_hero.caption.text = "Sv. %d" % battle.hero_level
 	else:
-		btn_hero.cooldown.value = h.respawn_t / float(battle.hd["respawn"])
+		btn_hero.cooldown.value = h.respawn_t / battle.hero_respawn()
 		btn_hero.caption.text = str(ceili(h.respawn_t))
 	btn_hero.set_selected(_hero_sel)
 	var can := battle.can_call_wave() and not finished
@@ -1007,6 +1055,12 @@ func _on_boost() -> void:
 		Sfx.play("deny")
 		_show_info("Güçlendir", "Savaş başlayınca kullanılabilir." if battle.state == Battle.State.PREP else "Bu savaştaki güçlendirmeler bitti.")
 		return
+	if Profile.free_boost():   # Sınır Beyi subscribers: no ad
+		if battle.add_boost():
+			Sfx.play("upgrade")
+			_handle_events()
+			_show_info("Güçlendirme hazır (abonelik)", "Sıradaki Ok Yağmuru alevli yağar YA DA sıradaki Destek 4 asker getirir. Hangisini önce kullanırsan.")
+		return
 	if not AdService.can_show("boost"):
 		Sfx.play("deny")
 		_show_info("Güçlendir", "Şu an reklam yok, biraz sonra tekrar dene.")
@@ -1036,7 +1090,16 @@ func _on_freeze() -> void:
 			_handle_events())
 
 
+## 2x speed: subscribers always; everyone else after one short ad per battle
+## (if no ad can be shown, it is simply given).
 func _toggle_speed() -> void:
+	if speed == 1 and not speed_unlocked and not Profile.free_speed() and AdService.can_show("speed"):
+		AdService.show_rewarded("speed", func():
+			speed_unlocked = true
+			_toggle_speed()
+			_show_info("2× hız açık", "Bu savaş boyunca istediğin gibi aç kapa. Abonelikte 2× hız her zaman reklamsız."))
+		return
+	speed_unlocked = true
 	speed = 2 if speed == 1 else 1
 	btn_speed.icon_rect.texture = Atlas.ui("ic_speed2" if speed == 2 else "ic_speed1")
 	Sfx.play("click")
@@ -1230,7 +1293,11 @@ var _leaving := false
 
 
 func _adfree_note(v: Container) -> void:
-	if Profile.is_adfree():
+	if Profile.sub() > 0:
+		var ls := UiTheme.label("★ Abonelik: reklamsız", 18, UiTheme.GREEN)
+		ls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(ls)
+	elif Profile.is_adfree():
 		var l := UiTheme.label("Reklamsız oyun: %d dk kaldı" % ceili(Profile.adfree_left() / 60.0), 18, UiTheme.GREEN)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)

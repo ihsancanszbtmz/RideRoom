@@ -117,6 +117,11 @@ func _capture(dir: String) -> void:
 	main.show_upgrades(main.show_menu)
 	await _wait(0.5)
 	await _shot(dir, "02f_upgrades")
+	main.show_level(2)
+	await _wait(0.4)
+	await _press(main.find_child("Play2", true, false))
+	await _wait(0.5)
+	await _shot(dir, "02i_star_warning")
 	# the first battle's tutorial and an enemy card
 	Profile.tutorial_done = false
 	main.start_battle(1)
@@ -146,6 +151,27 @@ func _capture(dir: String) -> void:
 			break
 	await _wait(0.4)
 	await _shot(dir, "05_build_menu")
+	if not bs._ring_btns.is_empty():
+		await _press(bs._ring_btns[0])
+		await _wait(0.3)
+		await _shot(dir, "05b_confirm_undo")
+		var ub: MedalButton = bs._ring.get_node_or_null("RingUndo") if bs._ring != null else null
+		if ub != null:
+			await _press(ub)
+			await _wait(0.2)
+		bs._close_menus()
+	# the commander's power meter, full and throbbing
+	var nsk: Array = bs.battle.next_skill()
+	if String(nsk[0]) != "":
+		var sp0 := bs.speed
+		bs.speed = 0
+		bs.battle.skill_pw[nsk[0]] = bs.battle.hero_skill_cost(nsk[0])
+		bs._zoom_at(bs.battle.hero.pos * bs._zoom + bs._offset, 2.2)
+		await _wait(0.12)
+		await _shot(dir, "05c_power_meter")
+		bs.speed = sp0
+		bs._zoom_at(Vector2(640, 360), 1.0)
+		await _wait(0.2)
 	bs._close_menus()
 	for t in bs.battle.towers:
 		if t.kind == "barracks":
@@ -243,6 +269,41 @@ func _capture(dir: String) -> void:
 	await _ff(bs, 400.0)
 	await _wait(3.0)
 	await _shot(dir, "08_result")
+	# subscriptions and a starred commander
+	main.show_menu()
+	await _wait(0.5)
+	await _shot(dir, "09_menu_sub")
+	main.show_subs(main.show_menu)
+	await _wait(0.6)
+	await _shot(dir, "09b_subs")
+	Profile.set_sub(2)
+	main.show_subs(main.show_menu)
+	await _wait(0.6)
+	await _shot(dir, "09c_subs_active")
+	main.show_heroes("alp", main.show_menu)
+	await _wait(0.6)
+	await _shot(dir, "09d_starred_hero")
+	Profile.hero_xps["alp"] = 30000
+	main.start_battle(1)
+	await _wait(0.3)
+	var sbs: BattleScreen = main.battle()
+	sbs._cards.clear()
+	sbs._next_card()
+	sbs.battle.gold = 99999
+	var stw := sbs.battle.build(5, "barracks")
+	var spost: Vector2 = stw.rally
+	sbs.battle.hero.pos = spost + Vector2(-40, -50)
+	sbs.battle.move_hero(spost + Vector2(-40, -50))
+	sbs.battle.call_wave()
+	await _ff(sbs, 12.0)
+	sbs._zoom_at(sbs.battle.hero.pos * sbs._zoom + sbs._offset, 2.2)
+	for k in 3:
+		if k == 1:
+			var ids: Array = sbs.battle.hd["skills"].keys()
+			sbs.battle.skill_pw[ids[0]] = sbs.battle.hero_skill_cost(ids[0])
+		await _wait(0.35)
+		await _shot(dir, "09e_starred_battle_%d" % k)
+	Profile.set_sub(0)
 
 
 ## Close-up frames of projectiles, archers and order flags (art review).
@@ -345,18 +406,33 @@ func _hero_fx(dir: String) -> void:
 		var ids: Array = b.hd["skills"].keys()
 		for k in 8:
 			if k == 2:
-				b.skill_cd[ids[0]] = 0.0
+				b.skill_pw[ids[0]] = b.hero_skill_cost(ids[0])
 			if k == 5:
 				if id == "ayla":
 					for u in b.units:
 						if u.tower == tw:
 							u.alive = false
 							u.respawn_t = 30.0
-				b.skill_cd[ids[1]] = 0.0
+				b.skill_pw[ids[1]] = b.hero_skill_cost(ids[1])
 				if id == "alp":
 					b.hero.hp = b.hero.max_hp * 0.4
 			await _wait(0.2)
 			await _shot(dir, "hero_%s_%d" % [id, k])
+		# catch the commander's own strike in flight: the sword arc or the trailing arrow
+		for j in 2:
+			for f in 240:
+				await get_tree().process_frame
+				var hit := false
+				if id == "alp":
+					hit = not bs.view._slashes.is_empty() and float(bs.view._slashes[0][2]) > 0.08
+				else:
+					for sh in b.shots:
+						if sh.hero and sh.t > 0.12:
+							hit = true
+				if hit:
+					break
+			await _shot(dir, "hero_%s_strike%d" % [id, j])
+			await _wait(0.4)
 	Profile.hero = "alp"
 
 
@@ -421,8 +497,25 @@ func _selftest() -> void:
 	check(bs._ring != null and bs._ring_btns.size() == 4, "build ring opens")
 	var archer_btn: MedalButton = bs._ring_btns[0]
 	await _press(archer_btn)
-	await _wait(0.1)
+	await _wait(0.2)
 	check(b.towers.is_empty() and bs._preview == "archer", "first tap previews")
+	var undo: MedalButton = bs._ring.get_node_or_null("RingUndo")
+	check(undo != null, "armed choice shows a red X")
+	if undo != null:
+		await _press(undo)
+		await _wait(0.2)
+		check(bs._ring != null and bs._preview == "" and b.towers.is_empty(), "red X takes the choice back")
+	var rc: MedalButton = bs._ring.get_node_or_null("RingClose") if bs._ring != null else null
+	check(rc != null and rc.visible, "ring has a close X")
+	if rc != null:
+		await _press(rc)
+		await _wait(0.1)
+		check(bs._ring == null, "close X closes the ring")
+	await _click(sp)
+	await _wait(0.3)
+	archer_btn = bs._ring_btns[0]
+	await _press(archer_btn)
+	await _wait(0.1)
 	await _press(archer_btn)
 	await _wait(0.1)
 	check(b.towers.size() == 1 and b.gold == g0 - 70, "second tap builds archer")
@@ -571,6 +664,11 @@ func _selftest() -> void:
 	check(bs.battle.hero_id == "sena" and bs.battle.hero.skin == "hero_sena", "chosen commander goes to battle")
 	await _ff(bs, 60.0)
 	check(bs.battle.xp_gained > 0, "archer commander fights (%d xp)" % bs.battle.xp_gained)
+	var ns: Array = bs.battle.next_skill()
+	var pw := 0.0
+	for k in bs.battle.skill_pw:
+		pw += float(bs.battle.skill_pw[k])
+	check(String(ns[0]) != "" and pw > 0.0, "fighting charges the skill power (%s %.0f%%)" % [ns[0], float(ns[1]) * 100.0])
 	Profile.hero = "alp"
 	# ad-free hour: six ads play one after another by themselves
 	main.show_menu()
@@ -619,6 +717,23 @@ func _selftest() -> void:
 	bs._second_chance()
 	await _wait(1.0)
 	check(bs.battle.state == Battle.State.RUNNING and bs.battle.lives == 10, "second chance via rewarded ad")
+	# unspent stars: a warning before the battle
+	main.show_level(1)
+	await _wait(0.3)
+	await _press(main.find_child("Play1", true, false))
+	await _wait(0.3)
+	check(main.find_child("StarWarning", true, false) != null, "unspent stars warning before battle")
+	await _press(main.find_child("SpendStars", true, false))
+	await _wait(0.3)
+	check(main.find_child("UpgradeScroll", true, false) != null, "warning leads to the upgrades")
+	await _press(main.find_child("UpgradesClose", true, false))
+	await _wait(0.3)
+	check(main.find_child("Play1", true, false) != null, "closing upgrades returns to the level")
+	await _press(main.find_child("Play1", true, false))
+	await _wait(0.3)
+	await _press(main.find_child("StartAnyway", true, false))
+	await _wait(0.3)
+	check(main.battle() != null, "start anyway starts the battle")
 	main.show_upgrades(main.show_menu)
 	await _wait(0.3)
 	check(Profile.free_stars() == Profile.total_stars(), "upgrade screen")
@@ -626,6 +741,8 @@ func _selftest() -> void:
 	var cl: Button = main.find_child("UpgradesClose", true, false)
 	check(sc != null and cl != null and cl.get_global_rect().end.y <= 720.0 and main.find_child("BackBtn", true, false) != null,
 			"upgrade screen fits with back and close buttons")
+	var rows := sc.get_child(0) as Control
+	check(rows.size.y <= sc.size.y + 1.0, "all upgrade rows fit without scrolling (%.0f / %.0f)" % [rows.size.y, sc.size.y])
 	check(not Profile.can_buy_upgrade("archer_rate"), "tier 2 locked before tier 1")
 	check(Profile.buy_upgrade("archer_dmg") and Profile.free_stars() == Profile.total_stars() - 1, "tier 1 costs one star")
 	check(Profile.can_buy_upgrade("archer_rate") == (Profile.free_stars() >= 2), "tier 2 opens after tier 1")
@@ -635,7 +752,79 @@ func _selftest() -> void:
 	await _press(main.find_child("UpgradesClose", true, false))
 	await _wait(0.2)
 	check(main.find_child("PlayBtn", true, false) != null, "close returns to the menu")
+	await _subs_test()
 	print("SELFTEST %d checks, %d failed" % [checks, fails])
+
+
+func _subs_test() -> void:
+	Billing.mock_seconds = 0.3
+	Profile.set_sub(0)
+	# 2x speed without a subscription: one short ad per battle
+	main.start_battle(1)
+	await _wait(0.3)
+	var bs: BattleScreen = main.battle()
+	bs._cards.clear()
+	bs._next_card()
+	var ads0 := Profile.ads_left("speed")
+	await _press(bs.btn_speed)
+	await _wait(0.8)
+	check(bs.speed == 2 and Profile.ads_left("speed") == ads0 - 1, "2x speed after a short ad")
+	await _press(bs.btn_speed)
+	await _press(bs.btn_speed)
+	await _wait(0.2)
+	check(bs.speed == 2 and Profile.ads_left("speed") == ads0 - 1, "2x stays free for the rest of the battle")
+	main.show_menu()
+	await _wait(0.3)
+	var sb: Button = main.find_child("SubBtn", true, false)
+	check(sb != null and main.find_child("AdFreeBtn", true, false) != null, "menu offers the subscriptions")
+	await _press(sb)
+	await _wait(0.4)
+	check(main.find_child("SubCard1", true, false) != null and main.find_child("SubCard3", true, false) != null, "three subscription plans")
+	var pr: Label = main.find_child("SubPrice2", true, false)
+	check(pr != null and pr.text.contains("100"), "plan price shown (%s)" % (pr.text if pr else "-"))
+	var cards: Control = main.find_child("SubCards", true, false)
+	check(cards != null and cards.get_global_rect().end.x <= 1280.0 and cards.get_global_rect().end.y <= 720.0, "plans fit on screen")
+	await _press(main.find_child("SubBuy2", true, false))
+	await _wait(1.0)
+	check(Profile.sub() == 2 and Profile.star_heroes() and not Profile.free_boost(), "Yıldızlı Komutan plan active")
+	var b2: Button = main.find_child("SubBuy2", true, false)
+	check(b2 != null and b2.disabled, "active plan marked")
+	main.show_menu()
+	await _wait(0.3)
+	check(main.find_child("AdFreeBtn", true, false) == null, "no ad-free-hour button for subscribers")
+	main.start_battle(1)
+	await _wait(0.3)
+	bs = main.battle()
+	check(bs.battle.hero_star and bs.battle.hero_skill_cost("warcry") == 50.0, "starred commander in battle (50 power)")
+	ads0 = Profile.ads_left("speed")
+	await _press(bs.btn_speed)
+	await _wait(0.3)
+	check(bs.speed == 2 and Profile.ads_left("speed") == ads0, "subscriber: 2x without an ad")
+	main.show_subs(main.show_menu)
+	await _wait(0.3)
+	await _press(main.find_child("SubBuy3", true, false))
+	await _wait(1.0)
+	check(Profile.sub() == 3 and Profile.free_boost(), "upgrade to Sınır Beyi")
+	main.start_battle(1)
+	await _wait(0.3)
+	bs = main.battle()
+	bs._cards.clear()
+	bs._next_card()
+	bs._call_wave()
+	await _wait(0.3)
+	var boost_ads := Profile.ads_left("boost")
+	await _press(bs.btn_boost)
+	await _wait(0.3)
+	check(bs.battle.boosts > 0 and Profile.ads_left("boost") == boost_ads, "Sınır Beyi: boost without an ad")
+	await _ff(bs, 20.0)
+	check(bs.battle.xp_gained >= 0, "starred battle runs")
+	main.show_subs(main.show_menu)
+	await _wait(0.3)
+	await _press(main.find_child("SubManage", true, false))
+	await _wait(0.3)
+	check(Profile.sub() == 0, "test cancel ends the perks")
+	main.show_menu()
+	await _wait(0.2)
 
 
 func _perf() -> void:

@@ -66,6 +66,11 @@ var _dmg_slot := {}             # enemy id -> [last time, slot] so rapid hits fa
 var _chains: Array = []         # [points, t]
 var _beams: Array = []          # [from, to, t, colour, life, width]
 var _pillars: Array = []        # [pos, t, colour]  rising light columns
+var _hero_last := Vector2.ZERO
+var _hero_moved_at := -1.0
+var _slashes: Array = []        # [pos, facing, t, target]  the commander's glowing sword arcs
+const SLASH_TIME := 0.26
+const BLADE := Color(0.45, 0.8, 1.0)
 var _builds := {}               # tower id -> [t, evolve branch]
 var _steps := {}                # enemy id -> last walk frame (heavy footsteps)
 var _font: Font
@@ -176,6 +181,13 @@ func on_event(e: Dictionary) -> void:
 				shake_request = maxf(shake_request, 3.0)
 				for cp in e["pts"]:
 					_burst("p_spark", cp, 4, 150.0, 0.25, 0.8, 0.2, Color(0.8, 0.9, 1.0), 0.0)
+		"slash":
+			_slashes.append([e["p"], int(e["f"]), 0.0, e["to"]])
+			if _slashes.size() > 6:
+				_slashes.pop_front()
+			var tp: Vector2 = e["to"]
+			_burst("p_spark", tp, 5, 170.0, 0.22, 0.8, 0.2, Color(0.75, 0.92, 1.0), 0.0)
+			_burst("p_glint", tp, 2, 40.0, 0.3, 0.9, 0.1, BLADE)
 		"heal_beam":
 			_beams.append([e["from"], e["to"], 0.0, HEAL, 0.4, 7.0])
 			var hp2: Vector2 = e["to"]
@@ -188,6 +200,10 @@ func on_event(e: Dictionary) -> void:
 			_pops.append([String(e["name"]).to_upper() + "!", sp + Vector2(0, -78), 0.0, GOLDEN, 24])
 			_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.5, 0.2, 1.1, Color(1, 0.85, 0.4, 0.85), 0.0, 0.0, false)
 			_burst("p_glint", sp + Vector2(0, -34), 10, 90.0, 0.7, 1.0, 0.2, GOLDEN, -40.0, 0.0, 40.0)
+			if battle.hero_star:   # starred commander: a golden column and a second ring
+				_pillars.append([sp, 0.0, GOLDEN])
+				_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.7, 0.3, 1.7, Color(1, 0.8, 0.3, 0.7), 0.0, 0.0, false)
+				_burst("p_glint", sp + Vector2(0, -50), 14, 140.0, 0.9, 1.1, 0.2, Color(1, 0.95, 0.7), -60.0, 0.0, 60.0)
 		"freeze":
 			shake_request = maxf(shake_request, 4.0)
 			freeze_flash = 1.0
@@ -323,6 +339,9 @@ func _on_dmg(e: Dictionary) -> void:
 	var top := -60.0 if e.get("fly", false) else -46.0
 	var big: bool = e.get("big", false)
 	var size := 15 if e.get("dot", false) else (23 if big else 18)
+	if e.get("hero", false):
+		size += 5
+		col = col.lerp(Color(1.0, 0.95, 0.75), 0.35)
 	var p: Vector2 = e["p"] + Vector2(fan + randf_range(-2, 2), top - slot * 4.0)
 	_dmgs.append([str(amount), p, 0.0, col, size, randf_range(-6, 6), amount, id, 0.0])
 	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
@@ -463,6 +482,9 @@ func _step_visuals(dt: float) -> void:
 	for bm in _beams:
 		bm[2] += dt
 	_beams = _beams.filter(func(bm): return bm[2] < bm[4])
+	for sl in _slashes:
+		sl[2] += dt
+	_slashes = _slashes.filter(func(sl): return sl[2] < SLASH_TIME)
 	for pl in _pillars:
 		pl[1] += dt
 	_pillars = _pillars.filter(func(pl): return pl[1] < 0.9)
@@ -547,6 +569,20 @@ func _emit(dt: float) -> void:
 			"stone", "boulder":
 				if tick and randf() < 0.8 * q:
 					_part("p_puff0", s.pos, Vector2(0, -4), 0.45, 0.25, 0.7, Color(0.75, 0.7, 0.62, 0.35))
+			"hero_arrow", "hero_pierce":
+				if b.hero_star and randf() < 0.8 * q:
+					_part("p_glint", s.pos, Vector2(randf_range(-6, 6), randf_range(-6, 6)), 0.5, 0.9, 0.08, GOLDEN)
+				if randf() < 0.95 * q:
+					_part("p_glint", s.pos, Vector2(randf_range(-8, 8), randf_range(-8, 8)), 0.35, 0.7, 0.1,
+							Color(1.0, 0.92, 0.55) if s.kind == "hero_pierce" else Color(0.75, 1.0, 0.55))
+			"hero_bolt":
+				if b.hero_star and randf() < 0.8 * q:
+					_part("p_glint", s.pos, Vector2(randf_range(-10, 10), randf_range(-10, 10)), 0.5, 0.9, 0.08, GOLDEN)
+				if randf() < 0.95 * q:
+					_part("p_glint", s.pos, Vector2(randf_range(-14, 14), randf_range(-14, 14)), 0.35, 0.8, 0.1, Color(0.6, 0.85, 1.0))
+			"hero_holy":
+				if randf() < 0.9 * q:
+					_part("p_glint", s.pos, Vector2(randf_range(-10, 10), randf_range(-14, 4)), 0.4, 0.8, 0.1, HOLY)
 			"fire_rain":
 				if randf() < 0.7 * q:
 					_part("p_dot", s.pos, Vector2(randf_range(-10, 10), -10), 0.3, 0.5, 0.1, EMBER, -30.0)
@@ -609,6 +645,7 @@ func clear_visuals() -> void:
 	_chains.clear()
 	_beams.clear()
 	_pillars.clear()
+	_slashes.clear()
 	_builds.clear()
 
 
@@ -718,6 +755,8 @@ func _draw_all() -> void:
 		Atlas.draw_seg(self, "beam", bm[0], bm[1], bm[5] * 2.2, Color(bc, 0.35 * ba))
 		Atlas.draw_seg(self, "beam", bm[0], bm[1], bm[5], Color(Color.WHITE.lerp(bc, 0.4), 0.9 * ba))
 		Atlas.draw(self, "glow", bm[1], false, Color(bc, 0.6 * ba), 0.6)
+	for sl in _slashes:
+		_draw_slash(sl)
 	for pl in _pillars:
 		var pk: float = pl[1] / 0.9
 		var pa := sin(pk * PI)
@@ -747,6 +786,7 @@ func _draw_all() -> void:
 	for u in b.units:
 		if u.alive and u.hp < u.max_hp:
 			_bar(u.pos + Vector2(-10, -54 if u.kind == "hero" else -46), 20.0, u.hp / u.max_hp, Color("#5cc23c"))
+	_draw_skill_meter()
 	# ---- damage numbers and text pops (font: drawn last). Every font size and
 	# outline lives in its own glyph texture, so all outlines are drawn first and
 	# then all fills, each grouped by size: a handful of batches, not one per number.
@@ -829,8 +869,11 @@ func _draw_shot(s: Battle.Shot) -> void:
 		"sling":
 			Atlas.draw_rot(self, "stone", s.pos, s.t * 14.0, Color(0.9, 0.85, 0.8), 0.6)
 		"hero_arrow":
-			Atlas.draw_seg(self, "beam", s.pos - dir * 22.0, s.pos, 3.0, Color(0.8, 1.0, 0.6, 0.35))
-			Atlas.draw_rot(self, "arrow", s.pos, s.angle, Color(1.0, 1.0, 0.9), 1.1)
+			# the huntress's arrow: a long green-gold streak, unlike any tower arrow
+			Atlas.draw_seg(self, "beam", s.pos - dir * 54.0, s.pos, 9.0, Color(0.55, 1.0, 0.45, 0.28))
+			Atlas.draw_seg(self, "beam", s.pos - dir * 30.0, s.pos, 3.5, Color(1.0, 1.0, 0.8, 0.85))
+			Atlas.draw(self, "glow", s.pos, false, Color(0.7, 1.0, 0.5, 0.55), 0.55)
+			Atlas.draw_rot(self, "arrow", s.pos, s.angle, Color(1.0, 1.0, 0.85), 1.35)
 		"hero_pierce":
 			Atlas.draw_seg(self, "beam", s.pos - dir * 60.0, s.pos, 14.0, Color(1.0, 0.85, 0.4, 0.4))
 			Atlas.draw_seg(self, "beam", s.pos - dir * 40.0, s.pos, 5.0, Color(1.0, 1.0, 0.9, 0.95))
@@ -880,6 +923,65 @@ func _draw_chain(pts: Array, t: float) -> void:
 			Atlas.draw_seg(self, "beam", prev, q, 5.0, Color(0.95, 0.98, 1.0, a))
 			prev = q
 		Atlas.draw(self, "glow", p1, false, Color(0.6, 0.8, 1.0, 0.6 * a), 0.6)
+
+
+## Above the commander: the icon of the skill closest to ready and its power bar.
+## A full bar glows red and pulses until the skill fires.
+func _draw_skill_meter() -> void:
+	var b := battle
+	if not b.hero.alive:
+		return
+	var ns: Array = b.next_skill()
+	if ns[0] == "":
+		return
+	var k: float = ns[1]
+	var full := k >= 1.0
+	var top := b.hero.pos + Vector2(-20, -74)
+	var pulse := 0.5 + 0.5 * sin(time * 9.0)
+	var icon: String = b.hd["skills"][ns[0]].get("icon", "ic_hero")
+	var w := 42.0
+	var p := top + Vector2(13, -4)
+	if full:   # ready: a red glow throbs behind the icon and the bar
+		Atlas.draw(self, "glow", top, false, Color(1.0, 0.1, 0.05, 0.75 + 0.25 * pulse), 1.3 + 0.45 * pulse)
+		Atlas.draw(self, "glow", p + Vector2(w * 0.5, 4), false, Color(1.0, 0.15, 0.05, 0.55 + 0.35 * pulse), 1.2)
+		Atlas.rect(self, Rect2(p - Vector2(4, 4), Vector2(w + 8, 16)), Color(1.0, 0.12, 0.06, 0.35 + 0.45 * pulse))
+		Atlas.draw(self, "ring", top, false, Color(1.0, 0.25, 0.15, 0.6 + 0.4 * pulse), 0.24 + 0.05 * pulse)
+	Atlas.draw(self, "medal", top, false, Color.WHITE, 0.24)
+	Atlas.draw(self, icon, top, false, Color.WHITE, 0.32)
+	if b.hero_star:
+		Atlas.draw(self, "glow", top + Vector2(-10, -11), false, Color(1, 0.85, 0.4, 0.7), 0.35)
+		Atlas.draw(self, "ic_star", top + Vector2(-10, -11), false, Color.WHITE, 0.3)
+	Atlas.rect(self, Rect2(p - Vector2(1.5, 1.5), Vector2(w + 3, 11)), Color(0.78, 0.6, 0.3, 0.95))   # brass rim
+	Atlas.rect(self, Rect2(p, Vector2(w, 8)), Color(0.07, 0.05, 0.04, 0.95))
+	var col := Color(1.0, 0.22 + 0.4 * pulse, 0.12) if full else Color(0.98, 0.74, 0.25)
+	Atlas.rect(self, Rect2(p, Vector2(w * clampf(k, 0.0, 1.0), 8)), col)
+	Atlas.rect(self, Rect2(p, Vector2(w * clampf(k, 0.0, 1.0), 3)), Color(1, 1, 1, 0.28))   # sheen
+	for t in [0.25, 0.5, 0.75]:
+		Atlas.rect(self, Rect2(p + Vector2(w * t, 0), Vector2(1, 8)), Color(0, 0, 0, 0.35))
+
+
+func _draw_slash(sl: Array) -> void:
+	var k: float = sl[2] / SLASH_TIME
+	var f: float = float(sl[1])
+	var c: Vector2 = sl[0] + Vector2(f * 8.0, -28)
+	var head := clampf(k * 1.8, 0.0, 1.0)          # the blade sweeps down...
+	var tail := clampf((k - 0.25) * 1.6, 0.0, 1.0)  # ...and the glowing wake follows
+	var a0 := -2.1
+	var a1 := 0.65
+	var n := 9
+	var prev := Vector2.ZERO
+	for i in n + 1:
+		var u := lerpf(tail, head, float(i) / n)
+		var ang := lerpf(a0, a1, u)
+		var q := c + Vector2(cos(ang) * f, sin(ang)) * 36.0
+		if i > 0:
+			var fade := (0.35 + 0.65 * float(i) / n) * (1.0 - k * 0.55)
+			Atlas.draw_seg(self, "beam", prev, q, 26.0, Color(GOLDEN if battle.hero_star else BLADE, 0.38 * fade))
+			Atlas.draw_seg(self, "beam", prev, q, 11.0, Color(BLADE.lightened(0.3), 0.85 * fade))
+			Atlas.draw_seg(self, "beam", prev, q, 4.0, Color(1, 1, 1, fade))
+		prev = q
+	Atlas.draw(self, "glow", prev, false, Color(BLADE, 0.8 * (1.0 - k)), 0.75)
+	Atlas.draw(self, "glow", prev, false, Color(1, 1, 1, 0.6 * (1.0 - k)), 0.3)
 
 
 func _bar(p: Vector2, w: float, k: float, col: Color) -> void:
@@ -1028,12 +1130,29 @@ func _draw_unit(u: Battle.Unit) -> void:
 	if u.kind == "soldier":
 		base = u.tower.branch if u.tower.level >= 3 else "soldier%d" % (u.tower.level + 1)
 	var moving := u.target == null and u.pos.distance_to(u.home) > 3.0 or (u.target != null and u.attacking <= 0.0 and u.pos.distance_to(u.target.pos) > 30.0)
+	if u.kind == "hero":
+		# the commander walks only when it really moves: a ranged commander standing
+		# at range with a target used to play its walk cycle between shots
+		if u.pos.distance_squared_to(_hero_last) > 0.01:
+			_hero_moved_at = time
+		_hero_last = u.pos
+		moving = time - _hero_moved_at < 0.12
 	var fr := _unit_frame(base, moving, u.anim, u.attacking)
+	if u.kind == "hero" and battle.is_ranged_hero() and not moving and u.idle_t < 0.6:
+		fr = base + ("_a1" if u.attacking > 0.2 else "_a0")   # hold the draw between shots
 	var mod := Color.WHITE
 	if u.kind == "militia" and u.life_t < 3.0:
 		mod.a = 0.5 + 0.5 * absf(sin(time * 8.0))
 	var lunge := Vector2(u.facing * 3.0, 0) if u.attacking > 0.15 else Vector2.ZERO
+	var star := u.kind == "hero" and battle.hero_star
+	if star:   # starred commander: a slow golden aura at the feet
+		var ap := 0.5 + 0.5 * sin(time * 3.0)
+		Atlas.draw(self, "glow", u.pos + Vector2(0, -6), false, Color(1.0, 0.75, 0.25, 0.55 + 0.25 * ap), 1.05 + 0.2 * ap)
+		Atlas.draw(self, "ring", u.pos + Vector2(0, 2), false, Color(1.0, 0.85, 0.4, 0.6 + 0.3 * ap), 0.3)
+		Atlas.draw(self, "ring", u.pos + Vector2(0, 2), false, Color(1.0, 0.95, 0.7, 0.35 * (1.0 - ap)), 0.3 + 0.12 * ap)
 	Atlas.draw(self, fr, u.pos + lunge, u.facing < 0, mod)
+	if star:
+		Atlas.draw(self, "glow", u.pos + Vector2(0, -26), false, Color(1.0, 0.85, 0.45, 0.16), 0.75)
 	if u.shield > 0.0:
 		var sa := clampf(u.shield / 80.0, 0.35, 1.0)
 		Atlas.draw(self, "glow", u.pos + Vector2(0, -20), false, Color(0.55, 0.75, 1.0, 0.3 * sa), 1.1)

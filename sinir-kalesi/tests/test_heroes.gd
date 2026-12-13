@@ -60,9 +60,9 @@ func test_mage_chain_skill() -> void:
 	b.call_wave()
 	b.enemies.clear()
 	for i in 4:
-		_near_hero(b, "bandit")
+		_near_hero(b, "ogre")
 	var chained := false
-	for i in 60 * 8:
+	for i in 60 * 25:
 		b.step()
 		for ev in b.events:
 			if ev["t"] == "hero_skill" and ev["id"] == "chain":
@@ -115,7 +115,7 @@ func test_healer_revives_soldiers() -> void:
 		if u.tower == tw:
 			u.alive = false
 			u.respawn_t = 60.0
-	b.skill_cd["revive"] = 0.0
+	b.skill_pw["revive"] = b.hero_skill_cost("revive")
 	b.step()
 	var up := 0
 	for u in b.units:
@@ -134,3 +134,29 @@ func test_hero_xp_is_per_hero() -> void:
 	t.eq(p.xp_of("sena"), 70, "sena keeps her own experience")
 	t.eq(p.xp_of("alp"), 1500, "alp untouched")
 	p.free()
+
+
+func test_power_meter_and_costs() -> void:
+	var b := _hb("sena", 3500)
+	t.eq(b.hero_skill_cost("pierce"), 100.0, "first skill costs 100 power")
+	t.eq(b.hero_skill_cost("volley"), 150.0, "second skill costs 150 power")
+	b.hero_power(100.0)
+	t.near(float(b.skill_pw["pierce"]), 100.0 * float(b.defs["rules"]["hero_power_rate"]), 0.01, "power is a share of the damage")
+	var ns: Array = b.next_skill()
+	t.eq(String(ns[0]), "pierce", "the meter shows the skill closest to ready")
+	b.hero_power(10000.0)
+	t.eq(float(b.skill_pw["volley"]), 150.0, "power stops at the cost")
+
+
+func test_starred_commander() -> void:
+	var b := Battle.new(GameData.defs(), GameData.level(1), {}, 5, {"hero": "alp", "hero_xp": 3500, "hero_star": true})
+	var n := _hb("alp", 3500)
+	t.eq(b.hero_skill_cost("warcry"), 50.0, "starred: first skill 50")
+	t.eq(b.hero_skill_cost("bulwark"), 75.0, "starred: second skill 75")
+	t.near(b.hero_respawn(), n.hero_respawn() * 0.5, 0.01, "starred: half the respawn time")
+	b.call_wave()
+	b.hero.hp = 1.0
+	b._hit_unit(b.hero, 9999.0)
+	t.check(not b.hero.alive, "commander falls")
+	t.near(b.hero.respawn_t, b.hero_respawn(), 0.01, "fallen starred commander waits the short time")
+	t.check(n.hero_respawn() >= 20.0, "plain commanders wait 20 s or more")
