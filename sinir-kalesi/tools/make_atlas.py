@@ -11,6 +11,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(__file__))
 import levelgeo as lg
+import sprites_enemies
 import sprites_units
 import sprites_world
 
@@ -23,6 +24,8 @@ def main():
     sprites = {}
     meta = {}
     for k, v in sprites_units.all_units().items():
+        sprites[k] = v
+    for k, v in sprites_enemies.all_enemies().items():   # enemies use their own detailed rig
         sprites[k] = v
     for k, v in sprites_world.all_world().items():
         if len(v) == 3:

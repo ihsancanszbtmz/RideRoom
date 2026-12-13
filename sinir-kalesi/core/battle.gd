@@ -40,6 +40,9 @@ class Enemy:
 	var stun_t := 0.0
 	var bleed_t := 0.0
 	var bleed_dps := 0.0
+	var dot_acc := 0.0      # damage-over-time not yet shown as a number
+	var dot_tick := 0.0
+	var dot_kind := ""
 
 	func speed_mul() -> float:
 		if stun_t > 0.0:
@@ -613,8 +616,32 @@ func _step_status(e: Enemy, dt: float) -> void:
 		dot += e.bleed_dps
 	if dot > 0.0:
 		e.hp -= dot * dt
+		_dot_number(e, dot * dt, "burn" if e.burn_t > 0.0 else ("poison" if e.poison_t > 0.0 else "bleed"))
 		if e.hp <= 0.0:
 			_kill(e, true)
+	elif e.dot_acc > 0.0:
+		e.dot_tick += dt
+		if e.dot_tick >= DOT_SHOW:
+			_flush_dot(e)
+
+
+const DOT_SHOW := 0.5   # damage-over-time is summed and shown twice a second
+
+
+func _dot_number(e: Enemy, amount: float, kind: String) -> void:
+	e.dot_acc += amount
+	e.dot_kind = kind
+	e.dot_tick += DT
+	if e.dot_tick >= DOT_SHOW or e.hp <= 0.0:
+		_flush_dot(e)
+
+
+func _flush_dot(e: Enemy) -> void:
+	var n := int(round(e.dot_acc))
+	if n > 0:
+		_ev({"t": "dmg", "p": e.pos, "a": n, "c": e.dot_kind, "id": e.id, "fly": e.flying, "dot": true})
+		e.dot_acc -= n
+	e.dot_tick = 0.0
 
 
 ## Applies a branch's on-hit status effects (burn, slow, poison, stun, bleed).
@@ -704,7 +731,7 @@ func _step_units(dt: float) -> void:
 				if u.atk_cd <= 0.0:
 					u.atk_cd = u.rate
 					u.attacking = 0.3
-					_damage(e, rng.randf_range(u.dmg.x, u.dmg.y), "phys", Vector2(-side, 0))
+					_damage(e, rng.randf_range(u.dmg.x, u.dmg.y), "phys", Vector2(-side, 0), "melee")
 					if u.tower != null and u.tower.level >= 3:
 						_apply_status(e, branch_def(u.tower))
 			u.idle_t = 0.0
@@ -828,7 +855,7 @@ func _chain_lightning(t: Tower, first: Enemy, dmg: float, bd: Dictionary) -> voi
 			break
 		hit.append(cur)
 		pts.append(cur.pos + Vector2(0, -26 if cur.flying else -14))
-		_damage(cur, amount, "magic", (cur.pos - pts[pts.size() - 2]).normalized())
+		_damage(cur, amount, "magic", (cur.pos - pts[pts.size() - 2]).normalized(), "storm")
 		_ev({"t": "hit", "n": "storm", "p": pts[pts.size() - 1], "m": cur.def.get("mat", "flesh")})
 		amount *= float(ch[1])
 		var nxt: Enemy = null
@@ -890,6 +917,7 @@ func _step_shots(dt: float) -> void:
 		for e in enemies:
 			if e.alive and not e.flying and e.pos.distance_to(z.pos) <= z.r:
 				e.hp -= z.dps * dt
+				_dot_number(e, z.dps * dt, "burn")
 				if z.kind == "fire":
 					e.burn_t = maxf(e.burn_t, 0.4)
 					e.burn_dps = maxf(e.burn_dps, 0.0)
@@ -903,7 +931,7 @@ func _impact(s: Shot) -> void:
 		"arrow", "bolt", "fire_arrow", "ice_arrow":
 			if s.target != null and s.target.alive:
 				var e := s.target
-				_damage(e, s.dmg, s.dtype, dir)
+				_damage(e, s.dmg, s.dtype, dir, {"fire_arrow": "fire", "ice_arrow": "frost"}.get(s.kind, ""))
 				_apply_status(e, s.fx)
 				_ev({"t": "hit", "n": s.kind, "p": s.pos, "m": e.def.get("mat", "flesh"), "a": s.angle})
 				match s.kind:
@@ -919,7 +947,8 @@ func _impact(s: Shot) -> void:
 			for e in enemies:
 				if e.alive and not e.flying and e.pos.distance_to(s.to) <= s.splash:
 					var falloff := 1.0
-					_damage(e, s.dmg * falloff, s.dtype, (e.pos - s.to).normalized())
+					_damage(e, s.dmg * falloff, s.dtype, (e.pos - s.to).normalized(),
+							{"firepot": "fire", "flask": "poison"}.get(s.kind, ""))
 					_apply_status(e, s.fx)
 			if s.fx.has("zone"):
 				var z := Zone.new()
@@ -936,12 +965,16 @@ func _impact(s: Shot) -> void:
 					_damage(e, s.dmg, "phys", dir)
 
 
-func _damage(e: Enemy, amount: float, dtype: String, dir := Vector2.ZERO) -> void:
+func _damage(e: Enemy, amount: float, dtype: String, dir := Vector2.ZERO, tint := "") -> void:
 	if not e.alive:
 		return
 	var red: float = e.def["armor"] if dtype == "phys" else e.def["mres"]
 	red = maxf(0.0, red - e.shred)
-	e.hp -= amount * (1.0 - red)
+	var dealt := amount * (1.0 - red)
+	e.hp -= dealt
+	# floating number: the damage that actually landed, coloured by its source
+	_ev({"t": "dmg", "p": e.pos, "a": maxi(1, int(round(dealt))), "c": tint if tint != "" else dtype,
+			"id": e.id, "fly": e.flying, "big": dealt >= 40.0 or dealt >= e.max_hp * 0.25})
 	e.hit_flash = 0.12
 	e.hit_dir = dir
 	if e.hp <= 0.0:

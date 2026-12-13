@@ -155,7 +155,8 @@ func _capture(dir: String) -> void:
 	bs = main.battle()
 	await _ff(bs, 520.0)
 	bs.bot = null
-	await _wait(0.2)
+	bs.view._dmgs.clear()   # fast-forward piles every hit into a few numbers; start fresh
+	await _wait(0.5)
 	await _shot(dir, "07_boss")
 	await _ff(bs, 400.0)
 	await _wait(3.0)

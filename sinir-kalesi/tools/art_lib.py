@@ -179,7 +179,7 @@ class Canvas:
         return img.reduce(self.ss)
 
 
-def limb(c, a, b, w, col, dark=0.7):
+def limb(c, a, b, w, col, dark=0.7, edge=True):
     """A tapered limb from a to b drawn as a shaded capsule."""
     ax, ay = a
     bx, by = b
@@ -188,9 +188,16 @@ def limb(c, a, b, w, col, dark=0.7):
     nx, ny = -dy / L * w / 2, dx / L * w / 2
     nx2, ny2 = nx * 0.8, ny * 0.8
     c.shaded_poly([(ax + nx, ay + ny), (bx + nx2, by + ny2), (bx - nx2, by - ny2), (ax - nx, ay - ny)],
-                  col, dark=dark)
+                  col, dark=dark, edge=False)
     c.shaded_ellipse(bx, by, w * 0.42, w * 0.42, col, edge=False, dark=dark)
     c.shaded_ellipse(ax, ay, w * 0.5, w * 0.5, col, edge=False, dark=dark)
+    if edge:
+        # outline only the long sides, so joints read as one continuous limb
+        ec = rgba(mix(shade(col, 0.4), INK, 0.6), 200)
+        lw = max(1, int(0.4 * c.k))
+        for s in (1, -1):
+            c.d.line([c.P(ax + nx * s * 0.96, ay + ny * s * 0.96), c.P(bx + nx2 * s * 0.96, by + ny2 * s * 0.96)],
+                     fill=ec, width=lw)
 
 
 def soft_shadow(size_wh, cx, cy, rx, ry, alpha=110, blur=3):

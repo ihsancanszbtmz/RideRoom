@@ -193,3 +193,31 @@ func test_naphtha_zone_and_blade_bleed() -> void:
 	t.eq(int(bl.units[0].max_hp), 190, "blade soldier hp")
 	var g := _evolved(_b(), "barracks", "guard", 2)
 	t.near(g.units[0].armor, 0.55, 0.001, "guard armor")
+
+
+func test_damage_numbers_match_hp_loss() -> void:
+	var b := _b()
+	var e := b._spawn("bandit", 0)
+	b._place_enemy(e)
+	b.events.clear()
+	var before := e.hp
+	b._damage(e, 9.0, "magic", Vector2.RIGHT, "storm")
+	var ev: Dictionary = {}
+	for x in b.events:
+		if x["t"] == "dmg":
+			ev = x
+	t.check(not ev.is_empty(), "damage number event emitted")
+	t.eq(int(ev.get("a", -1)), int(round(before - e.hp)), "number shows the damage that landed")
+	t.eq(ev.get("c", ""), "storm", "number carries its source colour")
+	# damage over time is summed, not shown every frame
+	b.events.clear()
+	e.burn_dps = 10.0
+	e.burn_t = 2.0
+	for i in 60:
+		b._step_status(e, Battle.DT)
+	var dots := b.events.filter(func(x): return x["t"] == "dmg")
+	t.check(dots.size() >= 1 and dots.size() <= 3, "burn shown about twice a second (%d)" % dots.size())
+	var total := 0
+	for x in dots:
+		total += int(x["a"])
+	t.near(total + e.dot_acc, 10.0, 0.6, "shown + pending burn equals the burn damage")

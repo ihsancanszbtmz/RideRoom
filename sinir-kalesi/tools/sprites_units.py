@@ -1,4 +1,4 @@
-"""Unit sprites: soldiers, enemies, hero. Realistic proportions, facing right.
+"""Friendly unit sprites: soldiers, militia, hero (enemies: sprites_enemies.py). Realistic proportions, facing right.
 
 Frames per unit: w0..w3 (walk cycle), a0, a1 (attack), dead.
 """
@@ -36,19 +36,6 @@ UNITS = {
     "hero": dict(tunic=rgb("#23509e"), legs=DSTEEL, body="plate", body_col=rgb("#dde2e6"), surcoat=rgb("#2559b0"),
                  helm="plume", helm_col=rgb("#dfe4e8"), plume=rgb("#d8392b"), weapon="longsword",
                  cape=rgb("#1d469a"), cape_trim=rgb("#efc252"), scale=1.18),
-    # enemies: reds, browns, greens
-    "bandit": dict(tunic=rgb("#8a6440"), legs=rgb("#5b4430"), body="cloth", helm="hood", helm_col=rgb("#6e5036"),
-                   weapon="dagger", cape=rgb("#9c2f28")),
-    "shield": dict(tunic=rgb("#a8352b"), legs=rgb("#5b4430"), body="mail", body_col=rgb("#a9afb6"),
-                   surcoat=rgb("#b83a2e"), helm="nasal", helm_col=rgb("#a9afb6"),
-                   shield=("big", rgb("#8f2a22"), rgb("#f0c75a")), weapon="spear", scale=1.06),
-    "shaman": dict(tunic=rgb("#4f7d36"), legs=rgb("#5b4430"), body="robe", helm="antler", helm_col=rgb("#8a6440"),
-                   weapon="staff", cape=rgb("#7d5a36"), fur=True),
-    "ogre": dict(tunic=rgb("#7a4f2a"), legs=rgb("#7c9440"), skin=rgb("#86a04a"), body="brute", helm="none",
-                 weapon="club", scale=1.55),
-    "warlord": dict(tunic=rgb("#3a3440"), legs=rgb("#3c3f4a"), body="plate", body_col=rgb("#4a4e5c"),
-                    surcoat=rgb("#9b221b"), helm="horned", helm_col=rgb("#454957"), weapon="greataxe",
-                    cape=rgb("#b02a20"), cape_trim=rgb("#efc252"), scale=1.9),
 }
 
 
@@ -69,10 +56,11 @@ def leg(c, hip, ang, col, boot, L, thick=1.0):
     knee = (hip[0] + math.sin(ang) * L, hip[1] + math.cos(ang) * L)
     bend = max(0.0, -ang) * 0.9 + 0.08
     foot = (knee[0] + math.sin(ang - bend) * L, knee[1] + math.cos(ang - bend) * L)
-    limb(c, hip, knee, 3.4 * L / 8.5 * thick, col)
-    limb(c, knee, foot, 2.8 * L / 8.5 * thick, col)
+    limb(c, hip, knee, 4.3 * L / 8.5 * thick, col)
+    limb(c, knee, foot, 3.5 * L / 8.5 * thick, col)
     fx, fy = foot
-    c.shaded_poly([(fx - 1.6, fy - 2.2), (fx + 2.8, fy - 1.2), (fx + 3.0, fy + 0.4), (fx - 1.8, fy + 0.4)], boot)
+    c.shaded_poly([(fx - 2.0, fy - 3.0), (fx + 1.2, fy - 3.2), (fx + 3.6, fy - 1.3), (fx + 3.8, fy + 0.4),
+                   (fx - 2.2, fy + 0.4)], boot, dark=0.5, light=1.25)
 
 
 def weapon(c, kind, hand, ang, S):
@@ -185,7 +173,7 @@ def shield(c, spec, center, S, flip_front=True):
 
 def head(c, spec, hc, S, skin):
     hx, hy = hc
-    r = 3.4 * S
+    r = 3.7 * S
     helm = spec["helm"]
     hcol = spec.get("helm_col", STEEL)
     if helm != "hood":
@@ -245,7 +233,7 @@ def head(c, spec, hc, S, skin):
 def torso(c, spec, hip, sh, S, bob):
     body = spec.get("body", "cloth")
     tun = spec["tunic"]
-    w_h, w_s = 3.3 * S, 3.6 * S
+    w_h, w_s = 4.2 * S, 5.6 * S
     if body == "brute":
         w_h, w_s = 4.6 * S, 6.2 * S
     pts = [(hip[0] - w_h, hip[1]), (hip[0] + w_h * 0.9, hip[1]), (sh[0] + w_s * 0.95, sh[1] + 0.5 * S),
@@ -329,12 +317,12 @@ def draw_humanoid(name, frame):
             elbow = (back_sh[0] - 2 * S, back_sh[1] - 4.5 * S)
         hand = (elbow[0] + math.sin(w_ang) * 5.5 * S, elbow[1] - math.cos(w_ang) * 5.5 * S) if atk != -1 else \
             (elbow[0] + 2.5 * S, elbow[1] + 4.5 * S)
-        limb(c, back_sh, elbow, 2.6 * S, shade(spec["tunic"], 0.7))
-        limb(c, elbow, hand, 2.2 * S, shade(spec["tunic"], 0.7))
+        limb(c, back_sh, elbow, 3.5 * S, shade(spec["tunic"], 0.7))
+        limb(c, elbow, hand, 3.0 * S, shade(spec["tunic"], 0.7))
         weapon(c, wpn, hand, w_ang, S)
     else:
         limb(c, back_sh, (back_sh[0] - 1.5 * S - armsw * 4 * S, back_sh[1] + arm_len),
-             2.6 * S, shade(spec["tunic"], 0.7))
+             3.5 * S, shade(spec["tunic"], 0.7))
     # front leg
     leg(c, (hip[0] + 0.8 * S, hip[1]), legsw, legc, boot, L, thick)
     torso(c, spec, hip, sh, S, bob)
@@ -344,8 +332,8 @@ def draw_humanoid(name, frame):
     if shield_spec:
         elbow = (front_sh[0] + 2.0 * S, front_sh[1] + 5.0 * S)
         hand = (elbow[0] + 3.2 * S, elbow[1] + 0.5 * S)
-        limb(c, front_sh, elbow, 2.7 * S, spec["tunic"])
-        limb(c, elbow, hand, 2.3 * S, spec["tunic"])
+        limb(c, front_sh, elbow, 3.6 * S, spec["tunic"])
+        limb(c, elbow, hand, 3.1 * S, spec["tunic"])
         sx = 4.5 * S + (1.2 * S if atk == 1 else 0)
         shield(c, shield_spec, (front_sh[0] + sx, front_sh[1] + 6.5 * S), S)
     else:
@@ -369,8 +357,8 @@ def draw_humanoid(name, frame):
             limb(c, elbow, hand, 3.6 * S, skin)
         else:
             col = spec.get("body_col", spec["tunic"]) if spec.get("body") == "plate" else spec["tunic"]
-            limb(c, front_sh, elbow, 2.7 * S, col)
-            limb(c, elbow, hand, 2.3 * S, col)
+            limb(c, front_sh, elbow, 3.6 * S, col)
+            limb(c, elbow, hand, 3.1 * S, col)
         if wpn:
             if atk == 0:
                 wa = -0.6
@@ -381,77 +369,8 @@ def draw_humanoid(name, frame):
             else:
                 wa = 0.6 + armsw * 0.3
             weapon(c, wpn, hand, wa, S)
-        c.shaded_ellipse(hand[0], hand[1], 1.1 * S, 1.1 * S, skin, ew=0.2)
+        c.shaded_ellipse(hand[0], hand[1], 1.5 * S, 1.5 * S, skin, ew=0.25)
     return c.result(), (W_ * 0.45 * 2 * UK, H_ * 0.86 * 2 * UK)
-
-
-def draw_wolf(frame):
-    c = Canvas(64, 44, (32, 38), out_scale=2 * UK, ss=4)
-    fur = rgb("#8f8a84")
-    dark = rgb("#5a5650")
-    if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
-    elif frame == "a0":
-        ph = 0.1
-    else:
-        ph = 0.6
-    s = math.sin(ph * 2 * math.pi)
-    lunge = 3 if frame == "a1" else 0
-    by = -14 - abs(math.cos(ph * 2 * math.pi)) * 1.5
-    # tail
-    c.line([(-13 + lunge, by - 1), (-19 + lunge, by + 1 + s * 2), (-23 + lunge, by + 4)], shade(fur, 0.85), 3.0)
-    for k, ph2 in enumerate((0.0, 0.5)):
-        sw = math.sin((ph + ph2) * 2 * math.pi)
-        col = shade(fur, 0.7)
-        hx = -9 + lunge
-        limb(c, (hx, by + 2), (hx - 2 + sw * 3, by + 8), 3.0, col)
-        limb(c, (hx - 2 + sw * 3, by + 8), (hx - 3 + sw * 5, -0.5), 2.0, col)
-        fx = 8 + lunge
-        limb(c, (fx, by + 2), (fx + sw * 4, by + 9), 2.8, col)
-        limb(c, (fx + sw * 4, by + 9), (fx + sw * 5, -0.5), 2.0, col)
-    body = [(-15 + lunge, by - 2), (-8 + lunge, by - 5), (6 + lunge, by - 6), (12 + lunge, by - 3),
-            (11 + lunge, by + 4), (-12 + lunge, by + 4)]
-    c.shaded_poly(body, fur, dark=0.45, light=1.2)
-    c.shaded_poly([(-6 + lunge, by - 5), (6 + lunge, by - 6.5), (8 + lunge, by - 3), (-6 + lunge, by - 2.5)],
-                  dark, edge=False)
-    hx, hy = 14 + lunge, by - 6 + (2 if frame == "a1" else 0)
-    c.shaded_poly([(hx - 4, hy + 3), (hx - 2, hy - 3), (hx + 2, hy - 3.5), (hx + 9, hy + 0.5), (hx + 8.5, hy + 2.8),
-                   (hx + 2, hy + 4.5)], fur, dark=0.5)
-    c.shaded_poly([(hx - 1.5, hy - 2.5), (hx, hy - 7), (hx + 1.8, hy - 3)], dark, ew=0.3)
-    c.ellipse(hx + 2.5, hy - 1, 0.6, 0.5, rgb("#d6b45a"))
-    c.ellipse(hx + 8.8, hy + 1.0, 0.8, 0.7, rgb("#1a1714"))
-    if frame == "a1":
-        c.line([(hx + 4, hy + 3.2), (hx + 8.5, hy + 3.5)], rgb("#e8e1cf"), 0.5)
-    for i, leg_front in enumerate((True, False)):
-        pass
-    sw = s
-    limb(c, (-10 + lunge, by + 2), (-9 + lunge - sw * 3, by + 8), 3.4, fur)
-    limb(c, (-9 + lunge - sw * 3, by + 8), (-10 + lunge - sw * 5, -0.5), 2.2, fur)
-    limb(c, (9 + lunge, by + 2), (9 + lunge - sw * 4, by + 9), 3.0, fur)
-    limb(c, (9 + lunge - sw * 4, by + 9), (9 + lunge - sw * 5, -0.5), 2.2, fur)
-    return c.result(), (32 * 2 * UK, 38 * 2 * UK)
-
-
-def draw_crow(frame):
-    c = Canvas(60, 40, (30, 34), out_scale=2 * UK, ss=4)
-    black = rgb("#2e3244")
-    if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
-    else:
-        ph = 0.25 if frame == "a0" else 0.75
-    up = math.cos(ph * 2 * math.pi)
-    y = -22
-    # far wing
-    wy = y - 2 - up * 9
-    c.shaded_poly([(-2, y - 1), (-6, wy - 2), (-16, wy + 2), (-12, wy + 4), (-4, y + 2)], shade(black, 0.8), dark=0.6)
-    c.shaded_poly([(-8, y), (-15, y - 1), (-19, y + 2), (-15, y + 3)], black)  # tail
-    c.shaded_ellipse(0, y, 8.5, 3.6, black, dark=0.55, light=1.5)
-    c.shaded_poly([(7, y - 2.5), (11, y - 3.2), (13.5, y - 1.5), (9, y + 0.8)], black, dark=0.5, light=1.6)
-    c.shaded_poly([(13, y - 2.2), (17, y - 1.2), (13, y - 0.4)], rgb("#3b3a3a"), ew=0.2)
-    c.ellipse(11.2, y - 2.0, 0.5, 0.5, rgb("#c7a24a"))
-    wy = y + 1 - up * 10
-    c.shaded_poly([(-1, y), (2, wy - 3), (-6, wy - 2), (-16, wy + 3), (-6, y + 3)], black, dark=0.55, light=1.6)
-    return c.result(), (30 * 2 * UK, 34 * 2 * UK)
 
 
 def dead_frame(img, anchor):
@@ -487,18 +406,8 @@ FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1"]
 def all_units():
     """Returns {sprite_name: (image, anchor)}."""
     out = {}
-    names = list(UNITS.keys()) + ["wolf", "crow"]
-    for n in names:
+    for n in UNITS:
         for f in FRAMES:
-            if n == "wolf":
-                im, an = draw_wolf(f)
-            elif n == "crow":
-                im, an = draw_crow(f)
-            else:
-                im, an = draw_humanoid(n, f)
-            out["%s_%s" % (n, f)] = (im, an)
-        if n in ("wolf", "crow"):
-            out["%s_dead" % n] = flat_dead(out["%s_w0" % n][0])
-        else:
-            out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
+            out["%s_%s" % (n, f)] = draw_humanoid(n, f)
+        out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
     return out

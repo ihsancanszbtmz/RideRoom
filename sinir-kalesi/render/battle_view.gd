@@ -15,6 +15,13 @@ const MAX_DECALS := 70
 const MAX_STUCK := 80
 const LIE_TIME := 1.9
 const MAX_CORPSES := 12
+const MAX_DMG := 48
+const DMG_PER_ENEMY := 3
+const DMG_TIME := 0.85
+const DMG_COLORS := {"phys": Color(1.0, 0.95, 0.84), "melee": Color(0.93, 0.88, 0.78),
+	"magic": Color(0.86, 0.62, 1.0), "storm": Color(0.62, 0.86, 1.0), "fire": Color(1.0, 0.62, 0.2),
+	"burn": Color(1.0, 0.48, 0.14), "frost": Color(0.62, 0.9, 1.0), "poison": Color(0.62, 1.0, 0.34),
+	"bleed": Color(1.0, 0.34, 0.28)}
 const STUCK_TIME := 3.0
 const FALL_TIME := 0.34
 const BUILD_TIME := 0.55
@@ -45,6 +52,9 @@ var _fx: Array = []             # [prefix, pos, t, scale, color]
 var _falls: Array = []          # [sprite, pos, flip, t, kind, dir, fly, tint, size]
 var _stuck: Array = []          # [pos, angle, t]
 var _pops: Array = []           # [text, pos, t, color]
+var _dmgs: Array = []           # [text, pos, t, color, size, drift, value, enemy id, pop t]
+var _texts: Array = []          # per-frame text draw list, grouped by size
+var _dmg_slot := {}             # enemy id -> [last time, slot] so rapid hits fan out
 var _chains: Array = []         # [points, t]
 var _builds := {}               # tower id -> [t, evolve branch]
 var _steps := {}                # enemy id -> last walk frame (heavy footsteps)
@@ -145,8 +155,47 @@ func on_event(e: Dictionary) -> void:
 		"gold":
 			if int(e["a"]) >= 15:
 				_pops.append(["+%d" % e["a"], e["p"] + Vector2(0, -40), 0.0, UiTheme.GOLD])
+		"dmg":
+			_on_dmg(e)
 		"leak":
 			_pops.append(["-%d" % e["a"], e["p"] + Vector2(-20, -30), 0.0, Color("#ff6b5a")])
+
+
+## Floating damage number above the enemy that was hit. Each hit gets its own
+## number; under heavy fire (more than DMG_PER_ENEMY live numbers on one enemy)
+## new hits are added into that enemy's latest number of the same colour.
+func _on_dmg(e: Dictionary) -> void:
+	var id := int(e["id"])
+	var kind: String = e["c"]
+	var amount := int(e["a"])
+	var col: Color = DMG_COLORS.get(kind, DMG_COLORS["phys"])
+	var live := 0
+	var merge: Array = []
+	for d in _dmgs:
+		if d[7] == id and d[2] < DMG_TIME * 0.7:
+			live += 1
+			if d[3] == col and d[2] < 0.3:
+				merge = d
+	if live >= DMG_PER_ENEMY and not merge.is_empty():
+		merge[6] += amount
+		merge[0] = str(merge[6])
+		merge[8] = 0.0   # re-pop; its age keeps running, so it still fades on time
+		merge[4] = mini(26, maxi(merge[4], 23 if merge[6] >= 40 else 18))
+		return
+	var slot := 0
+	var last: Array = _dmg_slot.get(id, [-9.0, 0])
+	if time - float(last[0]) < 0.35:
+		slot = (int(last[1]) + 1) % 3
+	_dmg_slot[id] = [time, slot]
+	var fan: float = [0.0, -12.0, 12.0][slot]
+	var top := -60.0 if e.get("fly", false) else -46.0
+	var big: bool = e.get("big", false)
+	var size := 15 if e.get("dot", false) else (23 if big else 18)
+	var p: Vector2 = e["p"] + Vector2(fan + randf_range(-2, 2), top - slot * 4.0)
+	_dmgs.append([str(amount), p, 0.0, col, size, randf_range(-6, 6), amount, id, 0.0])
+	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
+	if _dmgs.size() > cap:
+		_dmgs.remove_at(0)
 
 
 func _branch_color(b: String) -> Color:
@@ -257,6 +306,12 @@ func _step_visuals(dt: float) -> void:
 	_stuck = _stuck.filter(func(s): return s[2] < STUCK_TIME)
 	for p in _pops:
 		p[2] += dt
+	for d in _dmgs:
+		d[2] += dt
+		d[8] += dt
+	_dmgs = _dmgs.filter(func(d): return d[2] < DMG_TIME)
+	if _dmg_slot.size() > 200:
+		_dmg_slot.clear()
 	_pops = _pops.filter(func(p): return p[2] < 1.1)
 	for c in _chains:
 		c[1] += dt
@@ -387,6 +442,8 @@ func clear_visuals() -> void:
 	_falls.clear()
 	_stuck.clear()
 	_pops.clear()
+	_dmgs.clear()
+	_dmg_slot.clear()
 	_parts.clear()
 	_decals.clear()
 	_chains.clear()
@@ -504,12 +561,27 @@ func _draw_all() -> void:
 	for u in b.units:
 		if u.alive and u.hp < u.max_hp:
 			_bar(u.pos + Vector2(-10, -54 if u.kind == "hero" else -46), 20.0, u.hp / u.max_hp, Color("#5cc23c"))
-	# ---- text pops (font: drawn last)
+	# ---- damage numbers and text pops (font: drawn last). Every font size and
+	# outline lives in its own glyph texture, so all outlines are drawn first and
+	# then all fills, each grouped by size: a handful of batches, not one per number.
+	_texts.clear()
+	for d in _dmgs:
+		var k: float = d[2] / DMG_TIME
+		var rise := 1.0 - pow(1.0 - minf(k * 1.6, 1.0), 3.0)
+		var fs: int = d[4] + (5 if d[8] < 0.08 else 0)   # brief pop when the number appears or grows
+		var a4 := clampf((1.0 - k) / 0.35, 0.0, 1.0)
+		_texts.append([fs, d[1] + Vector2(d[5] * k - 40.0, -30.0 * rise), d[0], d[3], a4, 80])
 	for p in _pops:
 		var a3: float = clampf(1.0 - (p[2] - 0.6) / 0.5, 0.0, 1.0)
-		var pos: Vector2 = p[1] + Vector2(0, -24 * p[2])
-		draw_string_outline(_font, pos, p[0], HORIZONTAL_ALIGNMENT_CENTER, 60, 20, 5, Color(0.1, 0.06, 0.03, a3))
-		draw_string(_font, pos, p[0], HORIZONTAL_ALIGNMENT_CENTER, 60, 20, Color(p[3], a3))
+		_texts.append([20, p[1] + Vector2(0, -24 * p[2]), p[0], p[3], a3, 60])
+	if _texts.is_empty():
+		return
+	_texts.sort_custom(func(x, y): return x[0] < y[0])
+	for tx in _texts:
+		draw_string_outline(_font, tx[1], tx[2], HORIZONTAL_ALIGNMENT_CENTER, tx[5], tx[0], 5,
+				Color(0.08, 0.04, 0.02, 0.9 * tx[4]))
+	for tx in _texts:
+		draw_string(_font, tx[1], tx[2], HORIZONTAL_ALIGNMENT_CENTER, tx[5], tx[0], Color(tx[3], tx[4]))
 
 
 func _draw_part(p: Array) -> void:
@@ -712,7 +784,9 @@ func _draw_unit(u: Battle.Unit) -> void:
 func _draw_enemy(e: Battle.Enemy) -> void:
 	var blocked := e.blocker != null
 	var fr: String
-	if e.flying:
+	if e.hit_flash > 0.05 and e.attacking <= 0.0 and (not e.boss or e.hit_flash > 0.09):
+		fr = e.kind + "_h"   # flinch on the frames right after a hit
+	elif e.flying:
 		fr = e.kind + "_w%d" % (int(time * 9.0 * maxf(0.3, e.speed_mul()) + e.id) % 4)
 	elif e.attacking > 0.0:
 		fr = e.kind + ("_a1" if e.attacking > 0.15 else "_a0")
@@ -728,7 +802,7 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 	elif e.slow_t > 0.0:
 		mod = Color(0.72, 0.9, 1.35)
 	if e.hit_flash > 0.0:
-		mod = Color(1.9, 1.7, 1.6)
+		mod = Color(1.3, 1.2, 1.15) if e.boss else Color(1.75, 1.6, 1.5)
 	var kick := e.hit_dir * 3.0 * (e.hit_flash / 0.12) * (0.5 if e.boss else 1.0)
 	var pos := e.pos + kick + (Vector2(0, -26) if e.flying else Vector2.ZERO)
 	if e.kind == "wolf" and not blocked:
