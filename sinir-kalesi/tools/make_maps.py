@@ -25,10 +25,10 @@ OUT = os.path.join(lg.ROOT, "assets", "art")
 TREE_K = 1.45
 
 THEMES = {
-    "meadow": dict(g=["#5a8c31", "#6b9e39", "#7fb045", "#93bf52"], road="#d9b676", road_dark="#b38a51",
-                   edge="#5f7f2e", tree="#2f7330", tree2="#4a8f36", rock="#a39d93", line="#6e4f2c"),
-    "river": dict(g=["#578a30", "#679c38", "#7aad43", "#8fbd50"], road="#d4b072", road_dark="#ad854d",
-                  edge="#5a7a2c", tree="#2c6e30", tree2="#468a34", rock="#a09a90", line="#6e4f2c"),
+    "meadow": dict(g=["#47702a", "#577f31", "#6a903a", "#7e9f46"], road="#d9b676", road_dark="#b38a51",
+                   edge="#6a7a3a", tree="#2c5e2b", tree2="#447833", rock="#a39d93", line="#6e4f2c"),
+    "river": dict(g=["#456e29", "#557d30", "#678d39", "#7a9c45"], road="#d4b072", road_dark="#ad854d",
+                  edge="#66773a", tree="#285a2c", tree2="#3f7432", rock="#a09a90", line="#6e4f2c"),
     "snow": dict(g=["#c4d2e0", "#d8e3ec", "#e9f0f6", "#f8fbfd"], road="#b9a68a", road_dark="#8e7a60",
                  edge="#a9bccd", tree="#2b6150", tree2="#3a7562", rock="#8d93a0", line="#5e4b38"),
 }
@@ -59,9 +59,13 @@ def make_tree(seed, theme):
             c.poly([(-wdt + 2, y - 1), (-wdt * 0.2, y - 4), (r.uniform(-2, 2) - 1, top + 3)],
                    rgba(rgb("#e9eef2"), 215))
         return c.result(), (45 * MS * TREE_K, 96 * MS * TREE_K)
-    # Broadleaf: trunk + clustered canopy.
+    # Broadleaf: trunk + clustered canopy, with per-tree size and hue variation.
     c.shaded_poly([(-3.5, 0), (3.5, 0), (2.5, -20), (-2.5, -20)], rgb("#6e4627"))
+    c.line([(0, -14), (-6, -26)], rgb("#5e3c22"), 1.6)
+    c.line([(0, -16), (5, -28)], rgb("#5e3c22"), 1.4)
     base = rgb(th["tree"]) if r.random() < 0.6 else rgb(th["tree2"])
+    hue = r.choice([(1.0, 1.0, 1.0), (1.08, 1.02, 0.85), (0.92, 1.0, 1.05), (1.12, 0.98, 0.8)])
+    base = tuple(int(min(255, v * k)) for v, k in zip(base, hue))
     cy = -36 - r.uniform(0, 8)
     blobs = []
     for i in range(r.randint(6, 8)):
@@ -69,10 +73,19 @@ def make_tree(seed, theme):
         d = r.uniform(3, 12)
         blobs.append((math.cos(a) * d * 1.25, cy + math.sin(a) * d * 0.8, r.uniform(10, 15)))
     blobs.sort(key=lambda b: b[1])
+    # dark mass first (shadowed interior), then lit clumps, then leaf texture
+    for x, y, rr in blobs:
+        c.ellipse(x + 2, y + 3, rr * 1.05, rr * 0.95, rgba(shade(base, 0.5), 255))
     for x, y, rr in blobs:
         col = shade(base, 0.92 + 0.16 * r.random())
-        c.shaded_ellipse(x, y, rr, rr * 0.88, col, edge=False, dark=0.62, light=1.28)
+        c.shaded_ellipse(x - 1, y - 1, rr * 0.92, rr * 0.8, col, edge=False, dark=0.58, light=1.3)
         c.ellipse(x + rr * 0.15, y + rr * 0.55, rr * 0.75, rr * 0.25, rgba(shade(col, 0.55), 110))
+    for i in range(70):
+        a = r.uniform(0, 2 * math.pi)
+        d = r.uniform(0, 17)
+        x, y = math.cos(a) * d * 1.2, cy + math.sin(a) * d * 0.85
+        lit = (math.cos(a) * -0.6 + math.sin(a) * -0.8) > 0
+        c.ellipse(x, y, 1.6, 1.0, rgba(shade(base, 1.25 if lit else 0.7), 150))
     # a few bright leaf highlights on the lit side
     for i in range(14):
         a = r.uniform(math.pi * 1.0, math.pi * 1.6)
@@ -221,7 +234,7 @@ def scatter_strokes(im, theme, seed, avoid):
     d = ImageDraw.Draw(im, "RGBA")
     th = THEMES[theme]
     base = rgb(th["g"][1])
-    n = 16000 if theme != "snow" else 7000
+    n = 30000 if theme != "snow" else 9000
     for _ in range(n):
         x, y = r.uniform(0, W), r.uniform(0, H)
         if avoid[int(y) % H, int(x) % W] < 40 * MS:
@@ -295,7 +308,7 @@ def build_map(n):
     # bold road edge line (cartoon outline)
     edge_line = np.clip(1 - np.abs(rd - 26.5 * MS) / (1.6 * MS), 0, 1)
     lcol = np.array(rgb(th["line"]), np.float32)
-    img = img * (1 - edge_line[..., None] * 0.75) + lcol * edge_line[..., None] * 0.75
+    img = img * (1 - edge_line[..., None] * 0.32) + lcol * edge_line[..., None] * 0.32
 
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
 
@@ -323,6 +336,16 @@ def build_map(n):
             col = shade(rgb(th["road"]), r.uniform(0.6, 1.3))
             d.ellipse([x - s, y - s * 0.7, x + s, y + s * 0.7], fill=rgba(col, 200))
 
+    # meadow detail: soft earth patches and sparse wild flowers
+    if theme != "snow":
+        dd = ImageDraw.Draw(im, "RGBA")
+        for _ in range(900):
+            x, y = r.uniform(0, W), r.uniform(0, H)
+            if road_d[int(y), int(x)] < 40 * MS:
+                continue
+            col = r.choice([(236, 232, 214), (232, 206, 96), (176, 140, 200), (214, 110, 80)])
+            s_ = r.uniform(0.8, 1.6) * MS
+            dd.ellipse([x - s_, y - s_ * 0.7, x + s_, y + s_ * 0.7], fill=rgba(col, 200))
     avoid = road_d.copy()
     if river_d is not None:
         avoid = np.minimum(avoid, river_d - 10 * MS)
@@ -367,7 +390,7 @@ def build_map(n):
         return True
 
     sprites = []
-    trees = [make_tree(seed + i, theme) for i in range(10)]
+    trees = [make_tree(seed + i, theme) for i in range(18)]
     rocks = [make_rock(seed + 50 + i, theme) for i in range(8)]
     bushes = [make_bush(seed + 80 + i, theme) for i in range(6)]
     stumps = [make_stump(0, theme)]
@@ -429,6 +452,12 @@ def build_map(n):
 
     draw_gate(im, lv, theme, paths_px)
 
+    # drifting cloud shadows: large soft light/dark areas give the field depth
+    cloud = value_noise(W, H, 420, seed + 31, 3)
+    cl = Image.fromarray(np.clip((0.5 - cloud) * 2.2, 0, 1).__mul__(70).astype(np.uint8), "L")
+    shade_layer = Image.new("RGBA", (W, H), (20, 26, 40, 0))
+    shade_layer.putalpha(cl.filter(ImageFilter.GaussianBlur(30)))
+    im.alpha_composite(shade_layer)
     # vignette and grade
     arr = np.asarray(im.convert("RGB"), np.float32)
     ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)

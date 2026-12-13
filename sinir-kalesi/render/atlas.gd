@@ -43,9 +43,33 @@ static func draw(ci: CanvasItem, name: String, pos: Vector2, flip := false, mod 
 
 
 ## Draws a sprite rotated around its anchor.
-static func draw_rot(ci: CanvasItem, name: String, pos: Vector2, angle: float, mod := Color.WHITE, scale := 1.0) -> void:
+static func draw_rot(ci: CanvasItem, name: String, pos: Vector2, angle: float, mod := Color.WHITE, scale := 1.0,
+		flip := false) -> void:
 	ci.draw_set_transform(pos, angle, Vector2.ONE)
-	draw(ci, name, Vector2.ZERO, false, mod, scale)
+	draw(ci, name, Vector2.ZERO, flip, mod, scale)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Draws a sprite with separate x / y scale around its anchor (squash, rise).
+static func draw_ex(ci: CanvasItem, name: String, pos: Vector2, flip: bool, mod: Color, sx: float, sy: float) -> void:
+	var d: PackedFloat32Array = spr[name]
+	var w := d[2] * SCALE * sx
+	var h := d[3] * SCALE * sy
+	var ax := d[4] * SCALE * sx
+	var ay := d[5] * SCALE * sy
+	var src := Rect2(d[0], d[1], d[2], d[3])
+	if flip:
+		ci.draw_texture_rect_region(tex, Rect2(pos.x + ax, pos.y - ay, -w, h), src, mod)
+	else:
+		ci.draw_texture_rect_region(tex, Rect2(pos.x - ax, pos.y - ay, w, h), src, mod)
+
+
+## Stretches the (horizontal) sprite between two points: beams, lightning.
+static func draw_seg(ci: CanvasItem, name: String, a: Vector2, b: Vector2, width: float, mod: Color) -> void:
+	var d: PackedFloat32Array = spr[name]
+	var v := b - a
+	ci.draw_set_transform(a, v.angle(), Vector2.ONE)
+	ci.draw_texture_rect_region(tex, Rect2(0, -width / 2, v.length(), width), Rect2(d[0], d[1], d[2], d[3]), mod)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

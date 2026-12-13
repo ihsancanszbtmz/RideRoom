@@ -2,7 +2,7 @@
  "id": 2,
  "name": "Değirmen Köprüsü",
  "theme": "river",
- "start_gold": 300,
+ "start_gold": 330,
  "lives": 20,
  "wave_gap": 20,
  "paths": [

@@ -208,6 +208,224 @@ def hz(note):
 
 # ---------------------------------------------------------------- effects
 
+# ---------------------------------------------------------------- v2 sound design
+
+def voice(f0a, f0b, dur, formants, breath=0.25, sr=SR, jitter=0.03, rough=0.0):
+    """Vocal grunt: glottal pulse train through formant band-passes."""
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    f0 = np.linspace(f0a, f0b, n) * (1 + jitter * np.cumsum(rng.normal(0, 0.02, n)) / np.sqrt(n) * 30)
+    ph = np.cumsum(f0 / sr)
+    src = (ph % 1.0) * 2 - 1
+    src = src ** 3 + 0.2 * src
+    if rough > 0:
+        src *= 1 + rough * np.sin(2 * np.pi * 31 * t)
+    src += noise(dur, sr)[:n] * breath
+    out = np.zeros(n)
+    for f, g in formants:
+        out += band(src, f * 0.86, f * 1.14, sr) * g
+    return out
+
+
+def env_ad(n, a, d, sr=SR):
+    t = np.arange(n) / sr
+    return np.clip(t / max(a, 1e-4), 0, 1) * np.exp(-np.clip(t - a, 0, None) / max(d, 1e-4))
+
+
+def whoosh(dur, lo=1500, hi=6000, peak=0.35, sr=SR):
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    x = band(noise(dur, sr), lo, hi, sr)[:n]
+    e = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 2 * np.exp(-t * 3)
+    return x * e * peak
+
+
+def pings(dur, count, flo, fhi, decay=(30, 70), sr=SR, seed=0):
+    rr = np.random.default_rng(seed)
+    x = np.zeros(int(dur * sr))
+    for _ in range(count):
+        f = rr.uniform(flo, fhi)
+        at = rr.uniform(0, dur * 0.5) ** 1.6 / (dur * 0.5) ** 0.6
+        L = 0.12
+        tt = t_(L)
+        mixin(x, np.sin(2 * np.pi * f * tt + rr.random() * 6) * np.exp(-tt * rr.uniform(*decay)) * rr.uniform(0.2, 0.6), at)
+    return x
+
+
+def crackle(dur, rate=60, sr=SR, seed=1, lo=1500, hi=7000):
+    rr = np.random.default_rng(seed)
+    x = np.zeros(int(dur * sr))
+    for _ in range(int(rate * dur)):
+        at = rr.uniform(0, dur)
+        L = rr.uniform(0.002, 0.008)
+        mixin(x, rr.uniform(-1, 1, int(L * sr)) * rr.uniform(0.2, 1.0), at)
+    return band(x, lo, hi, sr)
+
+
+def thud(dur=0.25, f=120, sr=SR, depth=1.0):
+    t = t_(dur)
+    body = np.sin(2 * np.pi * np.cumsum(f * (1 + 0.8 * np.exp(-t * 30))) / sr) * np.exp(-t * 22)
+    return body * depth + lowpass(noise(dur), 600) * np.exp(-t * 40) * 0.8
+
+
+def extra(S):
+    # bow release, three variants: string thump + slap + arrow fletching whoosh
+    for v, (f, pf) in enumerate(((105, 170), (118, 190), (96, 155))):
+        t = t_(0.45)
+        thump = np.sin(2 * np.pi * f * t) * np.exp(-t * 38) * 0.9
+        string = pluck(pf, 0.45, bright=0.55, decay=0.975) * 0.45
+        slap = band(noise(0.45), 800, 3500) * np.exp(-t * 120) * 0.6
+        x = thump + string + slap
+        mixin(x, whoosh(0.22, 1800, 7000, 0.45), 0.02)
+        S["bow%d" % v] = x
+    # bow draw creak: wood and string under tension
+    x = np.zeros(int(0.32 * SR))
+    for k in range(14):
+        at = 0.32 * (k / 14) ** 0.8
+        mixin(x, band(noise(0.012), 600, 2200) * np.hanning(int(0.012 * SR)) * (0.3 + 0.5 * k / 14), at)
+    S["bow_draw"] = x
+    # arrow into flesh / armour
+    for v in range(2):
+        t = t_(0.18)
+        x = thud(0.18, 150 + 30 * v, depth=0.7) + band(noise(0.18), 1200, 4000) * np.exp(-t * 90) * 0.4
+        S["arrow_hit%d" % v] = x
+    t = t_(0.3)
+    S["arrow_armor"] = sum(np.sin(2 * np.pi * f * t + rng.random() * 6) * np.exp(-t * d) * a
+                           for f, d, a in ((2930, 28, 0.4), (4370, 36, 0.3), (6110, 50, 0.2), (1620, 30, 0.2))) \
+        + band(noise(0.3), 3000, 9000) * np.exp(-t * 120) * 0.7
+    # fire arrows
+    x = S["bow0"].copy()
+    fl = band(noise(0.5), 250, 1800) * np.sin(np.pi * np.clip(t_(0.5) / 0.5, 0, 1)) * 0.5
+    y = np.zeros(int(0.6 * SR))
+    mixin(y, x, 0)
+    mixin(y, fl + crackle(0.5, 40, seed=3) * 0.4, 0.01)
+    S["fire_shot"] = y
+    t = t_(0.7)
+    whump = lowpass(noise(0.7), 420) * np.exp(-t * 9) * 1.6
+    S["fire_hit"] = whump + band(noise(0.7), 500, 2500) * np.exp(-t * 6) * 0.4 + crackle(0.7, 70, seed=4) * 0.6 * np.exp(-t * 3)
+    # frost arrows
+    x = np.zeros(int(0.6 * SR))
+    mixin(x, S["bow1"], 0)
+    t = t_(0.5)
+    mixin(x, np.sin(2 * np.pi * np.cumsum(2500 - 900 * t / 0.5 + 40 * np.sin(2 * np.pi * 9 * t)) / SR)
+          * np.sin(np.pi * t / 0.5) * 0.12, 0.02)
+    S["ice_shot"] = x
+    t = t_(0.6)
+    S["ice_hit"] = pings(0.6, 26, 2400, 7600, (25, 60), seed=5) + band(noise(0.6), 2500, 9000) * np.exp(-t * 40) * 0.6 \
+        + thud(0.6, 180, depth=0.4)
+    # lightning: crack, crackling buzz, rumble
+    t = t_(1.3)
+    crack = band(noise(1.3), 1500, 9000) * np.exp(-t * 60) * 1.4
+    buzz = band(noise(1.3) * np.sign(np.sin(2 * np.pi * 57 * t)), 200, 3000) * np.exp(-t * 9) * 0.5
+    rumble = lowpass(noise(1.3), 160) * np.clip(t / 0.1, 0, 1) * np.exp(-t * 2.8) * 2.2
+    S["thunder"] = reverb(crack + buzz + rumble + crackle(1.3, 50, seed=6) * np.exp(-t * 6) * 0.5, secs=1.0, wet=0.2)
+    # flask throw and shatter
+    S["flask_throw"] = whoosh(0.35, 700, 3000, 0.5) + pings(0.35, 2, 3000, 4200, seed=7) * 0.3
+    t = t_(1.1)
+    glass = pings(0.5, 30, 2800, 8200, (30, 80), seed=8)
+    splash = band(noise(1.1), 400, 1600) * np.exp(-t * 8) * (0.7 + 0.3 * np.sin(2 * np.pi * 13 * t))
+    hiss = band(noise(1.1), 3000, 8000) * np.clip(t / 0.15, 0, 1) * np.exp(-t * 3.5) * 0.35
+    y = np.zeros(len(t))
+    mixin(y, glass, 0)
+    y += splash * 0.8 + hiss
+    for k in range(10):
+        tt = t_(0.03)
+        mixin(y, np.sin(2 * np.pi * np.cumsum(np.linspace(300, 900, len(tt))) / SR) * np.hanning(len(tt)) * 0.25,
+              0.2 + rng.uniform(0, 0.8))
+    S["poison_hit"] = y
+    # siege impacts
+    t = t_(1.4)
+    sub = np.sin(2 * np.pi * np.cumsum(45 * (1 + np.exp(-t * 8))) / SR) * np.exp(-t * 4) * 1.4
+    rubble = np.zeros(len(t))
+    for k in range(40):
+        mixin(rubble, lowpass(noise(0.04), rng.uniform(500, 1600)) * np.exp(-t_(0.04) * 60) * rng.uniform(0.2, 0.8),
+              0.05 + rng.uniform(0, 0.7) ** 1.5)
+    S["crusher_hit"] = reverb(sub + rubble + band(noise(1.4), 1500, 6000) * np.exp(-t * 30) * 0.6, secs=1.2, wet=0.2)
+    S["explosion"] = reverb(S["explosion"][: int(1.1 * SR)] * 0.8 + rubble[: int(1.1 * SR)] * 0.5, secs=0.8, wet=0.15)
+    t = t_(1.6)
+    fireball = lowpass(noise(1.6), 500) * np.clip(t / 0.03, 0, 1) * np.exp(-t * 3.5) * 1.8
+    S["naphtha_hit"] = reverb(fireball + crackle(1.6, 90, seed=9) * np.exp(-t * 1.8) * 0.8
+                              + np.sin(2 * np.pi * 55 * t) * np.exp(-t * 6) * 0.8, secs=1.0, wet=0.2)
+    # enemy voices: hurt grunts and death cries (no words)
+    for v, (fa, fb, fm) in enumerate(((150, 120, ((640, 1.0), (1190, 0.6), (2390, 0.25))),
+                                      (170, 135, ((570, 1.0), (840, 0.7), (2410, 0.2))),
+                                      (135, 110, ((730, 1.0), (1090, 0.6), (2440, 0.25))))):
+        x = voice(fa, fb, 0.2, fm, 0.3)
+        S["hurt%d" % v] = x * env_ad(len(x), 0.015, 0.07)
+        y = voice(fa * 1.15, fb * 0.65, 0.6, fm, 0.35, rough=0.15)
+        y = y * env_ad(len(y), 0.03, 0.25)
+        z = np.zeros(int(0.9 * SR))
+        mixin(z, y, 0)
+        mixin(z, thud(0.3, 90, depth=0.8), 0.42)
+        S["die%d" % v] = reverb(z, secs=0.6, wet=0.12)
+    x = voice(85, 55, 1.0, ((420, 1.0), (800, 0.6), (2000, 0.2)), 0.4, rough=0.4)
+    z = np.zeros(int(1.5 * SR))
+    mixin(z, x * env_ad(len(x), 0.05, 0.4), 0)
+    mixin(z, thud(0.5, 55, depth=1.4), 0.65)
+    S["ogre_die"] = reverb(z, secs=1.0, wet=0.2)
+    S["step_heavy"] = thud(0.3, 55, depth=1.0) + lowpass(noise(0.3), 250) * np.exp(-t_(0.3) * 20) * 0.6
+    # melee clashes get a body: blade ring + impact
+    for v in range(3):
+        x = S["clash%d" % v].copy()
+        mixin(x, thud(0.4, 160 + 30 * v, depth=0.35), 0)
+        S["clash%d" % v] = x
+    # evolution fanfare: low drum, brass swell, shimmer
+    x = np.zeros(int(2.6 * SR))
+    mixin(x, drum_low(f=55), 0.0, gain=1.2)
+    for nt, g in (("D3", 0.35), ("A3", 0.3), ("D4", 0.25), ("F#4", 0.18)):
+        b = brass(hz(nt), 2.0, bright=2200) * g
+        b *= np.clip(t_(2.0) / 0.5, 0, 1)
+        mixin(x, b, 0.1)
+    mixin(x, pings(1.6, 24, 2600, 6400, (4, 9), seed=11) * 0.6, 0.4)
+    S["evolve"] = reverb(x, secs=2.0, wet=0.35)
+    # construction: hammer on wood, plank set down
+    x = np.zeros(int(0.8 * SR))
+    for k, f in enumerate((520, 600, 480, 640)):
+        tt = t_(0.1)
+        knock = band(noise(0.1), f * 0.6, f * 1.8) * np.exp(-tt * 45) + np.sin(2 * np.pi * f * tt) * np.exp(-tt * 40) * 0.5
+        mixin(x, knock, 0.12 * k + rng.uniform(0, 0.02))
+    mixin(x, thud(0.25, 110, depth=0.6), 0.55)
+    S["build"] = reverb(x, secs=0.6, wet=0.15)
+    # UI: wooden click, parchment open
+    t = t_(0.06)
+    S["click"] = band(noise(0.06), 1200, 4200) * np.exp(-t * 110) * 0.8 + np.sin(2 * np.pi * 900 * t) * np.exp(-t * 90) * 0.5
+    t = t_(0.28)
+    S["open"] = band(noise(0.28), 700, 4000) * np.sin(np.pi * t / 0.28) ** 2 * 0.4 + crackle(0.28, 30, seed=12) * 0.3
+
+
+def ambience(kind, dur=24.0, sr=SR):
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    lfo = 0.6 + 0.4 * np.sin(2 * np.pi * t / dur * 3 + 1) * np.sin(2 * np.pi * t / dur * 2)
+    wind = lowpass(noise(dur, sr), 500 if kind != "snow" else 900, sr) * lfo * 0.5
+    x = wind.copy()
+    rr = np.random.default_rng({"meadow": 1, "river": 2, "snow": 3}[kind])
+    if kind == "snow":
+        howl = np.zeros(n)
+        nn = noise(dur, sr)
+        for lo in (380, 520, 700):
+            howl += band(nn, lo, lo * 1.12, sr) * (0.5 + 0.5 * np.sin(2 * np.pi * t / dur * rr.integers(2, 5) + rr.random() * 6))
+        x += howl * 0.9
+    else:
+        for _ in range(int(dur * (1.2 if kind == "meadow" else 0.6))):
+            f = rr.uniform(2600, 4800)
+            L = rr.uniform(0.06, 0.16)
+            tt = np.arange(int(L * sr)) / sr
+            chirp = np.sin(2 * np.pi * np.cumsum(f + rr.uniform(-900, 900) * tt / L + 300 * np.sin(2 * np.pi * 28 * tt)) / sr)
+            chirp *= np.sin(np.pi * tt / L) * rr.uniform(0.05, 0.16)
+            at = rr.uniform(0, dur - 1)
+            for rep in range(rr.integers(1, 4)):
+                mixin(x, chirp, at + rep * (L + 0.05), sr)
+        if kind == "river":
+            water = band(noise(dur, sr), 300, 2600, sr) * 0.35 * (0.8 + 0.2 * np.sin(2 * np.pi * t * 0.31))
+            x += water + crackle(dur, 120, sr, 13, 800, 3000) * 0.08
+    # seamless loop: crossfade the last second into the first
+    cf = int(1.0 * sr)
+    head = x[:cf].copy()
+    x[:cf] = head * np.linspace(0, 1, cf) + x[-cf:] * np.linspace(1, 0, cf)
+    return x[:-cf]
+
+
 def sfx():
     S = {}
     # bow release: twang + whoosh
@@ -348,6 +566,9 @@ def sfx():
         mixin(x, brass(hz(nt), du, bright=1300) * 0.4, at)
     mixin(x, drum_low(f=55), 1.4, gain=1.4)
     S["defeat"] = reverb(x, secs=2.4, wet=0.4)
+    extra(S)
+    for name in ("bow", "arrow_hit", "die"):
+        S.pop(name, None)
     for name, data in S.items():
         write_wav(name, data, peak=0.8 if name in ("coin", "click") else 0.89)
     return list(S.keys())
@@ -479,4 +700,6 @@ if __name__ == "__main__":
     if "music" in which:
         write_ogg("music_battle", battle_music())
         write_ogg("music_menu", menu_music())
+        for k in ("meadow", "river", "snow"):
+            write_ogg("amb_" + k, ambience(k), sr=SR)
         print("music ok")

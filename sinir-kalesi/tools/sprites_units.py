@@ -4,7 +4,7 @@ Frames per unit: w0..w3 (walk cycle), a0, a1 (attack), dead.
 """
 import math
 
-UK = 1.2   # units are drawn 20% larger than their logical size
+UK = 1.32  # units are drawn 32% larger than their logical size (readability on phones)
 
 from PIL import Image
 
@@ -25,6 +25,12 @@ UNITS = {
     "soldier3": dict(tunic=rgb("#2456a8"), legs=DSTEEL, body="plate", body_col=rgb("#cfd6dc"), surcoat=rgb("#2a62bd"),
                      helm="great", helm_col=rgb("#cfd6dc"), shield=("kite", rgb("#2356b0"), rgb("#f3cd60")),
                      weapon="sword", cape=rgb("#1f4c9c")),
+    "guard": dict(tunic=rgb("#3d4856"), legs=DSTEEL, body="plate", body_col=rgb("#aab3bd"), surcoat=rgb("#4a5868"),
+                  helm="great", helm_col=rgb("#b6bec7"), shield=("big", rgb("#4a5868"), rgb("#e6bd55")),
+                  weapon="sword", scale=1.08),
+    "blade": dict(tunic=rgb("#7c2019"), legs=rgb("#3a2a22"), body="mail", body_col=rgb("#9ea4aa"),
+                  surcoat=rgb("#8e241c"), helm="spike", helm_col=rgb("#c8ccd0"), weapon="saber",
+                  cape=rgb("#5a1712"), scale=1.04),
     "militia": dict(tunic=rgb("#b07a3e"), legs=rgb("#6b4a2c"), body="cloth", helm="cap", helm_col=rgb("#7d4e2c"),
                     weapon="pitchfork"),
     "hero": dict(tunic=rgb("#23509e"), legs=DSTEEL, body="plate", body_col=rgb("#dde2e6"), surcoat=rgb("#2559b0"),
@@ -101,6 +107,19 @@ def weapon(c, kind, hand, ang, S):
                        (tip[0] - nx * 0.2, tip[1] - ny * 0.2), (g0[0] - nx * w, g0[1] - ny * w)],
                       rgb("#b8bec4"), dark=0.55, light=1.3, ew=0.3)
         c.line([(hx - dx * 2 * S, hy - dy * 2 * S), (hx, hy)], LEATHER, 0.9 * S)
+    elif kind == "saber":
+        nx, ny = -dy, dx
+        g0 = (hx + dx * 1.2 * S, hy + dy * 1.2 * S)
+        c.line([(g0[0] + nx * 1.8 * S, g0[1] + ny * 1.8 * S), (g0[0] - nx * 1.8 * S, g0[1] - ny * 1.8 * S)],
+               rgb("#c9a447"), 0.8 * S)
+        pts = []
+        for k in range(8):
+            t = k / 7
+            bend = t * t * 2.4 * S
+            pts.append((g0[0] + dx * 12 * S * t + nx * bend, g0[1] + dy * 12 * S * t + ny * bend))
+        c.line(pts, rgb("#d4d9de"), 1.1 * S)
+        c.line(pts[2:], rgb("#f2f4f6"), 0.35 * S)
+        c.line([(hx - dx * 2 * S, hy - dy * 2 * S), (hx, hy)], rgb("#3a2a1c"), 0.9 * S)
     elif kind in ("axe", "greataxe"):
         L = (14 if kind == "axe" else 20) * S
         a = (hx - dx * 4 * S, hy - dy * 4 * S)
@@ -195,6 +214,12 @@ def head(c, spec, hc, S, skin):
                 b = (hx + sx * r * 0.9, hy - r * 0.9)
                 c.shaded_poly([b, (b[0] + sx * r * 1.4, b[1] - r * 0.6), (b[0] + sx * r * 1.9, b[1] - r * 1.9),
                                (b[0] + sx * r * 0.8, b[1] - r * 0.4)], rgb("#cbbf9f"), dark=0.5, ew=0.3)
+    elif helm == "spike":
+        c.shaded_poly([(hx - r * 1.02, hy - r * 0.1), (hx + r * 1.02, hy - r * 0.1), (hx + r * 0.75, hy - r * 1.0),
+                       (hx + r * 0.1, hy - r * 2.3), (hx - r * 0.65, hy - r * 1.0)], hcol, dark=0.45, light=1.4)
+        c.line([(hx - r * 1.0, hy - r * 0.12), (hx + r * 1.0, hy - r * 0.12)], rgb("#c9a447"), 0.55 * S)
+        c.shaded_poly([(hx - r * 1.0, hy - r * 0.1), (hx - r * 0.6, hy + r * 1.1), (hx - r * 1.4, hy + r * 1.0)],
+                      rgb("#5d6168"), dark=0.5, ew=0.25)
     elif helm == "hood":
         c.shaded_poly([(hx - r * 1.2, hy + r * 1.3), (hx - r * 1.3, hy - r * 0.4), (hx - r * 0.5, hy - r * 1.4),
                        (hx + r * 0.7, hy - r * 1.2), (hx + r * 1.15, hy - r * 0.1), (hx + r * 1.0, hy + r * 1.2)],

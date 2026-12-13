@@ -57,13 +57,26 @@ func _spend() -> void:
 			break
 	var cheapest: Battle.Tower = null
 	for t in b.towers:
-		if t.level < 2 and (cheapest == null or b.upgrade_cost(t) < b.upgrade_cost(cheapest)):
+		if t.level < 3 and (cheapest == null or _next_cost(t) < _next_cost(cheapest)):
 			cheapest = t
 	if not next_build.is_empty() and (b.towers.size() < want_towers or cheapest == null):
 		if b.gold >= b.tower_cost(next_build[1], 0):
 			b.build(next_build[0], next_build[1])
-	elif cheapest != null and b.gold >= b.upgrade_cost(cheapest):
-		b.upgrade(cheapest)
+	elif cheapest != null and b.gold >= _next_cost(cheapest):
+		if cheapest.level < 2:
+			b.upgrade(cheapest)
+		else:
+			b.evolve(cheapest, _branch_for(cheapest))
+
+
+## Evolution choice: alternate the two branches between towers of a kind.
+func _branch_for(t: Battle.Tower) -> String:
+	var names: Array = b.defs["towers"][t.kind]["branches"].keys()
+	return names[t.spot % names.size()]
+
+
+func _next_cost(t: Battle.Tower) -> int:
+	return b.upgrade_cost(t) if t.level < 2 else b.evolve_cost(t.kind, _branch_for(t))
 
 
 func _front_enemy() -> Battle.Enemy:

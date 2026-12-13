@@ -23,9 +23,10 @@ def mix(a, b, t):
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
 
-INK = (34, 22, 16)       # bold outline colour
-CEL = True               # banded (cel) shading instead of smooth gradients
-OUTLINE = 1.15           # silhouette outline width in display px
+INK = (38, 26, 20)       # outline colour (warm near-black)
+CEL = True               # soft banded shading (painted, not flat cartoon)
+OUTLINE = 0.8            # silhouette outline width in display px
+RIM = 0.32               # strength of the warm rim light on lit silhouette edges
 
 
 def shade(c, f):
@@ -41,7 +42,26 @@ def _band(t):
     """Posterise a 0..1 light ramp into lit / base / shadow bands."""
     if not CEL:
         return t
-    return np.where(t < 0.3, 0.0, np.where(t < 0.68, 0.45, 1.0)) * 0.85 + t * 0.15
+    b = np.where(t < 0.3, 0.0, np.where(t < 0.68, 0.45, 1.0))
+    return b * 0.45 + t * 0.55
+
+
+_GRAIN = {}
+
+
+def grain(w, h, seed=0, amount=0.1):
+    """Low-frequency mottling (painted surface variation), values around 1."""
+    key = (w // 16, h // 16, seed % 7)
+    g = _GRAIN.get(key)
+    if g is None:
+        rnd = np.random.default_rng(seed % 7 + 11)
+        small = (rnd.random((max(2, h // 22), max(2, w // 22))) * 255).astype(np.uint8)
+        g = np.asarray(Image.fromarray(small, "L").resize((w, h), Image.BICUBIC), np.float32) / 255.0
+        _GRAIN[key] = g
+    if g.shape != (h, w):
+        g = np.asarray(Image.fromarray((g * 255).astype(np.uint8), "L").resize((w, h), Image.BICUBIC),
+                       np.float32) / 255.0
+    return 1.0 - amount / 2 + g * amount
 
 
 def rgba(c, a=255):
@@ -109,6 +129,7 @@ class Canvas:
         lo = np.array(shade(base, light), dtype=np.float32)
         hi = np.array(shade(base, dark), dtype=np.float32)
         arr = lo[None, None, :] * (1 - t[..., None]) + hi[None, None, :] * t[..., None]
+        arr = np.clip(arr * grain(w, h, int(x0 + y0))[..., None], 0, 255)
         tile = Image.fromarray(np.dstack([arr.astype(np.uint8), np.array(mask)]), "RGBA")
         self.img.alpha_composite(tile, (x0, y0))
         if edge:
@@ -126,6 +147,20 @@ class Canvas:
         ow = OUTLINE if outline is None else outline
         img = self.img
         under = getattr(self, "under", None)
+        if RIM > 0 and ow > 0:
+            # warm rim light where the silhouette faces the light (upper left)
+            a = np.asarray(img.getchannel("A"), np.float32) / 255.0
+            s = max(1, int(1.1 * self.k))
+            sh = np.zeros_like(a)
+            sh[s:, s:] = a[:-s, :-s]
+            rim = np.clip(a - sh, 0, 1)
+            rim = np.asarray(Image.fromarray((rim * 255).astype(np.uint8), "L").filter(
+                ImageFilter.GaussianBlur(s * 0.6)), np.float32) / 255.0 * a
+            arr = np.asarray(img, np.float32).copy()
+            warm = np.array([255, 236, 190], np.float32)
+            k = (rim * RIM)[..., None]
+            arr[..., :3] = arr[..., :3] * (1 - k) + warm * k
+            img = Image.fromarray(arr.astype(np.uint8), "RGBA")
         if ow > 0:
             px = int(ow * self.k)
             a = img.getchannel("A").point(lambda v: 255 if v > 60 else 0)
@@ -291,7 +326,7 @@ def tex_poly(c, pts, kind, base, seed=1, dark=0.6, light=1.15, edge=True, ew=0.4
     gx = np.linspace(-1, 1, w)[None, :]
     gy = np.linspace(-1, 1, h)[:, None]
     t = _band(np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1))
-    f = light + (dark - light) * t
+    f = (light + (dark - light) * t) * grain(w, h, seed, 0.14)
     rgb_ = arr[..., :3] * f[..., None]
     out = np.dstack([np.clip(rgb_, 0, 255), np.asarray(mask, np.float32)]).astype(np.uint8)
     c.img.alpha_composite(Image.fromarray(out, "RGBA"), (x0, y0))

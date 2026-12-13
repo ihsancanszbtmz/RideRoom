@@ -50,9 +50,7 @@ def main():
         x += w + PAD
         row_h = max(row_h, h)
     H = y + row_h
-    H2 = 1
-    while H2 < H:
-        H2 *= 2
+    H2 = (H + 3) // 4 * 4   # no power-of-two padding needed (GLES3), multiple of 4 for compression
     atlas = Image.new("RGBA", (ATLAS_W, H2), (0, 0, 0, 0))
     for name, im, ax, ay in items:
         px, py = places[name][:2]

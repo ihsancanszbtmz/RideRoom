@@ -74,6 +74,7 @@ func setup(n: int) -> void:
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	Sfx.music("music_battle")
+	Sfx.ambience(String(battle.level.get("theme", "")))
 	Analytics.log_event("battle_start", {"level": n})
 	_refresh_hud()
 
@@ -102,6 +103,9 @@ func _process(delta: float) -> void:
 			if finished:
 				break
 	view.step_visuals(delta * (speed if not finished else 1))
+	if view.shake_request > 0.0:
+		_shake = maxf(_shake, view.shake_request)
+		view.shake_request = 0.0
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 18.0)
 		world.position = _offset + Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
@@ -116,10 +120,11 @@ func _handle_events() -> void:
 		match e["t"]:
 			"sfx":
 				Sfx.play(e["n"])
-				if e["n"] == "explosion":
-					_shake = maxf(_shake, 2.5)
 			"gold":
 				Sfx.play("coin")
+			"hit":
+				if e.get("m", "") == "flesh" and randf() < 0.18:
+					Sfx.play("hurt")
 			"leak":
 				_shake = maxf(_shake, 5.0)
 			"wave":
@@ -236,8 +241,23 @@ func _open_spot(si: int) -> void:
 			var b := _ring_button(KIND_ICON[k], str(battle.tower_cost(k, 0)), k, offs[i] * RING_R * 0.78)
 			b.tapped.connect(_on_build_btn)
 		_show_info("İnşa alanı", "Bir kule seç, onaylamak için tekrar dokun.")
+	elif t.level == 2:
+		# evolution: two distinct specialisations
+		var names: Array = battle.defs["towers"][t.kind]["branches"].keys()
+		for i in names.size():
+			var br: String = names[i]
+			var eb := _ring_button("ic_" + br, str(battle.evolve_cost(t.kind, br)), "evo:" + br,
+					Vector2((-1 if i == 0 else 1) * RING_R * 0.72, -RING_R * 0.72))
+			eb.tapped.connect(_on_tower_btn)
+		var sell0 := _ring_button("ic_sell", "+%d" % battle.sell_value(t), "sell", Vector2(0, RING_R))
+		sell0.tapped.connect(_on_tower_btn)
+		if t.kind == "barracks":
+			var rally0 := _ring_button("ic_rally", "", "rally", Vector2(-RING_R, 0))
+			rally0.tapped.connect(_on_tower_btn)
+		_show_info("%s III  ·  Uzmanlaşma" % battle.defs["towers"][t.kind]["name"],
+				"İki yoldan birini seç. Seçim kalıcıdır; onaylamak için tekrar dokun.")
 	else:
-		var up_cost := battle.upgrade_cost(t)
+		var up_cost := battle.upgrade_cost(t) if t.level < 3 else -1
 		var up := _ring_button("ic_upgrade" if up_cost > 0 else "ic_lock", str(up_cost) if up_cost > 0 else "EN ÜST",
 				"upgrade", Vector2(0, -RING_R))
 		up.tapped.connect(_on_tower_btn)
@@ -271,6 +291,8 @@ func _update_ring() -> void:
 				b.set_usable(t != null and battle.can_upgrade(t))
 			"sell", "rally":
 				b.set_usable(true)
+			var k when k.begins_with("evo:"):
+				b.set_usable(t != null and battle.can_evolve(t, k.substr(4)))
 			_:
 				b.set_usable(battle.gold >= battle.tower_cost(b.key, 0))
 
@@ -325,6 +347,24 @@ func _on_tower_btn(b: MedalButton) -> void:
 			else:
 				Sfx.play("deny")
 				_show_info("Yetersiz altın", "Bu geliştirme için %d altın gerekiyor." % battle.upgrade_cost(t))
+		var k when k.begins_with("evo:"):
+			var br := k.substr(4)
+			if _preview != k:
+				_preview = k
+				for o in _ring_btns:
+					o.set_selected(o == b)
+					if o.key.begins_with("evo:"):
+						o.icon_rect.texture = Atlas.ui("ic_check" if o == b else "ic_" + o.key.substr(4))
+				Sfx.play("click")
+				var bd: Dictionary = battle.defs["towers"][t.kind]["branches"][br]
+				_show_info("%s  ·  %d altın" % [bd["name"], bd["cost"]], "%s\n%s" % [bd["desc"], _branch_line(t.kind, bd)])
+				return
+			if battle.evolve(t, br):
+				Analytics.log_event("evolve", {"kind": t.kind, "branch": br, "level": level_n})
+				_close_menus()
+			else:
+				Sfx.play("deny")
+				_show_info("Yetersiz altın", "Bu uzmanlaşma için %d altın gerekiyor." % battle.evolve_cost(t.kind, br))
 		"sell":
 			if _preview != "sell":
 				_preview = "sell"
@@ -358,9 +398,21 @@ func _stats_line(kind: String, lvl: int) -> String:
 					td["range"][lvl]]
 
 
+func _branch_line(kind: String, bd: Dictionary) -> String:
+	if kind == "barracks":
+		return "Asker canı %d  ·  hasar %d-%d  ·  zırh %%%d" % [bd["soldier_hp"], bd["soldier_dmg"][0],
+				bd["soldier_dmg"][1], int(bd["soldier_armor"] * 100)]
+	var dps := (float(bd["dmg"][0]) + float(bd["dmg"][1])) / 2.0 / float(bd["rate"])
+	return "Hasar %d-%d  ·  saniyede %.1f  ·  menzil %d" % [bd["dmg"][0], bd["dmg"][1], dps, bd["range"]]
+
+
 func _show_tower_info(t: Battle.Tower, next: bool) -> void:
 	var td: Dictionary = battle.defs["towers"][t.kind]
 	var roman := ["I", "II", "III"]
+	if t.level >= 3:
+		var bd := battle.branch_def(t)
+		_show_info(bd["name"], "%s\n%s" % [bd["desc"], _branch_line(t.kind, bd)])
+		return
 	if next and t.level < 2:
 		_show_info("%s %s  ·  %d altın" % [td["name"], roman[t.level + 1], battle.upgrade_cost(t)],
 				"Geliştir: " + _stats_line(t.kind, t.level + 1))
@@ -768,4 +820,5 @@ func _second_chance() -> void:
 
 
 func _exit_tree() -> void:
+	Sfx.ambience("")
 	get_tree().paused = false

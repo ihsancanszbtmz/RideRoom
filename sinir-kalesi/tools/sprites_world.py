@@ -679,38 +679,21 @@ ICONS = {
 
 
 def all_world():
+    import sprites_towers
+    import sprites_fx
     out = {}
-    for lv in range(3):
-        im, an, top = archer_tower(lv)
-        out["t_archer_%d" % lv] = (im, an, {"top": top * TK})
-        out["t_barracks_%d" % lv] = barracks_tower(lv)[:2]
-        im, an, top = mage_tower(lv)
-        out["t_mage_%d" % lv] = (im, an, {"top": top * TK})
-        for f in (0, 1):
-            out["t_catapult_%d_%d" % (lv, f)] = catapult_tower(lv, f == 1)[:2]
-    out["archer_0"] = tower_archer_figure(False)
-    out["archer_1"] = tower_archer_figure(True)
+    out.update(sprites_towers.all_towers())
+    out.update(sprites_fx.all_fx())
     out["crystal"] = crystal()
-    out["spot"] = build_spot()
     out["flag"] = rally_flag()
     out["ring"] = ring()
     out["sel"] = sel_ring()
     out["shadow"] = shadow()
     out["white"] = white()
     out["glow"] = soft_glow()
-    out["arrow"] = arrow()
     out["bolt"] = bolt()
-    out["stone"] = boulder()
     out["stuck"] = stuck_arrow()
     out["coin"] = coin()
-    for i, f in enumerate(blast_frames()):
-        out["blast_%d" % i] = f
-    for i, f in enumerate(dust_frames()):
-        out["dust_%d" % i] = f
-    for i, f in enumerate(spark_frames()):
-        out["spark_%d" % i] = f
-    for i, f in enumerate(heal_frames()):
-        out["heal_%d" % i] = f
     for k, fn in ICONS.items():
         out[k] = _ico(fn)
     out["medal"] = medallion(False)

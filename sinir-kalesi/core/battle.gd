@@ -28,6 +28,23 @@ class Enemy:
 	var anim := 0.0
 	var attacking := 0.0
 	var hit_flash := 0.0
+	var hit_dir := Vector2.ZERO
+	# status effects
+	var burn_t := 0.0
+	var burn_dps := 0.0
+	var slow_t := 0.0
+	var slow_k := 0.0
+	var poison_t := 0.0
+	var poison_dps := 0.0
+	var shred := 0.0
+	var stun_t := 0.0
+	var bleed_t := 0.0
+	var bleed_dps := 0.0
+
+	func speed_mul() -> float:
+		if stun_t > 0.0:
+			return 0.0
+		return 1.0 - slow_k if slow_t > 0.0 else 1.0
 
 
 class Unit:
@@ -61,7 +78,9 @@ class Tower:
 	var id := 0
 	var spot := 0
 	var kind := ""
-	var level := 0          # 0..2
+	var level := 0          # 0..2, 3 = evolved (see branch)
+	var branch := ""
+	var has_target := false
 	var pos := Vector2.ZERO
 	var cd := 0.0
 	var rally := Vector2.ZERO
@@ -85,6 +104,16 @@ class Shot:
 	var splash := 0.0
 	var arc := 0.0
 	var angle := 0.0
+	var fx: Dictionary = {}     # branch effects carried to the impact
+
+
+class Zone:
+	var pos := Vector2.ZERO
+	var r := 40.0
+	var dps := 10.0
+	var t := 3.0
+	var max_t := 3.0
+	var kind := "fire"
 
 
 var defs: Dictionary
@@ -98,6 +127,7 @@ var enemies: Array[Enemy] = []
 var units: Array[Unit] = []
 var towers: Array[Tower] = []
 var shots: Array[Shot] = []
+var zones: Array[Zone] = []
 var events: Array[Dictionary] = []
 
 var hero: Unit
@@ -182,7 +212,7 @@ func build(spot_i: int, kind: String) -> Tower:
 		t.rally = default_rally(t.pos)
 		_sync_soldiers(t)
 	_ev({"t": "sfx", "n": "build", "p": t.pos})
-	_ev({"t": "fx", "n": "dust", "p": t.pos})
+	_ev({"t": "built", "id": t.id, "p": t.pos, "evolve": ""})
 	return t
 
 
@@ -204,7 +234,7 @@ func upgrade(t: Tower) -> bool:
 	if t.kind == "barracks":
 		_sync_soldiers(t, true)
 	_ev({"t": "sfx", "n": "upgrade", "p": t.pos})
-	_ev({"t": "fx", "n": "dust", "p": t.pos})
+	_ev({"t": "built", "id": t.id, "p": t.pos, "evolve": ""})
 	return true
 
 
@@ -226,8 +256,45 @@ func sell(t: Tower) -> void:
 
 
 func tower_range(t: Tower) -> float:
-	var r := float(defs["towers"][t.kind]["range"][t.level])
-	return r
+	return float(tval(t, "range"))
+
+
+## A tower stat: the branch value once evolved, else the per-level array entry.
+func tval(t: Tower, key: String) -> Variant:
+	var td: Dictionary = defs["towers"][t.kind]
+	if t.level >= 3 and td["branches"][t.branch].has(key):
+		return td["branches"][t.branch][key]
+	var v: Variant = td[key]
+	if v is Array and (key != "dmg" or v[0] is Array):
+		return v[mini(t.level, 2)]
+	return v
+
+
+func branch_def(t: Tower) -> Dictionary:
+	return defs["towers"][t.kind]["branches"].get(t.branch, {}) if t.level >= 3 else {}
+
+
+func evolve_cost(kind: String, branch: String) -> int:
+	return int(defs["towers"][kind]["branches"][branch]["cost"])
+
+
+func can_evolve(t: Tower, branch: String) -> bool:
+	return t.level == 2 and gold >= evolve_cost(t.kind, branch) and state <= State.RUNNING
+
+
+func evolve(t: Tower, branch: String) -> bool:
+	if not can_evolve(t, branch):
+		return false
+	var c := evolve_cost(t.kind, branch)
+	gold -= c
+	t.spent += c
+	t.level = 3
+	t.branch = branch
+	if t.kind == "barracks":
+		_sync_soldiers(t, true)
+	_ev({"t": "built", "id": t.id, "p": t.pos, "evolve": branch})
+	_ev({"t": "sfx", "n": "evolve", "p": t.pos})
+	return true
 
 
 func default_rally(p: Vector2) -> Vector2:
@@ -362,7 +429,7 @@ func use_second_chance() -> bool:
 		if e.alive and e.dist > exit_dist[e.path] - 260.0:
 			_kill(e, false)
 	_ev({"t": "sfx", "n": "explosion", "p": gate_pos(0)})
-	_ev({"t": "fx", "n": "blast", "p": gate_pos(0)})
+	_ev({"t": "hit", "n": "stone", "p": gate_pos(0) + Vector2(-60, 0), "m": "ground"})
 	return true
 
 
@@ -484,6 +551,9 @@ func _step_enemies(dt: float) -> void:
 			continue
 		e.hit_flash = maxf(0.0, e.hit_flash - dt)
 		e.attacking = maxf(0.0, e.attacking - dt)
+		_step_status(e, dt)
+		if not e.alive:
+			continue
 		var d := e.def
 		if e.heal_cd > 0.0:
 			e.heal_cd -= dt
@@ -502,10 +572,12 @@ func _step_enemies(dt: float) -> void:
 		if b != null and (not b.alive or b.target != e):
 			e.blocker = null
 			b = null
+		if e.stun_t > 0.0:
+			continue
 		if b != null and b.pos.distance_to(e.pos) < 34.0 * float(d["size"]):
 			# Melee with the blocker.
 			e.facing = 1 if b.pos.x >= e.pos.x else -1
-			e.atk_cd -= dt
+			e.atk_cd -= dt * e.speed_mul()
 			if e.atk_cd <= 0.0:
 				e.atk_cd = float(d["rate"])
 				e.attacking = 0.3
@@ -513,14 +585,57 @@ func _step_enemies(dt: float) -> void:
 			continue
 		if b != null:
 			continue   # wait for the blocker to arrive
-		e.anim += dt * float(d["speed"]) / 22.0
-		e.dist += float(d["speed"]) * dt
+		var sp := float(d["speed"]) * e.speed_mul()
+		e.anim += dt * sp / 22.0
+		e.dist += sp * dt
 		_place_enemy(e)
 		if e.dist >= exit_dist[e.path]:
 			lives -= int(d["lives"])
 			e.alive = false
 			_ev({"t": "leak", "a": int(d["lives"]), "p": e.pos})
 			_ev({"t": "sfx", "n": "leak", "p": e.pos})
+
+
+func _step_status(e: Enemy, dt: float) -> void:
+	e.stun_t = maxf(0.0, e.stun_t - dt)
+	e.slow_t = maxf(0.0, e.slow_t - dt)
+	var dot := 0.0
+	if e.burn_t > 0.0:
+		e.burn_t -= dt
+		dot += e.burn_dps
+	if e.poison_t > 0.0:
+		e.poison_t -= dt
+		dot += e.poison_dps
+		if e.poison_t <= 0.0:
+			e.shred = 0.0
+	if e.bleed_t > 0.0:
+		e.bleed_t -= dt
+		dot += e.bleed_dps
+	if dot > 0.0:
+		e.hp -= dot * dt
+		if e.hp <= 0.0:
+			_kill(e, true)
+
+
+## Applies a branch's on-hit status effects (burn, slow, poison, stun, bleed).
+func _apply_status(e: Enemy, fx: Dictionary) -> void:
+	if not e.alive or fx.is_empty():
+		return
+	if fx.has("burn"):
+		e.burn_dps = maxf(e.burn_dps if e.burn_t > 0.0 else 0.0, float(fx["burn"][0]))
+		e.burn_t = float(fx["burn"][1])
+	if fx.has("slow"):
+		e.slow_k = float(fx["slow"][0]) * (0.6 if e.boss else 1.0)
+		e.slow_t = float(fx["slow"][1])
+	if fx.has("poison"):
+		e.poison_dps = float(fx["poison"][0])
+		e.poison_t = float(fx["poison"][1])
+		e.shred = float(fx["poison"][2])
+	if fx.has("stun") and not e.flying:
+		e.stun_t = maxf(e.stun_t, float(fx["stun"]) * (0.35 if e.boss else 1.0))
+	if fx.has("bleed") and e.def.get("mat", "flesh") != "armor":
+		e.bleed_dps = float(fx["bleed"][0])
+		e.bleed_t = float(fx["bleed"][1])
 
 
 func _hit_unit(u: Unit, dmg: float) -> void:
@@ -589,7 +704,9 @@ func _step_units(dt: float) -> void:
 				if u.atk_cd <= 0.0:
 					u.atk_cd = u.rate
 					u.attacking = 0.3
-					_damage(e, rng.randf_range(u.dmg.x, u.dmg.y), "phys")
+					_damage(e, rng.randf_range(u.dmg.x, u.dmg.y), "phys", Vector2(-side, 0))
+					if u.tower != null and u.tower.level >= 3:
+						_apply_status(e, branch_def(u.tower))
 			u.idle_t = 0.0
 		else:
 			if u.pos.distance_to(u.home) > 3.0:
@@ -635,51 +752,100 @@ func _step_towers(dt: float) -> void:
 		t.shot_t = maxf(0.0, t.shot_t - dt)
 		if t.kind == "barracks":
 			continue
+		var prev_cd := t.cd
 		t.cd -= dt
-		if t.cd > 0.0:
+		if t.cd > 0.35:
 			continue
 		var td: Dictionary = defs["towers"][t.kind]
 		var e := _find_tower_target(t, tower_range(t), td["air"])
+		t.has_target = e != null
 		if e == null:
 			continue
-		t.cd = float(td["rate"][t.level])
-		t.shot_t = 0.35
 		t.aim = (e.pos - t.pos).normalized()
-		var dmg := rng.randf_range(td["dmg"][t.level][0], td["dmg"][t.level][1])
-		var s := Shot.new()
-		s.kind = {"archer": "arrow", "mage": "bolt", "catapult": "stone"}[t.kind]
-		s.dtype = td["dtype"]
-		s.from = t.pos + Vector2(0, -52 - 6 * t.level)
-		s.pos = s.from
-		s.target = e
-		s.dmg = dmg
-		match t.kind:
-			"archer":
-				dmg *= 1.15 if mods.get("sharp_arrows", false) else 1.0
-				s.dmg = dmg
-				s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
-				s.arc = 18.0
-				_ev({"t": "sfx", "n": "bow", "p": t.pos})
-			"mage":
-				s.dmg = dmg * (1.15 if mods.get("wise_seal", false) else 1.0)
-				s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
-				_ev({"t": "sfx", "n": "zap", "p": t.pos})
-			"catapult":
-				s.dur = float(td["flight"])
+		if t.kind == "archer" and prev_cd > 0.3 and t.cd <= 0.3:
+			_ev({"t": "sfx", "n": "bow_draw", "p": t.pos})
+		if t.cd > 0.0:
+			continue
+		_fire(t, e, td)
+
+
+func _fire(t: Tower, e: Enemy, td: Dictionary) -> void:
+	var bd := branch_def(t)
+	t.cd = float(tval(t, "rate"))
+	t.shot_t = 0.35
+	var dr: Array = tval(t, "dmg")
+	var dmg := rng.randf_range(dr[0], dr[1])
+	var s := Shot.new()
+	s.kind = bd.get("proj", {"archer": "arrow", "mage": "bolt", "catapult": "stone"}[t.kind])
+	s.dtype = td["dtype"]
+	s.fx = bd
+	s.from = t.pos + Vector2(0, -60 - 6 * t.level)
+	s.pos = s.from
+	s.target = e
+	match t.kind:
+		"archer":
+			s.dmg = dmg * (1.15 if mods.get("sharp_arrows", false) else 1.0)
+			s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
+			s.arc = 18.0
+			_ev({"t": "sfx", "n": {"arrow": "bow", "fire_arrow": "fire_shot", "ice_arrow": "ice_shot"}[s.kind], "p": t.pos})
+		"mage":
+			s.dmg = dmg * (1.15 if mods.get("wise_seal", false) else 1.0)
+			if s.kind == "storm":
+				_chain_lightning(t, e, s.dmg, bd)
+				return
+			s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
+			if s.kind == "flask":
+				s.dur = 0.75
+				s.arc = 60.0
 				s.to = _predict(e, s.dur)
 				s.target = null
-				s.arc = 110.0
-				s.splash = float(td["splash"][t.level]) * (1.2 if mods.get("fire_stone", false) else 1.0)
-				s.from = t.pos + Vector2(0, -34)
-				s.pos = s.from
-				_ev({"t": "sfx", "n": "launch", "p": t.pos})
-		shots.append(s)
+				s.splash = float(bd["splash"])
+				_ev({"t": "sfx", "n": "flask_throw", "p": t.pos})
+			else:
+				_ev({"t": "sfx", "n": "zap", "p": t.pos})
+		"catapult":
+			s.dmg = dmg
+			s.dur = float(td["flight"])
+			s.to = _predict(e, s.dur)
+			s.target = null
+			s.arc = 110.0
+			s.splash = float(tval(t, "splash")) * (1.2 if mods.get("fire_stone", false) else 1.0)
+			s.from = t.pos + Vector2(0, -40)
+			s.pos = s.from
+			_ev({"t": "sfx", "n": "launch", "p": t.pos})
+	shots.append(s)
+
+
+## Instant lightning: first target, then jumps to the nearest unhit enemies.
+func _chain_lightning(t: Tower, first: Enemy, dmg: float, bd: Dictionary) -> void:
+	var ch: Array = bd["chain"]
+	var pts: Array = [t.pos + Vector2(0, -92)]
+	var hit: Array[Enemy] = []
+	var cur := first
+	var amount := dmg
+	for i in int(ch[0]) + 1:
+		if cur == null:
+			break
+		hit.append(cur)
+		pts.append(cur.pos + Vector2(0, -26 if cur.flying else -14))
+		_damage(cur, amount, "magic", (cur.pos - pts[pts.size() - 2]).normalized())
+		_ev({"t": "hit", "n": "storm", "p": pts[pts.size() - 1], "m": cur.def.get("mat", "flesh")})
+		amount *= float(ch[1])
+		var nxt: Enemy = null
+		var bdist := float(ch[2])
+		for o in enemies:
+			if o.alive and not hit.has(o) and o.pos.distance_to(cur.pos) < bdist:
+				bdist = o.pos.distance_to(cur.pos)
+				nxt = o
+		cur = nxt
+	_ev({"t": "chain", "pts": pts})
+	_ev({"t": "sfx", "n": "thunder", "p": t.pos})
 
 
 func _predict(e: Enemy, secs: float) -> Vector2:
-	if e.blocker != null:
+	if e.blocker != null or e.stun_t > secs:
 		return e.pos
-	var d := minf(e.dist + float(e.def["speed"]) * secs, exit_dist[e.path])
+	var d := minf(e.dist + float(e.def["speed"]) * e.speed_mul() * secs, exit_dist[e.path])
 	var pl := paths[e.path]
 	var dir := pl.dir_at(d)
 	return pl.point_at(d) + Vector2(-dir.y, dir.x) * e.lane
@@ -711,7 +877,7 @@ func _step_shots(dt: float) -> void:
 		s.t += dt
 		var k := clampf(s.t / maxf(s.dur, 0.01), 0.0, 1.0)
 		if s.target != null and s.target.alive:
-			s.to = s.target.pos + Vector2(0, -12)
+			s.to = s.target.pos + Vector2(0, -26 if s.target.flying else -12)
 		var prev := s.pos
 		s.pos = s.from.lerp(s.to, k) + Vector2(0, -s.arc * 4.0 * k * (1.0 - k))
 		if s.pos.distance_squared_to(prev) > 0.01:
@@ -719,44 +885,72 @@ func _step_shots(dt: float) -> void:
 		if k >= 1.0:
 			_impact(s)
 			s.dur = -1.0   # mark done
+	for z in zones:
+		z.t -= dt
+		for e in enemies:
+			if e.alive and not e.flying and e.pos.distance_to(z.pos) <= z.r:
+				e.hp -= z.dps * dt
+				if z.kind == "fire":
+					e.burn_t = maxf(e.burn_t, 0.4)
+					e.burn_dps = maxf(e.burn_dps, 0.0)
+				if e.hp <= 0.0:
+					_kill(e, true)
 
 
 func _impact(s: Shot) -> void:
+	var dir := Vector2.from_angle(s.angle)
 	match s.kind:
-		"arrow", "bolt":
+		"arrow", "bolt", "fire_arrow", "ice_arrow":
 			if s.target != null and s.target.alive:
-				_damage(s.target, s.dmg, s.dtype)
-				if s.kind == "bolt":
-					_ev({"t": "fx", "n": "spark", "p": s.pos})
-					_ev({"t": "sfx", "n": "zap_hit", "p": s.pos})
-				else:
-					_ev({"t": "sfx", "n": "arrow_hit", "p": s.pos})
-			elif s.kind == "arrow":
+				var e := s.target
+				_damage(e, s.dmg, s.dtype, dir)
+				_apply_status(e, s.fx)
+				_ev({"t": "hit", "n": s.kind, "p": s.pos, "m": e.def.get("mat", "flesh"), "a": s.angle})
+				match s.kind:
+					"bolt": _ev({"t": "sfx", "n": "zap_hit", "p": s.pos})
+					"fire_arrow": _ev({"t": "sfx", "n": "fire_hit", "p": s.pos})
+					"ice_arrow": _ev({"t": "sfx", "n": "ice_hit", "p": s.pos})
+					_: _ev({"t": "sfx", "n": "arrow_armor" if e.def.get("mat", "") == "armor" else "arrow_hit", "p": s.pos})
+			elif s.kind != "bolt":
 				_ev({"t": "fx", "n": "stuck", "p": s.to, "a": s.angle})
-		"stone":
-			_ev({"t": "fx", "n": "blast", "p": s.to})
-			_ev({"t": "sfx", "n": "explosion", "p": s.to})
+		"stone", "firepot", "boulder", "flask":
+			_ev({"t": "hit", "n": s.kind, "p": s.to, "m": "ground"})
+			_ev({"t": "sfx", "n": {"stone": "explosion", "firepot": "naphtha_hit", "boulder": "crusher_hit", "flask": "poison_hit"}[s.kind], "p": s.to})
 			for e in enemies:
 				if e.alive and not e.flying and e.pos.distance_to(s.to) <= s.splash:
-					_damage(e, s.dmg, "phys")
+					var falloff := 1.0
+					_damage(e, s.dmg * falloff, s.dtype, (e.pos - s.to).normalized())
+					_apply_status(e, s.fx)
+			if s.fx.has("zone"):
+				var z := Zone.new()
+				z.pos = s.to
+				z.dps = float(s.fx["zone"][0])
+				z.t = float(s.fx["zone"][1])
+				z.max_t = z.t
+				z.r = float(s.fx["zone"][2])
+				zones.append(z)
 		"rain":
 			_ev({"t": "fx", "n": "stuck", "p": s.to, "a": s.angle})
 			for e in enemies:
 				if e.alive and e.pos.distance_to(s.to) <= s.splash:
-					_damage(e, s.dmg, "phys")
+					_damage(e, s.dmg, "phys", dir)
 
 
-func _damage(e: Enemy, amount: float, dtype: String) -> void:
+func _damage(e: Enemy, amount: float, dtype: String, dir := Vector2.ZERO) -> void:
 	if not e.alive:
 		return
 	var red: float = e.def["armor"] if dtype == "phys" else e.def["mres"]
+	red = maxf(0.0, red - e.shred)
 	e.hp -= amount * (1.0 - red)
 	e.hit_flash = 0.12
+	e.hit_dir = dir
 	if e.hp <= 0.0:
 		_kill(e, true)
 
 
 func _kill(e: Enemy, reward: bool) -> void:
+	if not e.alive:
+		return
 	e.alive = false
 	if e.blocker != null:
 		e.blocker.target = null
@@ -766,8 +960,18 @@ func _kill(e: Enemy, reward: bool) -> void:
 		gold += g
 		kills += 1
 		_ev({"t": "gold", "a": g, "p": e.pos})
-	_ev({"t": "die", "k": e.kind, "p": e.pos, "f": e.facing})
-	_ev({"t": "sfx", "n": "boss_die" if e.boss else ("wolf_die" if e.kind == "wolf" else ("crow_die" if e.flying else "die")), "p": e.pos})
+	var cause := "burn" if e.burn_t > 0.0 else ("frost" if e.slow_t > 0.0 else ("poison" if e.poison_t > 0.0 else ""))
+	_ev({"t": "die", "k": e.kind, "p": e.pos, "f": e.facing, "d": e.hit_dir, "c": cause, "m": e.def.get("mat", "flesh"), "fly": e.flying})
+	var snd := "die"
+	if e.boss:
+		snd = "boss_die"
+	elif e.kind == "wolf":
+		snd = "wolf_die"
+	elif e.flying:
+		snd = "crow_die"
+	elif e.kind == "ogre":
+		snd = "ogre_die"
+	_ev({"t": "sfx", "n": snd, "p": e.pos})
 
 
 func _cleanup() -> void:
@@ -777,6 +981,9 @@ func _cleanup() -> void:
 	for i in range(shots.size() - 1, -1, -1):
 		if shots[i].dur < 0.0:
 			shots.remove_at(i)
+	for i in range(zones.size() - 1, -1, -1):
+		if zones[i].t <= 0.0:
+			zones.remove_at(i)
 	for i in range(units.size() - 1, -1, -1):
 		var u := units[i]
 		if u.kind == "militia" and not u.alive:
@@ -823,11 +1030,12 @@ func _sync_soldiers(t: Tower, keep_hp_ratio := false) -> void:
 		units.append(u)
 	for u in t.units:
 		var ratio := u.hp / u.max_hp if keep_hp_ratio and u.max_hp > 0.0 else 1.0
-		u.max_hp = float(td["soldier_hp"][t.level]) * hp_mul
+		u.max_hp = float(tval(t, "soldier_hp")) * hp_mul
 		u.hp = u.max_hp * maxf(ratio, 0.5) if u.alive else u.max_hp
-		u.dmg = Vector2i(td["soldier_dmg"][t.level][0], td["soldier_dmg"][t.level][1])
-		u.armor = float(td["soldier_armor"][t.level])
-		u.rate = float(td["soldier_rate"])
+		var sd: Array = tval(t, "soldier_dmg")
+		u.dmg = Vector2i(sd[0], sd[1])
+		u.armor = float(tval(t, "soldier_armor"))
+		u.rate = float(tval(t, "soldier_rate"))
 		u.speed = 70.0
 		u.engage = 58.0
 

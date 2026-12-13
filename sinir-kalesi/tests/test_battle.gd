@@ -107,3 +107,89 @@ func test_balance_not_trivial() -> void:
 		b.events.clear()
 		guard += 1
 	t.eq(b.state, Battle.State.LOST, "a single tower loses level 1")
+
+
+func _evolved(b: Battle, kind: String, branch: String, spot := 0) -> Battle.Tower:
+	b.gold = 5000
+	var tw := b.build(spot, kind)
+	b.upgrade(tw)
+	b.upgrade(tw)
+	t.check(not b.upgrade(tw), "%s: no plain level 4" % kind)
+	t.check(b.evolve(tw, branch), "%s -> %s" % [kind, branch])
+	t.eq(tw.level, 3, "evolved level")
+	return tw
+
+
+func _enemy_near(b: Battle, tw: Battle.Tower, kind := "bandit") -> Battle.Enemy:
+	b.state = Battle.State.RUNNING
+	var e := b._spawn(kind, 0)
+	var pl := b.paths[0]
+	e.dist = pl.nearest(tw.pos).x
+	b._place_enemy(e)
+	return e
+
+
+func test_evolutions_apply_status() -> void:
+	var b := _b()
+	var fire := _evolved(b, "archer", "fire")
+	var e := _enemy_near(b, fire, "ogre")
+	for i in 120:
+		b.step()
+	t.check(e.burn_t > 0.0 or not e.alive, "fire arrows burn")
+	var b2 := _b()
+	var ice := _evolved(b2, "archer", "frost")
+	var e2 := _enemy_near(b2, ice, "ogre")
+	for i in 120:
+		b2.step()
+	t.check(e2.slow_t > 0.0, "frost arrows slow")
+	t.near(e2.speed_mul(), 0.55, 0.01, "slow factor")
+	var b3 := _b()
+	var cr := _evolved(b3, "catapult", "crusher")
+	var e3 := _enemy_near(b3, cr, "ogre")
+	var stunned := false
+	for i in 300:
+		b3.step()
+		stunned = stunned or e3.stun_t > 0.0
+	t.check(stunned, "crusher stuns")
+
+
+func test_storm_chains_and_poison_shreds() -> void:
+	var b := _b()
+	var st := _evolved(b, "mage", "storm")
+	var es: Array = []
+	for k in 4:
+		var e := _enemy_near(b, st, "ogre")
+		e.dist += k * 18.0
+		b._place_enemy(e)
+		es.append(e)
+	for i in 30:
+		b.step()
+	var hurt := 0
+	for e in es:
+		if e.hp < e.max_hp:
+			hurt += 1
+	t.check(hurt >= 3, "lightning hits several enemies (%d)" % hurt)
+	var b2 := _b()
+	var v := _evolved(b2, "mage", "venom")
+	var e2 := _enemy_near(b2, v, "shield")
+	var hit := false
+	for i in 120:
+		b2.step()
+		hit = hit or e2.shred > 0.0
+	t.check(hit, "poison shreds armor")
+
+
+func test_naphtha_zone_and_blade_bleed() -> void:
+	var b := _b()
+	var n := _evolved(b, "catapult", "naphtha")
+	var e := _enemy_near(b, n, "ogre")
+	var zoned := false
+	for i in 240:
+		b.step()
+		zoned = zoned or not b.zones.is_empty()
+	t.check(zoned, "fire zone created")
+	var b2 := _b()
+	var bl := _evolved(b2, "barracks", "blade", 2)
+	t.eq(int(bl.units[0].max_hp), 190, "blade soldier hp")
+	var g := _evolved(_b(), "barracks", "guard", 2)
+	t.near(g.units[0].armor, 0.55, 0.001, "guard armor")

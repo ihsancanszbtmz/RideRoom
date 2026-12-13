@@ -115,6 +115,41 @@ func _capture(dir: String) -> void:
 	await _wait(0.4)
 	await _shot(dir, "06_tower_menu")
 	bs._close_menus()
+	# evolved towers in action
+	main.start_battle(1)
+	await _wait(0.3)
+	bs = main.battle()
+	var b1 := bs.battle
+	b1.gold = 99999
+	var kinds := ["archer", "mage", "catapult", "barracks", "archer", "mage", "catapult", "barracks"]
+	var brs := ["fire", "storm", "naphtha", "guard", "frost", "venom", "crusher", "blade"]
+	for i in mini(8, b1.spots.size()):
+		var t := b1.build(i, kinds[i])
+		b1.upgrade(t)
+		b1.upgrade(t)
+		b1.evolve(t, brs[i])
+	await _wait(1.5)
+	b1.call_wave()
+	for i in 30:
+		var e := b1._spawn(["bandit", "shield", "ogre", "wolf", "shaman", "crow"][i % 6], i % b1.paths.size())
+		e.dist = 160.0 + i * 22.0
+		b1._place_enemy(e)
+	await _wait(2.2)
+	await _shot(dir, "06b_evolved")
+	await _wait(1.3)
+	await _shot(dir, "06c_evolved")
+	# level III archer tower offering its two specialisations
+	for i in b1.spots.size():
+		if b1.spot_tower[i] == null:
+			var ta := b1.build(i, "archer")
+			b1.upgrade(ta)
+			b1.upgrade(ta)
+			await _wait(1.4)
+			bs.tap_world(ta.pos)
+			await _wait(0.4)
+			await _shot(dir, "06d_evolve_choice")
+			bs._close_menus()
+			break
 	main.start_battle(3)
 	await _wait(0.3)
 	bs = main.battle()
@@ -170,6 +205,19 @@ func _selftest() -> void:
 		await _press(up)
 		await _press(up)
 		check(b.towers[0].level == 1, "upgrade works")
+		b.upgrade(b.towers[0])
+		bs._close_menus()
+		await _click(b.spots[2] + bs._offset + Vector2(0, -30))
+		await _wait(0.3)
+		var evo: MedalButton = null
+		for x in bs._ring_btns:
+			if x.key == "evo:frost":
+				evo = x
+		check(evo != null, "level III tower offers evolutions")
+		if evo != null:
+			await _press(evo)
+			await _press(evo)
+			check(b.towers[0].level == 3 and b.towers[0].branch == "frost", "evolve to frost archers")
 	# wave call
 	await _press(bs._wave_btns[0])
 	check(b.state == Battle.State.RUNNING, "wave started from horn button")
@@ -227,12 +275,16 @@ func _perf() -> void:
 		var t := b.build(i, ["archer", "barracks", "mage", "catapult"][i % 4])
 		b.upgrade(t)
 		b.upgrade(t)
+		var names: Array = b.defs["towers"][t.kind]["branches"].keys()
+		b.evolve(t, names[(i / 4) % 2])
 	b.call_wave()
 	for i in 140:
 		var e := b._spawn(["bandit", "wolf", "shield", "shaman", "crow", "ogre"][i % 6], 0)
 		e.dist = 100.0 + i * 12.0
 		b._place_enemy(e)
 	await _wait(1.0)
+	bs.view.prof_draw_us = 0
+	bs.view.prof_step_us = 0
 	var frames := 0
 	var t0 := Time.get_ticks_usec()
 	var dc := 0.0
@@ -248,6 +300,8 @@ func _perf() -> void:
 		dc += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		prim += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	var secs := (Time.get_ticks_usec() - t0) / 1e6
+	print("PERF view draw=%.2fms step=%.2fms particles=%d" % [bs.view.prof_draw_us / 1000.0 / frames,
+			bs.view.prof_step_us / 1000.0 / frames, bs.view._parts.size()])
 	var ts := Time.get_ticks_usec()
 	for i in 120:
 		b.step()
