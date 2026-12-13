@@ -1,0 +1,846 @@
+class_name Battle
+extends RefCounted
+## Pure tower-defense simulation. No nodes, no rendering: the view reads the
+## entity lists and the `events` queue. Advance it with step() at a fixed DT.
+
+const DT := 1.0 / 60.0
+
+enum State { PREP, RUNNING, WON, LOST }
+
+
+class Enemy:
+	var id := 0
+	var kind := ""
+	var def: Dictionary
+	var path := 0
+	var dist := 0.0
+	var lane := 0.0
+	var pos := Vector2.ZERO
+	var hp := 1.0
+	var max_hp := 1.0
+	var flying := false
+	var boss := false
+	var blocker: Unit = null
+	var atk_cd := 0.0
+	var heal_cd := 0.0
+	var alive := true
+	var facing := 1
+	var anim := 0.0
+	var attacking := 0.0
+	var hit_flash := 0.0
+
+
+class Unit:
+	var id := 0
+	var kind := ""        # soldier | militia | hero
+	var tower: Tower = null
+	var slot := 0
+	var pos := Vector2.ZERO
+	var home := Vector2.ZERO
+	var hp := 1.0
+	var max_hp := 1.0
+	var dmg := Vector2i(1, 2)
+	var rate := 1.0
+	var armor := 0.0
+	var speed := 70.0
+	var engage := 55.0
+	var regen := 0.0
+	var atk_cd := 0.0
+	var target: Enemy = null
+	var alive := true
+	var respawn_t := 0.0
+	var life_t := -1.0
+	var facing := 1
+	var anim := 0.0
+	var attacking := 0.0
+	var moving_order := false
+	var idle_t := 0.0
+
+
+class Tower:
+	var id := 0
+	var spot := 0
+	var kind := ""
+	var level := 0          # 0..2
+	var pos := Vector2.ZERO
+	var cd := 0.0
+	var rally := Vector2.ZERO
+	var units: Array[Unit] = []
+	var spent := 0
+	var shot_t := 0.0        # >0 right after firing (animation)
+	var aim := Vector2.RIGHT
+
+
+class Shot:
+	var kind := ""          # arrow | bolt | stone | rain
+	var from := Vector2.ZERO
+	var to := Vector2.ZERO
+	var pos := Vector2.ZERO
+	var target: Enemy = null
+	var t := 0.0
+	var dur := 1.0
+	var delay := 0.0
+	var dmg := 0.0
+	var dtype := "phys"
+	var splash := 0.0
+	var arc := 0.0
+	var angle := 0.0
+
+
+var defs: Dictionary
+var level: Dictionary
+var paths: Array[PathLine] = []
+var exit_dist: Array[float] = []
+var spots: Array[Vector2] = []
+var spot_tower: Array = []      # Tower or null per spot
+
+var enemies: Array[Enemy] = []
+var units: Array[Unit] = []
+var towers: Array[Tower] = []
+var shots: Array[Shot] = []
+var events: Array[Dictionary] = []
+
+var hero: Unit
+var hero_start := Vector2.ZERO
+var gold := 0
+var lives := 20
+var max_lives := 20
+var state := State.PREP
+var time := 0.0
+var wave := 0                    # waves started so far
+var wave_timer := 0.0            # countdown to next wave (when idle)
+var spawners: Array[Dictionary] = []
+var rain_cd := 0.0
+var reinforce_cd := 0.0
+var second_chance_used := false
+var kills := 0
+var mods := {}                   # permanent upgrades owned
+
+var rng := RandomNumberGenerator.new()
+var _next_id := 1
+
+
+func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 1) -> void:
+	defs = p_defs
+	level = p_level
+	mods = p_mods
+	rng.seed = seed_value
+	for ctrl in level["paths"]:
+		var pl := PathLine.from_control(ctrl)
+		paths.append(pl)
+		var gp: Array = level.get("gate", [])
+		exit_dist.append(pl.nearest(Vector2(gp[0], gp[1])).x if gp.size() == 2 else pl.length - 170.0)
+	for s in level["spots"]:
+		spots.append(Vector2(s[0], s[1]))
+		spot_tower.append(null)
+	gold = int(level["start_gold"]) + (50 if mods.get("war_chest", false) else 0)
+	lives = int(level.get("lives", 20))
+	max_lives = lives
+	var hs: Array = level["hero_start"]
+	hero_start = Vector2(hs[0], hs[1])
+	_make_hero()
+	var ab: Dictionary = defs["abilities"]
+	rain_cd = float(ab["rain"]["start_cd"])
+	reinforce_cd = float(ab["reinforce"]["start_cd"])
+
+
+func total_waves() -> int:
+	return (level["waves"] as Array).size()
+
+
+func gate_pos(path_i := 0) -> Vector2:
+	return paths[path_i].point_at(exit_dist[path_i])
+
+
+func entry_pos(path_i := 0) -> Vector2:
+	return paths[path_i].point_at(160.0)
+
+
+# ---------------------------------------------------------------- commands
+
+func tower_cost(kind: String, lvl: int) -> int:
+	return int(defs["towers"][kind]["cost"][lvl])
+
+
+func can_build(spot_i: int, kind: String) -> bool:
+	return state <= State.RUNNING and spot_tower[spot_i] == null and gold >= tower_cost(kind, 0)
+
+
+func build(spot_i: int, kind: String) -> Tower:
+	if not can_build(spot_i, kind):
+		return null
+	var t := Tower.new()
+	t.id = _nid()
+	t.spot = spot_i
+	t.kind = kind
+	t.pos = spots[spot_i]
+	t.spent = tower_cost(kind, 0)
+	gold -= t.spent
+	towers.append(t)
+	spot_tower[spot_i] = t
+	if kind == "barracks":
+		t.rally = default_rally(t.pos)
+		_sync_soldiers(t)
+	_ev({"t": "sfx", "n": "build", "p": t.pos})
+	_ev({"t": "fx", "n": "dust", "p": t.pos})
+	return t
+
+
+func upgrade_cost(t: Tower) -> int:
+	return -1 if t.level >= 2 else tower_cost(t.kind, t.level + 1)
+
+
+func can_upgrade(t: Tower) -> bool:
+	return t.level < 2 and gold >= upgrade_cost(t) and state <= State.RUNNING
+
+
+func upgrade(t: Tower) -> bool:
+	if not can_upgrade(t):
+		return false
+	var c := upgrade_cost(t)
+	gold -= c
+	t.spent += c
+	t.level += 1
+	if t.kind == "barracks":
+		_sync_soldiers(t, true)
+	_ev({"t": "sfx", "n": "upgrade", "p": t.pos})
+	_ev({"t": "fx", "n": "dust", "p": t.pos})
+	return true
+
+
+func sell_value(t: Tower) -> int:
+	return int(floor(t.spent * float(defs["rules"]["sell_refund"])))
+
+
+func sell(t: Tower) -> void:
+	if not towers.has(t):
+		return
+	gold += sell_value(t)
+	for u in t.units:
+		_release_target(u)
+		units.erase(u)
+	towers.erase(t)
+	spot_tower[t.spot] = null
+	_ev({"t": "sfx", "n": "sell", "p": t.pos})
+	_ev({"t": "fx", "n": "dust", "p": t.pos})
+
+
+func tower_range(t: Tower) -> float:
+	var r := float(defs["towers"][t.kind]["range"][t.level])
+	return r
+
+
+func default_rally(p: Vector2) -> Vector2:
+	var best := Vector2.ZERO
+	var bd := INF
+	for pl in paths:
+		var n := pl.nearest(p)
+		if n.y < bd:
+			bd = n.y
+			best = pl.point_at(n.x)
+	return best
+
+
+## Distance from p to the nearest road centre line.
+func road_distance(p: Vector2) -> float:
+	var bd := INF
+	for pl in paths:
+		bd = minf(bd, pl.nearest(p).y)
+	return bd
+
+
+func set_rally(t: Tower, p: Vector2) -> bool:
+	if t.kind != "barracks" or t.pos.distance_to(p) > tower_range(t) or road_distance(p) > 40.0:
+		return false
+	t.rally = p
+	for u in t.units:
+		u.home = _slot_pos(p, u.slot)
+		_release_target(u)
+		u.moving_order = true
+	_ev({"t": "sfx", "n": "rally", "p": p})
+	return true
+
+
+func move_hero(p: Vector2) -> void:
+	if not hero.alive:
+		return
+	hero.home = p
+	hero.moving_order = true
+	_release_target(hero)
+	_ev({"t": "sfx", "n": "hero_move", "p": p})
+
+
+func can_rain() -> bool:
+	return rain_cd <= 0.0 and state == State.RUNNING
+
+
+func cast_rain(p: Vector2) -> bool:
+	if not can_rain():
+		return false
+	var ab: Dictionary = defs["abilities"]["rain"]
+	rain_cd = float(ab["cooldown"])
+	var n := int(ab["arrows"])
+	for i in n:
+		var s := Shot.new()
+		s.kind = "rain"
+		var ang := rng.randf() * TAU
+		var rad := sqrt(rng.randf()) * float(ab["radius"])
+		s.to = p + Vector2(cos(ang), sin(ang)) * rad
+		s.from = s.to + Vector2(-60, -420)
+		s.pos = s.from
+		s.delay = float(i) / n * 1.2
+		s.dur = 0.45
+		s.dmg = rng.randf_range(ab["dmg"][0], ab["dmg"][1])
+		s.splash = float(ab["hit_radius"])
+		s.angle = (s.to - s.from).angle()
+		shots.append(s)
+	_ev({"t": "sfx", "n": "rain", "p": p})
+	return true
+
+
+func can_reinforce() -> bool:
+	return reinforce_cd <= 0.0 and state == State.RUNNING
+
+
+func cast_reinforce(p: Vector2) -> bool:
+	if not can_reinforce():
+		return false
+	var ab: Dictionary = defs["abilities"]["reinforce"]
+	reinforce_cd = float(ab["cooldown"])
+	for i in int(ab["count"]):
+		var u := Unit.new()
+		u.id = _nid()
+		u.kind = "militia"
+		u.slot = i
+		u.home = p + Vector2(-14 + 28 * i, 0)
+		u.pos = u.home + Vector2(0, 30)
+		u.max_hp = float(ab["hp"])
+		u.hp = u.max_hp
+		u.dmg = Vector2i(ab["dmg"][0], ab["dmg"][1])
+		u.armor = float(ab["armor"])
+		u.life_t = float(ab["life"])
+		u.speed = 80.0
+		u.engage = 60.0
+		units.append(u)
+	_ev({"t": "sfx", "n": "reinforce", "p": p})
+	_ev({"t": "fx", "n": "dust", "p": p})
+	return true
+
+
+## Bonus gold for calling the next wave before its timer runs out.
+func early_bonus() -> int:
+	if state == State.PREP:
+		return 0
+	return int(ceil(wave_timer * float(defs["rules"]["early_bonus_per_sec"])))
+
+
+func can_call_wave() -> bool:
+	if state == State.PREP:
+		return true
+	return state == State.RUNNING and wave < total_waves() and spawners.is_empty()
+
+
+func call_wave() -> bool:
+	if not can_call_wave():
+		return false
+	var bonus := early_bonus()
+	if bonus > 0:
+		gold += bonus
+		_ev({"t": "gold", "a": bonus, "p": entry_pos(0)})
+	_start_wave()
+	return true
+
+
+func use_second_chance() -> bool:
+	if state != State.LOST or second_chance_used:
+		return false
+	second_chance_used = true
+	lives = int(defs["rules"]["second_chance_lives"])
+	state = State.RUNNING
+	# The fortress guns clear everything near the gate.
+	for e in enemies:
+		if e.alive and e.dist > exit_dist[e.path] - 260.0:
+			_kill(e, false)
+	_ev({"t": "sfx", "n": "explosion", "p": gate_pos(0)})
+	_ev({"t": "fx", "n": "blast", "p": gate_pos(0)})
+	return true
+
+
+func stars() -> int:
+	if state != State.WON:
+		return 0
+	var sl: Array = defs["rules"]["stars_lives"]
+	if second_chance_used:
+		return 1
+	if lives >= int(sl[0]):
+		return 3
+	if lives >= int(sl[1]):
+		return 2
+	return 1
+
+
+# ---------------------------------------------------------------- simulation
+
+func step(dt := DT) -> void:
+	if state == State.WON or state == State.LOST:
+		return
+	time += dt
+	rain_cd = maxf(0.0, rain_cd - dt) if state == State.RUNNING else rain_cd
+	reinforce_cd = maxf(0.0, reinforce_cd - dt) if state == State.RUNNING else reinforce_cd
+	if state == State.RUNNING:
+		_step_waves(dt)
+	_step_enemies(dt)
+	_step_units(dt)
+	_step_towers(dt)
+	_step_shots(dt)
+	_cleanup()
+	if state == State.RUNNING:
+		if lives <= 0:
+			lives = 0
+			state = State.LOST
+			_ev({"t": "lost"})
+		elif wave >= total_waves() and spawners.is_empty() and enemies.is_empty():
+			state = State.WON
+			_ev({"t": "won"})
+
+
+func _start_wave() -> void:
+	if state == State.PREP:
+		state = State.RUNNING
+	var w: Dictionary = level["waves"][wave]
+	wave += 1
+	for g in w["groups"]:
+		spawners.append({
+			"e": g["e"], "left": int(g["n"]), "gap": float(g.get("gap", 1.0)),
+			"t": float(g.get("delay", 0.0)), "path": int(g.get("path", 0)),
+		})
+	wave_timer = 0.0
+	_ev({"t": "wave", "n": wave, "boss": _wave_has_boss(w)})
+	_ev({"t": "sfx", "n": "horn", "p": entry_pos(0)})
+
+
+func _wave_has_boss(w: Dictionary) -> bool:
+	for g in w["groups"]:
+		if defs["enemies"][g["e"]].get("boss", false):
+			return true
+	return false
+
+
+func _step_waves(dt: float) -> void:
+	for i in range(spawners.size() - 1, -1, -1):
+		var s: Dictionary = spawners[i]
+		s["t"] -= dt
+		while s["t"] <= 0.0 and s["left"] > 0:
+			_spawn(s["e"], s["path"])
+			s["left"] -= 1
+			s["t"] += s["gap"]
+		if s["left"] <= 0:
+			spawners.remove_at(i)
+			if spawners.is_empty() and wave < total_waves():
+				wave_timer = float(level.get("wave_gap", 20))
+	if spawners.is_empty() and wave < total_waves() and wave > 0:
+		wave_timer -= dt
+		if wave_timer <= 0.0:
+			_start_wave()
+
+
+func _spawn(kind: String, path_i: int) -> Enemy:
+	var d: Dictionary = defs["enemies"][kind]
+	var e := Enemy.new()
+	e.id = _nid()
+	e.kind = kind
+	e.def = d
+	e.path = clampi(path_i, 0, paths.size() - 1)
+	e.dist = 0.0
+	e.flying = d.get("flying", false)
+	e.boss = d.get("boss", false)
+	e.lane = rng.randf_range(-11.0, 11.0) * (1.8 if e.flying else 1.0)
+	if e.boss:
+		e.lane = 0.0
+	e.max_hp = float(d["hp"])
+	e.hp = e.max_hp
+	e.heal_cd = float(d.get("heal_every", 0.0))
+	e.anim = rng.randf() * 10.0
+	_place_enemy(e)
+	enemies.append(e)
+	if e.boss:
+		_ev({"t": "sfx", "n": "boss", "p": e.pos})
+	return e
+
+
+func _place_enemy(e: Enemy) -> void:
+	var pl := paths[e.path]
+	var dir := pl.dir_at(e.dist)
+	var nrm := Vector2(-dir.y, dir.x)
+	var np := pl.point_at(e.dist) + nrm * e.lane
+	if absf(np.x - e.pos.x) > 0.05:
+		e.facing = 1 if np.x > e.pos.x else -1
+	e.pos = np
+
+
+func _step_enemies(dt: float) -> void:
+	for e in enemies:
+		if not e.alive:
+			continue
+		e.hit_flash = maxf(0.0, e.hit_flash - dt)
+		e.attacking = maxf(0.0, e.attacking - dt)
+		var d := e.def
+		if e.heal_cd > 0.0:
+			e.heal_cd -= dt
+			if e.heal_cd <= 0.0:
+				e.heal_cd = float(d["heal_every"])
+				var healed := false
+				for o in enemies:
+					if o.alive and o != e and o.hp < o.max_hp and o.pos.distance_to(e.pos) <= float(d["heal_radius"]):
+						o.hp = minf(o.max_hp, o.hp + float(d["heal"]))
+						healed = true
+				if healed:
+					e.attacking = 0.6
+					_ev({"t": "fx", "n": "heal", "p": e.pos})
+					_ev({"t": "sfx", "n": "heal", "p": e.pos})
+		var b := e.blocker
+		if b != null and (not b.alive or b.target != e):
+			e.blocker = null
+			b = null
+		if b != null and b.pos.distance_to(e.pos) < 34.0 * float(d["size"]):
+			# Melee with the blocker.
+			e.facing = 1 if b.pos.x >= e.pos.x else -1
+			e.atk_cd -= dt
+			if e.atk_cd <= 0.0:
+				e.atk_cd = float(d["rate"])
+				e.attacking = 0.3
+				_hit_unit(b, rng.randf_range(d["dmg"][0], d["dmg"][1]))
+			continue
+		if b != null:
+			continue   # wait for the blocker to arrive
+		e.anim += dt * float(d["speed"]) / 22.0
+		e.dist += float(d["speed"]) * dt
+		_place_enemy(e)
+		if e.dist >= exit_dist[e.path]:
+			lives -= int(d["lives"])
+			e.alive = false
+			_ev({"t": "leak", "a": int(d["lives"]), "p": e.pos})
+			_ev({"t": "sfx", "n": "leak", "p": e.pos})
+
+
+func _hit_unit(u: Unit, dmg: float) -> void:
+	u.hp -= dmg * (1.0 - u.armor)
+	if u.hp <= 0.0:
+		u.alive = false
+		_release_target(u)
+		if u.kind == "soldier":
+			u.respawn_t = float(defs["towers"]["barracks"]["respawn"])
+		elif u.kind == "hero":
+			u.respawn_t = float(defs["hero"]["respawn"])
+		_ev({"t": "fx", "n": "fall", "p": u.pos})
+		_ev({"t": "sfx", "n": "unit_die", "p": u.pos})
+	else:
+		if rng.randf() < 0.5:
+			_ev({"t": "sfx", "n": "clash", "p": u.pos})
+
+
+func _release_target(u: Unit) -> void:
+	if u.target != null and u.target.blocker == u:
+		u.target.blocker = null
+	u.target = null
+
+
+func _step_units(dt: float) -> void:
+	for u in units:
+		u.attacking = maxf(0.0, u.attacking - dt)
+		if not u.alive:
+			if u.kind == "militia":
+				continue
+			u.respawn_t -= dt
+			if u.respawn_t <= 0.0:
+				u.alive = true
+				u.hp = u.max_hp
+				if u.kind == "hero":
+					u.home = hero_start
+					u.pos = hero_start
+				else:
+					u.pos = u.tower.pos + Vector2(0, 18)
+					u.moving_order = true
+				_ev({"t": "fx", "n": "dust", "p": u.pos})
+			continue
+		if u.life_t > 0.0:
+			u.life_t -= dt
+			if u.life_t <= 0.0:
+				u.alive = false
+				_release_target(u)
+				_ev({"t": "fx", "n": "dust", "p": u.pos})
+				continue
+		# Target selection.
+		if u.target != null and (not u.target.alive or u.target.pos.distance_to(u.home) > u.engage + 40.0):
+			_release_target(u)
+		if u.target == null and not u.moving_order:
+			u.target = _find_melee_target(u)
+			if u.target != null and u.target.blocker == null:
+				u.target.blocker = u
+		if u.target != null:
+			var e := u.target
+			var side := -1.0 if u.pos.x < e.pos.x else 1.0
+			var spot := e.pos + Vector2(side * 20.0 * float(e.def["size"]), float(u.slot % 2) * 4.0)
+			if u.pos.distance_to(spot) > 6.0:
+				_move_unit(u, spot, dt)
+			else:
+				u.facing = 1 if e.pos.x >= u.pos.x else -1
+				u.atk_cd -= dt
+				if u.atk_cd <= 0.0:
+					u.atk_cd = u.rate
+					u.attacking = 0.3
+					_damage(e, rng.randf_range(u.dmg.x, u.dmg.y), "phys")
+			u.idle_t = 0.0
+		else:
+			if u.pos.distance_to(u.home) > 3.0:
+				_move_unit(u, u.home, dt)
+			else:
+				u.moving_order = false
+				u.idle_t += dt
+				if u.regen > 0.0 and u.idle_t > 1.0:
+					u.hp = minf(u.max_hp, u.hp + u.regen * dt)
+
+
+func _move_unit(u: Unit, to: Vector2, dt: float) -> void:
+	var v := to - u.pos
+	var stepl := u.speed * dt
+	if v.length() <= stepl:
+		u.pos = to
+	else:
+		u.pos += v.normalized() * stepl
+	if absf(v.x) > 0.5:
+		u.facing = 1 if v.x > 0.0 else -1
+	u.anim += dt * u.speed / 20.0
+
+
+func _find_melee_target(u: Unit) -> Enemy:
+	var best: Enemy = null
+	var best_score := INF
+	for e in enemies:
+		if not e.alive or e.flying:
+			continue
+		var d := e.pos.distance_to(u.home)
+		if d > u.engage:
+			continue
+		# Prefer unblocked enemies, then the one furthest along the road.
+		var score := (0.0 if e.blocker == null else 10000.0) - e.dist
+		if score < best_score:
+			best_score = score
+			best = e
+	return best
+
+
+func _step_towers(dt: float) -> void:
+	for t in towers:
+		t.shot_t = maxf(0.0, t.shot_t - dt)
+		if t.kind == "barracks":
+			continue
+		t.cd -= dt
+		if t.cd > 0.0:
+			continue
+		var td: Dictionary = defs["towers"][t.kind]
+		var e := _find_tower_target(t, tower_range(t), td["air"])
+		if e == null:
+			continue
+		t.cd = float(td["rate"][t.level])
+		t.shot_t = 0.35
+		t.aim = (e.pos - t.pos).normalized()
+		var dmg := rng.randf_range(td["dmg"][t.level][0], td["dmg"][t.level][1])
+		var s := Shot.new()
+		s.kind = {"archer": "arrow", "mage": "bolt", "catapult": "stone"}[t.kind]
+		s.dtype = td["dtype"]
+		s.from = t.pos + Vector2(0, -52 - 6 * t.level)
+		s.pos = s.from
+		s.target = e
+		s.dmg = dmg
+		match t.kind:
+			"archer":
+				dmg *= 1.15 if mods.get("sharp_arrows", false) else 1.0
+				s.dmg = dmg
+				s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
+				s.arc = 18.0
+				_ev({"t": "sfx", "n": "bow", "p": t.pos})
+			"mage":
+				s.dmg = dmg * (1.15 if mods.get("wise_seal", false) else 1.0)
+				s.dur = s.from.distance_to(e.pos) / float(td["proj_speed"])
+				_ev({"t": "sfx", "n": "zap", "p": t.pos})
+			"catapult":
+				s.dur = float(td["flight"])
+				s.to = _predict(e, s.dur)
+				s.target = null
+				s.arc = 110.0
+				s.splash = float(td["splash"][t.level]) * (1.2 if mods.get("fire_stone", false) else 1.0)
+				s.from = t.pos + Vector2(0, -34)
+				s.pos = s.from
+				_ev({"t": "sfx", "n": "launch", "p": t.pos})
+		shots.append(s)
+
+
+func _predict(e: Enemy, secs: float) -> Vector2:
+	if e.blocker != null:
+		return e.pos
+	var d := minf(e.dist + float(e.def["speed"]) * secs, exit_dist[e.path])
+	var pl := paths[e.path]
+	var dir := pl.dir_at(d)
+	return pl.point_at(d) + Vector2(-dir.y, dir.x) * e.lane
+
+
+func _find_tower_target(t: Tower, rng_r: float, air: bool) -> Enemy:
+	var best: Enemy = null
+	var best_left := INF
+	var r2 := rng_r * rng_r
+	for e in enemies:
+		if not e.alive or (e.flying and not air):
+			continue
+		if e.dist < 20.0:
+			continue
+		if e.pos.distance_squared_to(t.pos) > r2:
+			continue
+		var left := exit_dist[e.path] - e.dist
+		if left < best_left:
+			best_left = left
+			best = e
+	return best
+
+
+func _step_shots(dt: float) -> void:
+	for s in shots:
+		if s.delay > 0.0:
+			s.delay -= dt
+			continue
+		s.t += dt
+		var k := clampf(s.t / maxf(s.dur, 0.01), 0.0, 1.0)
+		if s.target != null and s.target.alive:
+			s.to = s.target.pos + Vector2(0, -12)
+		var prev := s.pos
+		s.pos = s.from.lerp(s.to, k) + Vector2(0, -s.arc * 4.0 * k * (1.0 - k))
+		if s.pos.distance_squared_to(prev) > 0.01:
+			s.angle = (s.pos - prev).angle()
+		if k >= 1.0:
+			_impact(s)
+			s.dur = -1.0   # mark done
+
+
+func _impact(s: Shot) -> void:
+	match s.kind:
+		"arrow", "bolt":
+			if s.target != null and s.target.alive:
+				_damage(s.target, s.dmg, s.dtype)
+				if s.kind == "bolt":
+					_ev({"t": "fx", "n": "spark", "p": s.pos})
+					_ev({"t": "sfx", "n": "zap_hit", "p": s.pos})
+				else:
+					_ev({"t": "sfx", "n": "arrow_hit", "p": s.pos})
+			elif s.kind == "arrow":
+				_ev({"t": "fx", "n": "stuck", "p": s.to, "a": s.angle})
+		"stone":
+			_ev({"t": "fx", "n": "blast", "p": s.to})
+			_ev({"t": "sfx", "n": "explosion", "p": s.to})
+			for e in enemies:
+				if e.alive and not e.flying and e.pos.distance_to(s.to) <= s.splash:
+					_damage(e, s.dmg, "phys")
+		"rain":
+			_ev({"t": "fx", "n": "stuck", "p": s.to, "a": s.angle})
+			for e in enemies:
+				if e.alive and e.pos.distance_to(s.to) <= s.splash:
+					_damage(e, s.dmg, "phys")
+
+
+func _damage(e: Enemy, amount: float, dtype: String) -> void:
+	if not e.alive:
+		return
+	var red: float = e.def["armor"] if dtype == "phys" else e.def["mres"]
+	e.hp -= amount * (1.0 - red)
+	e.hit_flash = 0.12
+	if e.hp <= 0.0:
+		_kill(e, true)
+
+
+func _kill(e: Enemy, reward: bool) -> void:
+	e.alive = false
+	if e.blocker != null:
+		e.blocker.target = null
+		e.blocker = null
+	if reward:
+		var g := int(e.def["gold"])
+		gold += g
+		kills += 1
+		_ev({"t": "gold", "a": g, "p": e.pos})
+	_ev({"t": "die", "k": e.kind, "p": e.pos, "f": e.facing})
+	_ev({"t": "sfx", "n": "boss_die" if e.boss else ("wolf_die" if e.kind == "wolf" else ("crow_die" if e.flying else "die")), "p": e.pos})
+
+
+func _cleanup() -> void:
+	for i in range(enemies.size() - 1, -1, -1):
+		if not enemies[i].alive:
+			enemies.remove_at(i)
+	for i in range(shots.size() - 1, -1, -1):
+		if shots[i].dur < 0.0:
+			shots.remove_at(i)
+	for i in range(units.size() - 1, -1, -1):
+		var u := units[i]
+		if u.kind == "militia" and not u.alive:
+			units.remove_at(i)
+	for u in units:
+		if u.target != null and not u.target.alive:
+			u.target = null
+
+
+# ---------------------------------------------------------------- helpers
+
+func _make_hero() -> void:
+	var h: Dictionary = defs["hero"]
+	hero = Unit.new()
+	hero.id = _nid()
+	hero.kind = "hero"
+	hero.pos = hero_start
+	hero.home = hero_start
+	hero.max_hp = float(h["hp"])
+	hero.hp = hero.max_hp
+	hero.dmg = Vector2i(h["dmg"][0], h["dmg"][1])
+	hero.rate = float(h["rate"])
+	hero.armor = float(h["armor"])
+	hero.speed = float(h["speed"])
+	hero.regen = float(h["regen"])
+	hero.engage = float(h["engage"])
+	units.append(hero)
+
+
+func _sync_soldiers(t: Tower, keep_hp_ratio := false) -> void:
+	var td: Dictionary = defs["towers"]["barracks"]
+	var hp_mul := 1.25 if mods.get("iron_mail", false) else 1.0
+	while t.units.size() < int(td["soldiers"]):
+		var u := Unit.new()
+		u.id = _nid()
+		u.kind = "soldier"
+		u.tower = t
+		u.slot = t.units.size()
+		u.pos = t.pos + Vector2(0, 18)
+		u.home = _slot_pos(t.rally, u.slot)
+		u.moving_order = true
+		u.anim = float(u.slot)
+		t.units.append(u)
+		units.append(u)
+	for u in t.units:
+		var ratio := u.hp / u.max_hp if keep_hp_ratio and u.max_hp > 0.0 else 1.0
+		u.max_hp = float(td["soldier_hp"][t.level]) * hp_mul
+		u.hp = u.max_hp * maxf(ratio, 0.5) if u.alive else u.max_hp
+		u.dmg = Vector2i(td["soldier_dmg"][t.level][0], td["soldier_dmg"][t.level][1])
+		u.armor = float(td["soldier_armor"][t.level])
+		u.rate = float(td["soldier_rate"])
+		u.speed = 70.0
+		u.engage = 58.0
+
+
+func _slot_pos(c: Vector2, slot: int) -> Vector2:
+	var offs := [Vector2(0, -12), Vector2(-14, 9), Vector2(14, 9)]
+	return c + offs[slot % 3]
+
+
+func _ev(e: Dictionary) -> void:
+	events.append(e)
+
+
+func _nid() -> int:
+	_next_id += 1
+	return _next_id

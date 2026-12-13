@@ -1,0 +1,538 @@
+"""Bakes the battle map backgrounds (assets/art/map_XX.jpg).
+
+The map covers world x -160..1440, y 0..720 (wider than 16:9 so 20:9
+phones see scenery, not black bars) at MS pixels per world pixel.
+"""
+import math
+import os
+import random
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, os.path.dirname(__file__))
+import levelgeo as lg
+from art_lib import (Canvas, rgb, shade, mix, rgba, value_noise, dist_field, smoothstep,
+                     soft_shadow)
+
+MS = 1.5
+X0 = -160
+W_WORLD, H_WORLD = 1600, 720
+W, H = int(W_WORLD * MS), int(H_WORLD * MS)
+OUT = os.path.join(lg.ROOT, "assets", "art")
+
+TREE_K = 1.45
+
+THEMES = {
+    "meadow": dict(g=["#5a8c31", "#6b9e39", "#7fb045", "#93bf52"], road="#d9b676", road_dark="#b38a51",
+                   edge="#5f7f2e", tree="#2f7330", tree2="#4a8f36", rock="#a39d93", line="#6e4f2c"),
+    "river": dict(g=["#578a30", "#679c38", "#7aad43", "#8fbd50"], road="#d4b072", road_dark="#ad854d",
+                  edge="#5a7a2c", tree="#2c6e30", tree2="#468a34", rock="#a09a90", line="#6e4f2c"),
+    "snow": dict(g=["#c4d2e0", "#d8e3ec", "#e9f0f6", "#f8fbfd"], road="#b9a68a", road_dark="#8e7a60",
+                 edge="#a9bccd", tree="#2b6150", tree2="#3a7562", rock="#8d93a0", line="#5e4b38"),
+}
+
+
+def to_px(p):
+    return ((p[0] - X0) * MS, p[1] * MS)
+
+
+# ---------------------------------------------------------------- props
+
+def make_tree(seed, theme):
+    r = random.Random(seed)
+    th = THEMES[theme]
+    c = Canvas(90, 110, (45, 96), out_scale=MS * TREE_K, ss=3)
+    if theme == "snow":
+        # Fir: stacked tiers, snow on the lit side.
+        h = r.uniform(58, 80)
+        c.shaded_poly([(-3, 0), (3, 0), (2.5, -14), (-2.5, -14)], rgb("#6e4627"))
+        tiers = 5
+        for i in range(tiers):
+            k = i / (tiers - 1)
+            y = -10 - k * (h - 18)
+            wdt = 22 - k * 16 + r.uniform(-2, 2)
+            top = y - 20 + k * 4
+            base = shade(rgb(th["tree"]), 0.9 + 0.2 * r.random())
+            c.shaded_poly([(-wdt, y), (wdt, y + 2), (r.uniform(-2, 2), top)], base, dark=0.55, light=1.12)
+            c.poly([(-wdt + 2, y - 1), (-wdt * 0.2, y - 4), (r.uniform(-2, 2) - 1, top + 3)],
+                   rgba(rgb("#e9eef2"), 215))
+        return c.result(), (45 * MS * TREE_K, 96 * MS * TREE_K)
+    # Broadleaf: trunk + clustered canopy.
+    c.shaded_poly([(-3.5, 0), (3.5, 0), (2.5, -20), (-2.5, -20)], rgb("#6e4627"))
+    base = rgb(th["tree"]) if r.random() < 0.6 else rgb(th["tree2"])
+    cy = -36 - r.uniform(0, 8)
+    blobs = []
+    for i in range(r.randint(6, 8)):
+        a = r.uniform(0, 2 * math.pi)
+        d = r.uniform(3, 12)
+        blobs.append((math.cos(a) * d * 1.25, cy + math.sin(a) * d * 0.8, r.uniform(10, 15)))
+    blobs.sort(key=lambda b: b[1])
+    for x, y, rr in blobs:
+        col = shade(base, 0.92 + 0.16 * r.random())
+        c.shaded_ellipse(x, y, rr, rr * 0.88, col, edge=False, dark=0.62, light=1.28)
+        c.ellipse(x + rr * 0.15, y + rr * 0.55, rr * 0.75, rr * 0.25, rgba(shade(col, 0.55), 110))
+    # a few bright leaf highlights on the lit side
+    for i in range(14):
+        a = r.uniform(math.pi * 1.0, math.pi * 1.6)
+        d = r.uniform(4, 16)
+        x, y = math.cos(a) * d * 1.2, cy + math.sin(a) * d * 0.8
+        c.ellipse(x, y, 2.0, 1.3, rgba(shade(base, 1.45), 200))
+    return c.result(), (45 * MS * TREE_K, 96 * MS * TREE_K)
+
+
+def make_rock(seed, theme):
+    r = random.Random(seed)
+    th = THEMES[theme]
+    c = Canvas(60, 50, (30, 38), out_scale=MS, ss=3)
+    n = r.randint(7, 10)
+    rx, ry = r.uniform(9, 17), r.uniform(7, 11)
+    pts = []
+    for i in range(n):
+        a = i * 2 * math.pi / n
+        k = r.uniform(0.75, 1.1)
+        pts.append((math.cos(a) * rx * k, -ry + math.sin(a) * ry * k))
+    base = shade(rgb(th["rock"]), 0.9 + 0.2 * r.random())
+    c.shaded_poly(pts, base, dark=0.38, light=1.15)
+    for i in range(3):
+        x = r.uniform(-rx * 0.5, rx * 0.5)
+        c.line([(x, -ry - 3), (x + r.uniform(-3, 3), -ry + r.uniform(2, 6))], rgba(shade(base, 0.55), 160), 0.5)
+    if theme == "snow":
+        c.poly([(p[0] * 0.8, p[1] - 1.5) for p in pts if p[1] < -ry * 0.9] or [(0, 0), (1, 0), (0, 1)],
+               rgba(rgb("#eef1f3"), 230))
+    return c.result(), (30 * MS, 38 * MS)
+
+
+def make_bush(seed, theme):
+    r = random.Random(seed)
+    th = THEMES[theme]
+    c = Canvas(50, 40, (25, 32), out_scale=MS, ss=3)
+    base = shade(rgb(th["tree2"]), 0.95)
+    for i in range(r.randint(4, 7)):
+        x, y, rr = r.uniform(-8, 8), -6 - r.uniform(0, 6), r.uniform(5, 8)
+        c.shaded_ellipse(x, y, rr, rr * 0.8, shade(base, 0.85 + 0.3 * r.random()), dark=0.5, ew=0.3)
+    if theme == "snow":
+        c.ellipse(-2, -12, 7, 3, rgba(rgb("#eef1f3"), 220))
+    return c.result(), (25 * MS, 32 * MS)
+
+
+def make_stump(seed, theme):
+    c = Canvas(30, 30, (15, 22), out_scale=MS, ss=3)
+    c.shaded_poly([(-6, 0), (6, 0), (5, -8), (-5, -8)], rgb("#4b3828"))
+    c.ellipse(0, -8, 5, 2.4, rgb("#8a7253"), edge=rgb("#4b3828"), ew=0.5)
+    c.ellipse(0, -8, 2.5, 1.1, rgb("#6e5a40"))
+    return c.result(), (15 * MS, 22 * MS)
+
+
+def stone_texture(w, h, seed, base, block=(14, 8)):
+    """Coursed stone blocks (image in px)."""
+    r = random.Random(seed)
+    im = Image.new("RGBA", (w, h), rgba(shade(base, 0.45)))
+    d = ImageDraw.Draw(im)
+    bw, bh = block
+    y = 0
+    row = 0
+    while y < h:
+        x = -r.uniform(0, bw) if row % 2 else -bw / 2
+        while x < w:
+            ww = bw * r.uniform(0.75, 1.3)
+            col = shade(base, r.uniform(0.82, 1.12))
+            d.rectangle([x + 1, y + 1, x + ww - 1, y + bh - 1], fill=rgba(col))
+            d.line([x + 1, y + 1, x + ww - 2, y + 1], fill=rgba(shade(col, 1.15)))
+            x += ww
+        y += bh
+        row += 1
+    return im
+
+
+def paste_masked(dst, tex, poly):
+    mask = Image.new("L", dst.size, 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    layer = Image.new("RGBA", dst.size, (0, 0, 0, 0))
+    tx, ty = tex.size
+    for yy in range(0, dst.size[1], ty):
+        for xx in range(0, dst.size[0], tx):
+            layer.paste(tex, (xx, yy))
+    dst.paste(layer, (0, 0), mask)
+
+
+def make_house(seed, theme):
+    r = random.Random(seed)
+    c = Canvas(110, 100, (55, 80), out_scale=MS, ss=3)
+    w2 = r.uniform(24, 32)
+    wall_h = 16
+    depth = 22
+    wall = rgb("#e3d2ad") if theme != "snow" else rgb("#cfc3ad")
+    # front (south) wall
+    c.shaded_poly([(-w2, 0), (w2, 0), (w2, -wall_h), (-w2, -wall_h)], wall, dark=0.7)
+    for i in range(int(w2 * 2 / 6)):
+        x = -w2 + 3 + i * 6
+        c.line([(x, -1), (x, -wall_h + 1)], rgba(shade(wall, 0.7), 120), 0.4)
+    c.shaded_poly([(-4, 0), (4, 0), (4, -11), (-4, -11)], rgb("#3e2c1e"))
+    c.shaded_poly([(w2 - 12, -7), (w2 - 5, -7), (w2 - 5, -12), (w2 - 12, -12)], rgb("#1f1a15"))
+    # roof (seen from above-front)
+    roof = rgb("#c0452f") if r.random() < 0.6 else rgb("#d7a94f")
+    top = -wall_h - depth
+    c.shaded_poly([(-w2 - 4, -wall_h + 1), (w2 + 4, -wall_h + 1), (w2 + 2, top), (-w2 - 2, top)], roof,
+                  dark=0.6, light=1.1)
+    for i in range(7):
+        y = -wall_h - 2 - i * (depth / 7)
+        c.line([(-w2 - 3, y), (w2 + 3, y)], rgba(shade(roof, 0.65), 140), 0.5)
+    c.line([(-w2 - 2, top), (w2 + 2, top)], shade(roof, 0.5), 1.2)
+    if theme == "snow":
+        c.poly([(-w2 - 2, top), (w2 + 2, top), (w2 + 3, top + 12), (-w2 - 3, top + 14)],
+               rgba(rgb("#e8edf0"), 235))
+    # chimney
+    c.shaded_poly([(w2 - 10, top + 4), (w2 - 4, top + 4), (w2 - 4, top - 6), (w2 - 10, top - 6)], rgb("#6f6458"))
+    return c.result(), (55 * MS, 80 * MS)
+
+
+def make_fence(length, theme):
+    c = Canvas(length + 10, 26, (5, 20), out_scale=MS, ss=3)
+    wood = rgb("#8a5a30") if theme != "snow" else rgb("#7a5634")
+    for x in range(0, int(length) + 1, 14):
+        c.shaded_poly([(x - 1.3, 0), (x + 1.3, 0), (x + 1.3, -13), (x - 1.3, -13)], wood)
+    c.line([(0, -10), (length, -10)], shade(wood, 1.1), 1.4)
+    c.line([(0, -5), (length, -5)], shade(wood, 0.9), 1.4)
+    return c.result(), (5 * MS, 20 * MS)
+
+
+# ---------------------------------------------------------------- ground
+
+def ground(theme, seed):
+    th = THEMES[theme]
+    cols = [np.array(rgb(c), np.float32) for c in th["g"]]
+    n1 = value_noise(W, H, 260, seed, 4)
+    n2 = value_noise(W, H, 60, seed + 1, 3)
+    n3 = value_noise(W, H, 8, seed + 2, 2)
+    t = np.clip((n1 * 0.7 + n2 * 0.3 - 0.25) * 1.9, 0, 0.999) * (len(cols) - 1)
+    i = np.floor(t).astype(int)
+    f = (t - i)[..., None]
+    stack = np.stack(cols)
+    img = stack[i] * (1 - f) + stack[np.minimum(i + 1, len(cols) - 1)] * f
+    img *= (0.9 + 0.2 * n3)[..., None]
+    return img
+
+
+def scatter_strokes(im, theme, seed, avoid):
+    """Grass blades / snow sparkles: tiny strokes that give the ground grain."""
+    r = random.Random(seed)
+    d = ImageDraw.Draw(im, "RGBA")
+    th = THEMES[theme]
+    base = rgb(th["g"][1])
+    n = 16000 if theme != "snow" else 7000
+    for _ in range(n):
+        x, y = r.uniform(0, W), r.uniform(0, H)
+        if avoid[int(y) % H, int(x) % W] < 40 * MS:
+            continue
+        if theme == "snow":
+            col = (255, 255, 255, r.randint(40, 110)) if r.random() < 0.6 else (140, 150, 165, 60)
+            d.line([x, y, x + r.uniform(1, 3), y], fill=col, width=1)
+        else:
+            dark = r.random() < 0.55
+            col = rgba(shade(base, 0.72 if dark else 1.3), r.randint(60, 120))
+            L = r.uniform(3, 7)
+            a = -math.pi / 2 + r.uniform(-0.6, 0.6)
+            d.line([x, y, x + math.cos(a) * L, y + math.sin(a) * L], fill=col, width=1)
+
+
+def build_map(n):
+    lv = lg.load_level(n)
+    theme = lv["theme"]
+    th = THEMES[theme]
+    seed = 1000 + n * 77
+    r = random.Random(seed)
+    paths_w = [lg.catmull(p) for p in lv["paths"]]
+    paths_px = [[to_px(p) for p in poly] for poly in paths_w]
+
+    # distance fields at half resolution, then upscaled
+    hw, hh = W // 2, H // 2
+    road_d = np.full((hh, hw), 1e9, np.float32)
+    for poly in paths_px:
+        road_d = np.minimum(road_d, dist_field(hw, hh, [(x / 2, y / 2) for x, y in poly]))
+    road_d = np.asarray(Image.fromarray(road_d * 2).resize((W, H), Image.BILINEAR), np.float32)
+    river_d = None
+    if "river" in lv:
+        rv = [to_px(p) for p in lg.catmull(lv["river"])]
+        river_d = dist_field(hw, hh, [(x / 2, y / 2) for x, y in rv])
+        river_d = np.asarray(Image.fromarray(river_d * 2).resize((W, H), Image.BILINEAR), np.float32)
+
+    img = ground(theme, seed)
+    edge_noise = (value_noise(W, H, 18, seed + 5, 3) - 0.5) * 14 * MS
+    rough = value_noise(W, H, 6, seed + 6, 2)
+
+    # worn verge around the road
+    verge = 1 - smoothstep(26 * MS, 44 * MS, road_d + edge_noise)
+    vcol = np.array(rgb(th["edge"]), np.float32)
+    img = img * (1 - verge[..., None] * 0.35) + vcol * (verge[..., None] * 0.35)
+
+    # river
+    if river_d is not None:
+        rn = river_d + edge_noise * 0.8
+        bank = 1 - smoothstep(34 * MS, 46 * MS, rn)
+        water = 1 - smoothstep(28 * MS, 32 * MS, rn)
+        mud = np.array(rgb("#8a6a40"), np.float32)
+        img = img * (1 - bank[..., None]) + mud * bank[..., None]
+        deep = np.array(rgb("#2468b0"), np.float32)
+        shallow = np.array(rgb("#4fa3dc"), np.float32)
+        k = np.clip(rn / (30 * MS), 0, 1)[..., None]
+        wcol = deep * (1 - k) + shallow * k
+        flow = value_noise(W, H, 30, seed + 9, 3)
+        wcol = wcol * (0.85 + 0.3 * flow[..., None])
+        img = img * (1 - water[..., None]) + wcol * water[..., None]
+
+    # road
+    rd = road_d + edge_noise
+    road_a = 1 - smoothstep(24 * MS, 28 * MS, rd)
+    rc = np.array(rgb(th["road"]), np.float32)
+    rdk = np.array(rgb(th["road_dark"]), np.float32)
+    rn2 = value_noise(W, H, 40, seed + 7, 4)
+    edge_dark = smoothstep(10 * MS, 26 * MS, rd)[..., None]
+    rcol = rc * (0.86 + 0.24 * rn2[..., None]) * (0.92 + 0.12 * rough[..., None])
+    rcol = rcol * (1 - edge_dark * 0.35) + rdk * edge_dark * 0.35
+    img = img * (1 - road_a[..., None]) + rcol * road_a[..., None]
+    # bold road edge line (cartoon outline)
+    edge_line = np.clip(1 - np.abs(rd - 26.5 * MS) / (1.6 * MS), 0, 1)
+    lcol = np.array(rgb(th["line"]), np.float32)
+    img = img * (1 - edge_line[..., None] * 0.75) + lcol * edge_line[..., None] * 0.75
+
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+
+    # wheel ruts and puddles / snow ruts
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    for poly in paths_px:
+        for off in (-9 * MS, 9 * MS):
+            q = []
+            for i in range(len(poly)):
+                a = poly[max(0, i - 1)]
+                b = poly[min(len(poly) - 1, i + 1)]
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                L = math.hypot(dx, dy) or 1
+                q.append((poly[i][0] - dy / L * off, poly[i][1] + dx / L * off))
+            d.line(q, fill=rgba(rgb(th["road_dark"]), 120), width=int(3 * MS), joint="curve")
+    ov = ov.filter(ImageFilter.GaussianBlur(1.6))
+    im.alpha_composite(ov)
+    # pebbles on the road
+    d = ImageDraw.Draw(im, "RGBA")
+    for _ in range(1400):
+        x, y = r.uniform(0, W), r.uniform(0, H)
+        if road_d[int(y), int(x)] < 22 * MS:
+            s = r.uniform(0.8, 2.2) * MS
+            col = shade(rgb(th["road"]), r.uniform(0.6, 1.3))
+            d.ellipse([x - s, y - s * 0.7, x + s, y + s * 0.7], fill=rgba(col, 200))
+
+    avoid = road_d.copy()
+    if river_d is not None:
+        avoid = np.minimum(avoid, river_d - 10 * MS)
+    scatter_strokes(im, theme, seed + 3, avoid)
+
+    # bridge
+    if river_d is not None:
+        for poly in paths_px[:1]:
+            best = None
+            for i, p in enumerate(poly):
+                xi, yi = int(p[0]), int(p[1])
+                if 0 <= xi < W and 0 <= yi < H:
+                    dv = river_d[yi, xi]
+                    if best is None or dv < best[0]:
+                        best = (dv, i)
+            i = best[1]
+            a, b = poly[max(0, i - 3)], poly[min(len(poly) - 1, i + 3)]
+            ang = math.atan2(b[1] - a[1], b[0] - a[0])
+            draw_bridge(im, poly[i], ang)
+
+    # ---- props, placed by rejection sampling
+    spots_px = [to_px(s) for s in lv["spots"]]
+    gate_px = to_px(lv["gate"])
+    taken = []
+
+    def free(x, y, road_min, spot_min, own):
+        xi, yi = int(x), int(y)
+        if not (0 <= xi < W and 0 <= yi < H):
+            return False
+        if road_d[yi, xi] < road_min * MS:
+            return False
+        if river_d is not None and river_d[yi, xi] < 48 * MS:
+            return False
+        for s in spots_px:
+            if math.hypot(x - s[0], y - s[1]) < spot_min * MS:
+                return False
+        if x > gate_px[0] - 80 * MS:
+            return False
+        for tx, ty, tr in taken:
+            if math.hypot(x - tx, y - ty) < (tr + own) * MS:
+                return False
+        return True
+
+    sprites = []
+    trees = [make_tree(seed + i, theme) for i in range(10)]
+    rocks = [make_rock(seed + 50 + i, theme) for i in range(8)]
+    bushes = [make_bush(seed + 80 + i, theme) for i in range(6)]
+    stumps = [make_stump(0, theme)]
+    houses = [make_house(seed + 90 + i, theme) for i in range(3)]
+
+    # a few houses (ruined farmsteads) away from the road
+    for k in range(2 if theme != "snow" else 1):
+        for _ in range(400):
+            x, y = r.uniform(80 * MS, W - 200 * MS), r.uniform(110 * MS, H - 60 * MS)
+            if free(x, y, 120, 110, 40):
+                taken.append((x, y, 40))
+                sprites.append((y, houses[k % len(houses)], x, y))
+                break
+    # tree clusters: dense forest near the map edges, sparse inside
+    tries = 0
+    count = 0
+    target = 190 if theme != "river" else 160
+    while count < target and tries < 30000:
+        tries += 1
+        x, y = r.uniform(0, W), r.uniform(-10 * MS, H + 60 * MS)
+        edge = min(x, W - x, y, H - y) / MS
+        if r.random() > (1.15 - edge / 160):
+            continue
+        if free(x, min(y, H - 1), 66, 64, 18):
+            taken.append((x, y, 18))
+            sprites.append((y, r.choice(trees), x, y))
+            count += 1
+    for _ in range(40):
+        for _t in range(60):
+            x, y = r.uniform(0, W), r.uniform(0, H)
+            if free(x, y, 40, 50, 10):
+                taken.append((x, y, 10))
+                sprites.append((y, r.choice(rocks + bushes + bushes + stumps), x, y))
+                break
+    # fences along a few road stretches (not in snow)
+    if theme == "meadow":
+        fence = make_fence(70, theme)
+        for _ in range(4):
+            for _t in range(200):
+                x, y = r.uniform(100 * MS, W - 260 * MS), r.uniform(100 * MS, H - 40 * MS)
+                if 46 * MS < road_d[int(y), int(x)] < 56 * MS and free(x, y, 44, 60, 30):
+                    taken.append((x + 35 * MS, y, 36))
+                    sprites.append((y, fence, x, y))
+                    break
+
+    # cast shadows first, then the props in depth order
+    shadow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow_layer)
+    for y, (spr, anchor), x, _ in sprites:
+        rx = spr.size[0] * 0.32
+        sd.ellipse([x - rx + 10 * MS, y - rx * 0.32, x + rx + 14 * MS, y + rx * 0.32], fill=(8, 10, 6, 105))
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(5 * MS))
+    im.alpha_composite(shadow_layer)
+    sprites.sort(key=lambda s: s[0])
+    for y, (spr, anchor), x, _ in sprites:
+        px, py = int(x - anchor[0]), int(y - anchor[1])
+        im.alpha_composite(spr, (max(px, 0), max(py, 0)),
+                           (max(0, -px), max(0, -py)))
+
+    draw_gate(im, lv, theme, paths_px)
+
+    # vignette and grade
+    arr = np.asarray(im.convert("RGB"), np.float32)
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
+    cx, cy = W / 2 - 40 * MS, H / 2
+    vd = np.hypot((xs - cx) / (W * 0.62), (ys - cy) / (H * 0.75))
+    vig = 1 - smoothstep(0.6, 1.2, vd) * 0.28
+    arr *= vig[..., None]
+    # cool shadows / warm lights grading
+    lum = arr.mean(axis=2, keepdims=True) / 255
+    grade = np.array([1.03, 1.0, 0.94], np.float32) * lum + np.array([0.93, 0.97, 1.04], np.float32) * (1 - lum)
+    arr *= grade
+    gray = arr.mean(axis=2, keepdims=True)
+    arr = gray + (arr - gray) * 1.12
+    out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+    os.makedirs(OUT, exist_ok=True)
+    out.save(os.path.join(OUT, "map_%02d.jpg" % n), quality=88, optimize=True)
+    return out
+
+
+def draw_bridge(im, c, ang):
+    L, Wd = 110 * MS, 50 * MS
+    br = Image.new("RGBA", (int(L + 40), int(Wd + 40)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(br)
+    ox, oy = 20, 20
+    wood = rgb("#a46a38")
+    d.rectangle([ox, oy, ox + L, oy + Wd], fill=rgba(shade(wood, 0.6)))
+    nplank = 22
+    for i in range(nplank):
+        x0 = ox + i * L / nplank
+        col = shade(wood, random.uniform(0.85, 1.15))
+        d.rectangle([x0 + 1, oy + 2, x0 + L / nplank - 1, oy + Wd - 2], fill=rgba(col))
+    for y in (oy, oy + Wd - 4 * MS):
+        d.rectangle([ox, y, ox + L, y + 4 * MS], fill=rgba(shade(wood, 0.75)))
+    sh = Image.new("RGBA", br.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([ox + 6, oy + 10, ox + L + 6, oy + Wd + 10], fill=(0, 0, 0, 110))
+    sh = sh.filter(ImageFilter.GaussianBlur(6))
+    sh.alpha_composite(br)
+    rot = sh.rotate(-math.degrees(ang), resample=Image.BICUBIC, expand=True)
+    im.alpha_composite(rot, (int(c[0] - rot.size[0] / 2), int(c[1] - rot.size[1] / 2)))
+
+
+def draw_gate(im, lv, theme, paths_px):
+    """Fortress wall across the right edge with a gatehouse on the road."""
+    gx, gy = to_px(lv["gate"])
+    stone = rgb("#b5ad9f") if theme != "snow" else rgb("#a9a6a2")
+    wall_x = gx - 24 * MS
+    wall_w = 34 * MS
+    tex = stone_texture(int(wall_w * 2 + 40), 64, 3, stone, (int(9 * MS), int(5 * MS)))
+    # shadow of the wall
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([wall_x - 6 * MS, 0, wall_x + wall_w + 16 * MS, H], fill=(0, 0, 0, 120))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8 * MS)))
+    # inside the walls: packed earth courtyard
+    d = ImageDraw.Draw(im, "RGBA")
+    yard = rgb("#a8957a") if theme != "snow" else rgb("#c9cdd2")
+    yt = stone_texture(int(W - wall_x - wall_w) + 2, H, 21, shade(yard, 0.9), (int(16 * MS), int(10 * MS)))
+    im.alpha_composite(yt, (int(wall_x + wall_w), 0))
+    # wall top surface
+    paste_masked(im, tex, [(wall_x, 0), (wall_x + wall_w, 0), (wall_x + wall_w, H), (wall_x, H)])
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([wall_x + 6 * MS, 0, wall_x + wall_w - 6 * MS, H], fill=rgba(shade(stone, 0.7), 120))
+    # merlons along the outer edge
+    y = 0
+    while y < H:
+        d.rectangle([wall_x - 2 * MS, y, wall_x + 6 * MS, y + 9 * MS], fill=rgba(shade(stone, 1.1)))
+        d.rectangle([wall_x + 6 * MS, y + 1, wall_x + 9 * MS, y + 9 * MS], fill=rgba(shade(stone, 0.6)))
+        y += 15 * MS
+    # gatehouse: two towers around the road
+    for dy in (-50, 50):
+        tx, ty = wall_x + wall_w / 2, gy + dy * MS
+        s = 31 * MS
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rectangle([tx - s + 10 * MS, ty - s + 12 * MS, tx + s + 14 * MS, ty + s + 18 * MS],
+                                     fill=(0, 0, 0, 120))
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * MS)))
+        # south face
+        face = stone_texture(int(2 * s), int(20 * MS), 7 + dy, shade(stone, 0.8), (int(9 * MS), int(5 * MS)))
+        im.alpha_composite(face, (int(tx - s), int(ty + s - 20 * MS)))
+        # top
+        top = stone_texture(int(2 * s), int(2 * s - 20 * MS), 11 + dy, shade(stone, 1.05), (int(9 * MS), int(5 * MS)))
+        im.alpha_composite(top, (int(tx - s), int(ty - s)))
+        d = ImageDraw.Draw(im, "RGBA")
+        d.rectangle([tx - s + 5 * MS, ty - s + 5 * MS, tx + s - 5 * MS, ty + s - 25 * MS],
+                    fill=rgba(shade(stone, 0.55), 210))
+        for k in range(4):
+            mx = tx - s + k * (2 * s - 7 * MS) / 3
+            d.rectangle([mx, ty - s - 3 * MS, mx + 7 * MS, ty - s + 4 * MS], fill=rgba(shade(stone, 1.15)))
+        # banner
+        bx = tx - 3 * MS
+        d.rectangle([bx, ty + s - 19 * MS, bx + 9 * MS, ty + s - 3 * MS], fill=rgba(rgb("#5e1f1c")))
+        d.polygon([(bx, ty + s - 3 * MS), (bx + 9 * MS, ty + s - 3 * MS), (bx + 4.5 * MS, ty + s + 3 * MS)],
+                  fill=rgba(rgb("#5e1f1c")))
+        d.ellipse([bx + 2 * MS, ty + s - 15 * MS, bx + 7 * MS, ty + s - 10 * MS], fill=rgba(rgb("#c9a447")))
+    # dark gateway over the road
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([wall_x - 2 * MS, gy - 18 * MS, wall_x + wall_w + 4 * MS, gy + 18 * MS], fill=(28, 22, 18, 235))
+    d.rectangle([wall_x - 2 * MS, gy - 18 * MS, wall_x + 2 * MS, gy + 18 * MS], fill=rgba(rgb("#3b2b1c")))
+    for k in range(5):
+        yy = gy - 16 * MS + k * 8 * MS
+        d.line([wall_x - 2 * MS, yy, wall_x + 6 * MS, yy], fill=(70, 62, 52, 255), width=int(1.4 * MS))
+
+
+if __name__ == "__main__":
+    which = [int(a) for a in sys.argv[1:]] or [1, 2, 3]
+    for n in which:
+        build_map(n)
+        print("map", n, "ok")

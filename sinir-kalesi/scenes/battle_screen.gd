@@ -1,0 +1,771 @@
+class_name BattleScreen
+extends Node2D
+## One battle: map, renderer, in-world menus, HUD and result screens.
+
+signal exit_requested(to: String)          # "map" | "retry" | "next"
+
+const KINDS := ["archer", "barracks", "mage", "catapult"]
+const KIND_ICON := {"archer": "ic_archer", "barracks": "ic_barracks", "mage": "ic_mage", "catapult": "ic_catapult"}
+const RING_R := 64.0
+const WORLD := Vector2(1280, 720)
+const MAX_STEPS := 10
+const FUNDS := 100
+
+var level_n := 1
+var battle: Battle
+var view: BattleView
+var world: Node2D
+var world_ui: Control
+var hud: CanvasLayer
+var speed := 1
+var bot: BattleBot = null
+var finished := false
+
+var _acc := 0.0
+var _ring: Control
+var _ring_btns: Array[MedalButton] = []
+var _sel_spot := -1
+var _preview := ""
+var _hero_sel := false
+var _aim := ""
+var _rally_tower: Battle.Tower = null
+var _wave_btns: Array[MedalButton] = []
+var _shake := 0.0
+var _offset := Vector2.ZERO
+var _hint_step := 0
+
+var lbl_lives: Label
+var lbl_gold: Label
+var lbl_wave: Label
+var btn_speed: MedalButton
+var btn_pause: MedalButton
+var btn_hero: MedalButton
+var btn_rain: MedalButton
+var btn_reinf: MedalButton
+var info_panel: PanelContainer
+var info_title: Label
+var info_body: Label
+var announce: Label
+var funds_btn: Button
+var overlay: Control
+
+
+func setup(n: int) -> void:
+	level_n = n
+	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi())
+	Atlas.ensure()
+	world = Node2D.new()
+	add_child(world)
+	var bg := Sprite2D.new()
+	bg.texture = load("res://assets/art/map_%02d.jpg" % n)
+	bg.centered = false
+	bg.position = Vector2(-160, 0)
+	bg.scale = Vector2.ONE / 1.5
+	world.add_child(bg)
+	view = BattleView.new()
+	view.battle = battle
+	world.add_child(view)
+	world_ui = Control.new()
+	world_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	world_ui.size = WORLD
+	world.add_child(world_ui)
+	_build_wave_buttons()
+	_build_hud()
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+	Sfx.music("music_battle")
+	Analytics.log_event("battle_start", {"level": n})
+	_refresh_hud()
+
+
+func _layout() -> void:
+	var vs := get_viewport_rect().size
+	_offset = ((vs - WORLD) / 2.0).floor()
+	world.position = _offset
+
+
+# ---------------------------------------------------------------- loop
+
+func _process(delta: float) -> void:
+	if battle == null:
+		return
+	if not finished:
+		_acc += minf(delta, 0.1) * speed
+		var steps := 0
+		while _acc >= Battle.DT and steps < MAX_STEPS:
+			if bot != null:
+				bot.update(Battle.DT)
+			battle.step()
+			_acc -= Battle.DT
+			steps += 1
+			_handle_events()
+			if finished:
+				break
+	view.step_visuals(delta * (speed if not finished else 1))
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - delta * 18.0)
+		world.position = _offset + Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
+	else:
+		world.position = _offset
+	_refresh_hud()
+
+
+func _handle_events() -> void:
+	for e in battle.events:
+		view.on_event(e)
+		match e["t"]:
+			"sfx":
+				Sfx.play(e["n"])
+				if e["n"] == "explosion":
+					_shake = maxf(_shake, 2.5)
+			"gold":
+				Sfx.play("coin")
+			"leak":
+				_shake = maxf(_shake, 5.0)
+			"wave":
+				_on_wave(e["n"], e["boss"])
+			"won":
+				_on_won()
+			"lost":
+				_on_lost()
+	battle.events.clear()
+
+
+# ---------------------------------------------------------------- input
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if finished or get_tree().paused:
+		return
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		_tap(ev.position - _offset)
+		get_viewport().set_input_as_handled()
+	elif ev is InputEventMouseMotion and _aim != "":
+		view.aim_pos = ev.position - _offset
+
+
+func tap_world(p: Vector2) -> void:
+	_tap(p)
+
+
+func _tap(p: Vector2) -> void:
+	match _aim:
+		"rain":
+			_set_aim("")
+			if battle.cast_rain(p):
+				Analytics.log_event("ability", {"id": "rain"})
+			else:
+				Sfx.play("deny")
+			return
+		"reinforce":
+			_set_aim("")
+			if not battle.cast_reinforce(p):
+				Sfx.play("deny")
+			return
+		"rally":
+			var t := _rally_tower
+			_set_aim("")
+			if t != null and battle.towers.has(t) and battle.set_rally(t, p):
+				_close_menus()
+			else:
+				Sfx.play("deny")
+				_show_info("Toplanma yeri", "Yol üzerinde, kışlanın menzili içinde bir yer seç.")
+			return
+	var si := _spot_at(p)
+	if si >= 0:
+		if si == _sel_spot:
+			_close_menus()
+		else:
+			_open_spot(si)
+		return
+	if battle.hero.alive and p.distance_to(battle.hero.pos + Vector2(0, -20)) < 30.0:
+		_select_hero(not _hero_sel)
+		return
+	if _hero_sel:
+		var dest := Vector2(clampf(p.x, 20, WORLD.x - 20), clampf(p.y, 90, WORLD.y - 20))
+		battle.move_hero(dest)
+		_select_hero(false)
+		return
+	_close_menus()
+
+
+func _spot_at(p: Vector2) -> int:
+	for i in battle.spots.size():
+		var s := battle.spots[i]
+		if battle.spot_tower[i] == null:
+			if p.distance_to(s) < 38.0:
+				return i
+		elif absf(p.x - s.x) < 36.0 and p.y > s.y - 88.0 and p.y < s.y + 18.0:
+			return i
+	return -1
+
+
+# ---------------------------------------------------------------- menus
+
+func _close_menus() -> void:
+	if _ring != null:
+		_ring.queue_free()
+		_ring = null
+	_ring_btns.clear()
+	_sel_spot = -1
+	_preview = ""
+	view.selected_spot = -1
+	view.preview_kind = ""
+	view.show_rally_for = null
+	_hide_info()
+
+
+func _open_spot(si: int) -> void:
+	_close_menus()
+	_select_hero(false)
+	_set_aim("")
+	_sel_spot = si
+	view.selected_spot = si
+	Sfx.play("open")
+	var c := battle.spots[si] + Vector2(0, -14)
+	c.x = clampf(c.x, 96, WORLD.x - 96)
+	c.y = clampf(c.y, 150, WORLD.y - 90)
+	_ring = Control.new()
+	_ring.position = c
+	_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	world_ui.add_child(_ring)
+	var t: Battle.Tower = battle.spot_tower[si]
+	if t == null:
+		var offs := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
+		for i in KINDS.size():
+			var k: String = KINDS[i]
+			var b := _ring_button(KIND_ICON[k], str(battle.tower_cost(k, 0)), k, offs[i] * RING_R * 0.78)
+			b.tapped.connect(_on_build_btn)
+		_show_info("İnşa alanı", "Bir kule seç, onaylamak için tekrar dokun.")
+	else:
+		var up_cost := battle.upgrade_cost(t)
+		var up := _ring_button("ic_upgrade" if up_cost > 0 else "ic_lock", str(up_cost) if up_cost > 0 else "EN ÜST",
+				"upgrade", Vector2(0, -RING_R))
+		up.tapped.connect(_on_tower_btn)
+		var sell := _ring_button("ic_sell", "+%d" % battle.sell_value(t), "sell", Vector2(0, RING_R))
+		sell.tapped.connect(_on_tower_btn)
+		if t.kind == "barracks":
+			var rally := _ring_button("ic_rally", "", "rally", Vector2(-RING_R, 0))
+			rally.tapped.connect(_on_tower_btn)
+		_show_tower_info(t, false)
+	_update_ring()
+
+
+func _ring_button(icon: String, cap: String, key: String, off: Vector2) -> MedalButton:
+	var b := MedalButton.new().setup(icon, 62.0, cap, key)
+	b.position = off - Vector2(31, 31)
+	b.scale = Vector2.ONE * 0.2
+	_ring.add_child(b)
+	_ring_btns.append(b)
+	var tw := b.create_tween()
+	tw.tween_property(b, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return b
+
+
+func _update_ring() -> void:
+	if _ring == null:
+		return
+	var t: Battle.Tower = battle.spot_tower[_sel_spot] if _sel_spot >= 0 else null
+	for b in _ring_btns:
+		match b.key:
+			"upgrade":
+				b.set_usable(t != null and battle.can_upgrade(t))
+			"sell", "rally":
+				b.set_usable(true)
+			_:
+				b.set_usable(battle.gold >= battle.tower_cost(b.key, 0))
+
+
+func _on_build_btn(b: MedalButton) -> void:
+	var kind := b.key
+	if _preview != kind:
+		_preview = kind
+		view.preview_kind = kind
+		for o in _ring_btns:
+			o.set_selected(o == b)
+			o.icon_rect.texture = Atlas.ui(KIND_ICON[o.key] if o != b else "ic_check")
+		Sfx.play("click")
+		var td: Dictionary = battle.defs["towers"][kind]
+		_show_info("%s  ·  %d altın" % [td["name"], td["cost"][0]], "%s\n%s" % [td["desc"], _stats_line(kind, 0)])
+		return
+	if battle.build(_sel_spot, kind) != null:
+		Analytics.log_event("build", {"kind": kind, "level": level_n})
+		_close_menus()
+		if _hint_step == 0:
+			_hint_step = 1
+	else:
+		Sfx.play("deny")
+		_show_info("Yetersiz altın", "Düşman öldürerek ya da dalgayı erken çağırarak altın kazan.")
+
+
+func _on_tower_btn(b: MedalButton) -> void:
+	var t: Battle.Tower = battle.spot_tower[_sel_spot]
+	if t == null:
+		return
+	match b.key:
+		"rally":
+			_rally_tower = t
+			_set_aim("rally")
+			view.show_rally_for = t
+			Sfx.play("click")
+			_show_info("Toplanma yeri", "Askerlerin bekleyeceği yere dokun.")
+			if _ring != null:
+				_ring.visible = false
+		"upgrade":
+			if t.level >= 2:
+				Sfx.play("deny")
+				return
+			if _preview != "upgrade":
+				_preview = "upgrade"
+				_mark(b)
+				_show_tower_info(t, true)
+				Sfx.play("click")
+				return
+			if battle.upgrade(t):
+				_close_menus()
+			else:
+				Sfx.play("deny")
+				_show_info("Yetersiz altın", "Bu geliştirme için %d altın gerekiyor." % battle.upgrade_cost(t))
+		"sell":
+			if _preview != "sell":
+				_preview = "sell"
+				_mark(b)
+				Sfx.play("click")
+				_show_info("Kuleyi sat", "Onaylamak için tekrar dokun: +%d altın." % battle.sell_value(t))
+				return
+			battle.sell(t)
+			_close_menus()
+
+
+func _mark(b: MedalButton) -> void:
+	for o in _ring_btns:
+		o.set_selected(o == b)
+		if o.key in ["upgrade", "sell"]:
+			var ico := "ic_upgrade" if o.key == "upgrade" else "ic_sell"
+			if o.key == "upgrade" and battle.upgrade_cost(battle.spot_tower[_sel_spot]) < 0:
+				ico = "ic_lock"
+			o.icon_rect.texture = Atlas.ui("ic_check" if o == b else ico)
+
+
+func _stats_line(kind: String, lvl: int) -> String:
+	var td: Dictionary = battle.defs["towers"][kind]
+	match kind:
+		"barracks":
+			return "Asker canı %d  ·  hasar %d-%d  ·  menzil %d" % [td["soldier_hp"][lvl], td["soldier_dmg"][lvl][0],
+					td["soldier_dmg"][lvl][1], td["range"][lvl]]
+		_:
+			var dps := (float(td["dmg"][lvl][0]) + float(td["dmg"][lvl][1])) / 2.0 / float(td["rate"][lvl])
+			return "Hasar %d-%d  ·  saniyede %.1f  ·  menzil %d" % [td["dmg"][lvl][0], td["dmg"][lvl][1], dps,
+					td["range"][lvl]]
+
+
+func _show_tower_info(t: Battle.Tower, next: bool) -> void:
+	var td: Dictionary = battle.defs["towers"][t.kind]
+	var roman := ["I", "II", "III"]
+	if next and t.level < 2:
+		_show_info("%s %s  ·  %d altın" % [td["name"], roman[t.level + 1], battle.upgrade_cost(t)],
+				"Geliştir: " + _stats_line(t.kind, t.level + 1))
+	else:
+		_show_info("%s %s" % [td["name"], roman[t.level]], _stats_line(t.kind, t.level))
+
+
+func _select_hero(on: bool) -> void:
+	_hero_sel = on and battle.hero.alive
+	view.hero_selected = _hero_sel
+	if _hero_sel:
+		_close_menus()
+		Sfx.play("click")
+		_show_info(battle.defs["hero"]["name"], "Gitmesini istediğin yere dokun.")
+	elif _sel_spot < 0 and _aim == "":
+		_hide_info()
+
+
+func _set_aim(mode: String) -> void:
+	_aim = mode
+	view.aim_mode = mode if mode != "rally" else ""
+	if mode == "rally":
+		view.aim_mode = "rally"
+	if mode == "":
+		view.aim_pos = Vector2(-999, -999)
+		view.show_rally_for = null
+		if _sel_spot < 0 and not _hero_sel:
+			_hide_info()
+	btn_rain.set_selected(mode == "rain")
+	btn_reinf.set_selected(mode == "reinforce")
+
+
+# ---------------------------------------------------------------- HUD
+
+func _build_hud() -> void:
+	hud = CanvasLayer.new()
+	hud.layer = 5
+	add_child(hud)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UiTheme.make_theme()
+	hud.add_child(root)
+	# top-left resources
+	var top := PanelContainer.new()
+	top.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.88), UiTheme.BRONZE, 2, 8, 8))
+	top.position = Vector2(12, 10)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	top.add_child(row)
+	lbl_lives = _res(row, "ic_lives")
+	lbl_gold = _res(row, "ic_gold")
+	lbl_wave = _res(row, "ic_wave")
+	# top-right
+	btn_pause = MedalButton.new().setup("ic_pause", 64.0)
+	btn_pause.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_pause.position = Vector2(-76, 8)
+	btn_pause.tapped.connect(func(_b): _open_pause())
+	root.add_child(btn_pause)
+	btn_speed = MedalButton.new().setup("ic_speed1", 64.0)
+	btn_speed.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_speed.position = Vector2(-148, 8)
+	btn_speed.tapped.connect(func(_b): _toggle_speed())
+	root.add_child(btn_speed)
+	# bottom-left: hero and abilities
+	var bl := HBoxContainer.new()
+	bl.add_theme_constant_override("separation", 14)
+	bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bl.position = Vector2(14, -98)
+	bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bl)
+	btn_hero = MedalButton.new().setup("ic_hero", 76.0, "")
+	btn_hero.tapped.connect(func(_b): _select_hero(not _hero_sel))
+	bl.add_child(btn_hero)
+	btn_rain = MedalButton.new().setup("ic_rain", 76.0, "")
+	btn_rain.tapped.connect(func(_b): _ability("rain"))
+	bl.add_child(btn_rain)
+	btn_reinf = MedalButton.new().setup("ic_reinforce", 76.0, "")
+	btn_reinf.tapped.connect(func(_b): _ability("reinforce"))
+	bl.add_child(btn_reinf)
+	# info panel
+	info_panel = PanelContainer.new()
+	info_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.9), UiTheme.BRONZE, 2, 8, 12))
+	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_panel.custom_minimum_size = Vector2(560, 0)
+	info_panel.visible = false
+	root.add_child(info_panel)
+	var iv := VBoxContainer.new()
+	iv.add_theme_constant_override("separation", 2)
+	info_panel.add_child(iv)
+	info_title = UiTheme.label("", 24, UiTheme.GOLD, UiTheme.bold_font())
+	info_body = UiTheme.label("", 20, UiTheme.TEXT)
+	info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_body.custom_minimum_size = Vector2(532, 0)
+	iv.add_child(info_title)
+	iv.add_child(info_body)
+	# announcements
+	announce = UiTheme.outlined(UiTheme.title("", 46), 10)
+	announce.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	announce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	announce.position = Vector2(-400, 92)
+	announce.size = Vector2(800, 70)
+	announce.modulate.a = 0.0
+	announce.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(announce)
+	# rewarded ad: war funds before the first wave
+	funds_btn = Button.new()
+	funds_btn.text = "Savaş Hazinesi: +%d altın  (reklam)" % FUNDS
+	funds_btn.add_theme_font_size_override("font_size", 22)
+	funds_btn.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	funds_btn.position = Vector2(-190, 14)
+	funds_btn.size = Vector2(380, 52)
+	funds_btn.pressed.connect(_on_funds)
+	funds_btn.visible = AdService.can_show("war_funds")
+	root.add_child(funds_btn)
+	overlay = Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	root.add_child(overlay)
+	if level_n == 1 and Profile.battles == 0:
+		_show_info("Sınır boyu tehlikede!", "Boş bir inşa alanına dokunup ilk kuleni kur.")
+
+
+func _res(row: HBoxContainer, icon: String) -> Label:
+	var ic := TextureRect.new()
+	ic.texture = Atlas.ui(icon)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.custom_minimum_size = Vector2(36, 36)
+	row.add_child(ic)
+	var l := UiTheme.label("0", 28, UiTheme.TEXT, UiTheme.bold_font())
+	l.custom_minimum_size = Vector2(58, 0)
+	row.add_child(l)
+	return l
+
+
+func _refresh_hud() -> void:
+	if lbl_lives == null:
+		return
+	lbl_lives.text = str(battle.lives)
+	lbl_gold.text = str(battle.gold)
+	lbl_wave.text = "%d/%d" % [battle.wave, battle.total_waves()]
+	var ab: Dictionary = battle.defs["abilities"]
+	btn_rain.cooldown.value = battle.rain_cd / float(ab["rain"]["cooldown"]) if battle.rain_cd > 0 else 0.0
+	btn_reinf.cooldown.value = battle.reinforce_cd / float(ab["reinforce"]["cooldown"]) if battle.reinforce_cd > 0 else 0.0
+	btn_rain.caption.text = "" if battle.rain_cd <= 0 else str(ceili(battle.rain_cd))
+	btn_reinf.caption.text = "" if battle.reinforce_cd <= 0 else str(ceili(battle.reinforce_cd))
+	var h := battle.hero
+	if h.alive:
+		btn_hero.cooldown.value = 0.0
+		btn_hero.caption.text = "%d%%" % int(100.0 * h.hp / h.max_hp)
+	else:
+		btn_hero.cooldown.value = h.respawn_t / float(battle.defs["hero"]["respawn"])
+		btn_hero.caption.text = str(ceili(h.respawn_t))
+	btn_hero.set_selected(_hero_sel)
+	var can := battle.can_call_wave() and not finished
+	for b in _wave_btns:
+		b.visible = can
+		if can:
+			b.caption.text = "BAŞLAT" if battle.state == Battle.State.PREP else "+%d" % battle.early_bonus()
+			b.scale = Vector2.ONE * (1.0 + 0.06 * sin(view.time * 5.0))
+	if funds_btn.visible and battle.state != Battle.State.PREP:
+		funds_btn.visible = false
+	_update_ring()
+	var vs := get_viewport_rect().size
+	info_panel.position = Vector2(vs.x / 2 - info_panel.size.x / 2 + 90, vs.y - info_panel.size.y - 10)
+
+
+func _show_info(title_text: String, body: String) -> void:
+	info_title.text = title_text
+	info_body.text = body
+	info_panel.visible = true
+	info_panel.size = Vector2(560, 0)
+	info_panel.reset_size()
+
+
+func _hide_info() -> void:
+	if info_panel != null:
+		info_panel.visible = false
+
+
+func _build_wave_buttons() -> void:
+	for pi in battle.paths.size():
+		var pl := battle.paths[pi]
+		var pos := pl.pts[0]
+		for q in pl.pts:
+			if q.x >= 46.0:
+				pos = q
+				break
+		var dup := false
+		for b in _wave_btns:
+			if b.position.distance_to(pos - Vector2(36, 50)) < 40:
+				dup = true
+		if dup:
+			continue
+		var b := MedalButton.new().setup("ic_horn", 72.0, "BAŞLAT")
+		b.position = pos - Vector2(36, 50)
+		b.tapped.connect(func(_x): _call_wave())
+		world_ui.add_child(b)
+		_wave_btns.append(b)
+
+
+func _call_wave() -> void:
+	if battle.call_wave():
+		_close_menus()
+		if battle.wave == 1:
+			_hide_info()
+
+
+func _ability(id: String) -> void:
+	_close_menus()
+	_select_hero(false)
+	var ok := battle.can_rain() if id == "rain" else battle.can_reinforce()
+	if not ok:
+		Sfx.play("deny")
+		if battle.state == Battle.State.PREP:
+			_show_info("Henüz değil", "Yetenekler savaş başlayınca kullanılabilir.")
+		return
+	if _aim == id:
+		_set_aim("")
+		return
+	_set_aim(id)
+	Sfx.play("click")
+	var ab: Dictionary = battle.defs["abilities"][id]
+	_show_info(ab["name"], "Hedef bölgeye dokun." if id == "rain" else "Askerlerin ineceği yere dokun.")
+
+
+func _toggle_speed() -> void:
+	speed = 2 if speed == 1 else 1
+	btn_speed.icon_rect.texture = Atlas.ui("ic_speed2" if speed == 2 else "ic_speed1")
+	Sfx.play("click")
+
+
+func _on_wave(n: int, boss: bool) -> void:
+	var txt := "KARA BEY GELİYOR!" if boss else "DALGA %d / %d" % [n, battle.total_waves()]
+	announce.text = txt
+	announce.add_theme_color_override("font_color", Color("#ff5a45") if boss else UiTheme.GOLD)
+	var tw := create_tween()
+	announce.modulate.a = 0.0
+	tw.tween_property(announce, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(1.4 if not boss else 2.4)
+	tw.tween_property(announce, "modulate:a", 0.0, 0.5)
+	if n == 1 and level_n == 1 and Profile.battles == 0:
+		_show_info("Savaş başladı", "Komutanı seçip yola gönderebilir, yetenekleri sol alttan kullanabilirsin.")
+		get_tree().create_timer(6.0).timeout.connect(func(): if _sel_spot < 0 and _aim == "" and not _hero_sel: _hide_info())
+
+
+func _on_funds() -> void:
+	if battle.state != Battle.State.PREP:
+		return
+	AdService.show_rewarded("war_funds", func():
+		battle.gold += FUNDS
+		battle.events.append({"t": "gold", "a": FUNDS, "p": Vector2(640, 360)})
+		_handle_events())
+	funds_btn.visible = false
+
+
+# ---------------------------------------------------------------- overlays
+
+func _dim() -> ColorRect:
+	for c in overlay.get_children():
+		c.queue_free()
+	var d := ColorRect.new()
+	d.color = Color(0, 0, 0, 0.55)
+	d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	d.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(d)
+	return d
+
+
+func _panel(title_text: String, color := UiTheme.GOLD) -> VBoxContainer:
+	var d := _dim()
+	var p := PanelContainer.new()
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.custom_minimum_size = Vector2(520, 0)
+	d.add_child(p)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	var t := UiTheme.title(title_text, 54, color)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	p.resized.connect(func(): p.position = (get_viewport_rect().size - p.size) / 2)
+	return v
+
+
+func _btn(v: Container, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(360, 64)
+	b.pressed.connect(func():
+		Sfx.play("click")
+		cb.call())
+	v.add_child(b)
+	return b
+
+
+func _open_pause() -> void:
+	if finished:
+		return
+	Sfx.play("click")
+	get_tree().paused = true
+	var v := _panel("DURAKLATILDI")
+	_btn(v, "Devam Et", _close_pause)
+	var mus := _btn(v, "", func(): pass)
+	var snd := _btn(v, "", func(): pass)
+	var upd := func():
+		mus.text = "Müzik: " + ("Açık" if Profile.music_on else "Kapalı")
+		snd.text = "Ses efektleri: " + ("Açık" if Profile.sfx_on else "Kapalı")
+	upd.call()
+	mus.pressed.connect(func():
+		Profile.music_on = not Profile.music_on
+		Profile.save()
+		Sfx.refresh_music()
+		upd.call())
+	snd.pressed.connect(func():
+		Profile.sfx_on = not Profile.sfx_on
+		Profile.save()
+		upd.call())
+	_btn(v, "Yeniden Başlat", func():
+		get_tree().paused = false
+		exit_requested.emit("retry"))
+	_btn(v, "Haritaya Dön", func():
+		get_tree().paused = false
+		exit_requested.emit("map"))
+
+
+func _close_pause() -> void:
+	get_tree().paused = false
+	for c in overlay.get_children():
+		c.queue_free()
+
+
+func _on_won() -> void:
+	finished = true
+	_close_menus()
+	var s := battle.stars()
+	Profile.record_result(level_n, s)
+	Analytics.log_event("battle_won", {"level": level_n, "stars": s, "lives": battle.lives})
+	Sfx.music("")
+	Sfx.play("victory")
+	await get_tree().create_timer(1.2).timeout
+	var v := _panel("ZAFER")
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var stars_ui: Array[TextureRect] = []
+	for i in 3:
+		var st := TextureRect.new()
+		st.texture = Atlas.ui("ic_star_empty")
+		st.custom_minimum_size = Vector2(86, 86)
+		st.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		st.pivot_offset = Vector2(43, 43)
+		row.add_child(st)
+		stars_ui.append(st)
+	var info := UiTheme.label("Kale ayakta: %d can  ·  %d düşman yenildi" % [battle.lives, battle.kills], 24)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	if level_n < GameData.LEVEL_COUNT:
+		_btn(v, "Sefere Devam", func(): exit_requested.emit("map"))
+	else:
+		_btn(v, "Haritaya Dön", func(): exit_requested.emit("map"))
+	_btn(v, "Tekrar Oyna", func(): exit_requested.emit("retry"))
+	for i in s:
+		await get_tree().create_timer(0.35).timeout
+		if not is_instance_valid(stars_ui[i]):
+			return
+		stars_ui[i].texture = Atlas.ui("ic_star")
+		stars_ui[i].scale = Vector2.ONE * 1.6
+		create_tween().tween_property(stars_ui[i], "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK)
+		Sfx.play("star")
+
+
+func _on_lost() -> void:
+	finished = true
+	_close_menus()
+	Analytics.log_event("battle_lost", {"level": level_n, "wave": battle.wave})
+	Sfx.music("")
+	Sfx.play("defeat")
+	await get_tree().create_timer(1.0).timeout
+	var v := _panel("KALE DÜŞTÜ", Color("#e0554a"))
+	var info := UiTheme.label("Dalga %d / %d" % [battle.wave, battle.total_waves()], 24)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	if not battle.second_chance_used and AdService.can_show("second_chance"):
+		var b := _btn(v, "İkinci Şans: +%d can  (reklam)" % int(battle.defs["rules"]["second_chance_lives"]),
+				_second_chance)
+		b.add_theme_color_override("font_color", UiTheme.GOLD)
+	_btn(v, "Tekrar Dene", func(): exit_requested.emit("retry"))
+	_btn(v, "Haritaya Dön", func(): exit_requested.emit("map"))
+
+
+func _second_chance() -> void:
+	AdService.show_rewarded("second_chance", func():
+		if battle.use_second_chance():
+			finished = false
+			for c in overlay.get_children():
+				c.queue_free()
+			Sfx.music("music_battle")
+			_handle_events())
+
+
+func _exit_tree() -> void:
+	get_tree().paused = false

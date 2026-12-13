@@ -1,0 +1,74 @@
+{
+ "towers": {
+  "archer": {
+   "name": "Okçu Kulesi", "desc": "Hızlı ok atar. Uçanları da vurur.",
+   "dtype": "phys", "air": true,
+   "cost": [70, 110, 160],
+   "dmg": [[4, 6], [7, 11], [12, 18]],
+   "rate": [0.8, 0.7, 0.6],
+   "range": [140, 152, 168],
+   "proj_speed": 620
+  },
+  "barracks": {
+   "name": "Kışla", "desc": "3 asker yolu keser. Toplanma yeri seçilebilir.",
+   "dtype": "phys", "air": false,
+   "cost": [70, 110, 160],
+   "range": [120, 128, 140],
+   "soldiers": 3,
+   "soldier_hp": [50, 90, 150],
+   "soldier_dmg": [[1, 3], [3, 5], [6, 9]],
+   "soldier_armor": [0.0, 0.15, 0.3],
+   "soldier_rate": 1.0,
+   "respawn": 10.0
+  },
+  "mage": {
+   "name": "Büyücü Kulesi", "desc": "Zırhı deler. Yavaş ama sert vurur.",
+   "dtype": "magic", "air": true,
+   "cost": [100, 160, 240],
+   "dmg": [[9, 17], [20, 36], [38, 66]],
+   "rate": [1.5, 1.5, 1.45],
+   "range": [128, 136, 148],
+   "proj_speed": 460
+  },
+  "catapult": {
+   "name": "Mancınık", "desc": "Alan hasarı verir. Uçanları vuramaz.",
+   "dtype": "phys", "air": false,
+   "cost": [125, 190, 270],
+   "dmg": [[8, 15], [17, 29], [30, 48]],
+   "rate": [3.0, 3.0, 2.9],
+   "range": [160, 168, 182],
+   "splash": [52, 56, 62],
+   "flight": 1.0
+  }
+ },
+ "enemies": {
+  "bandit":  {"name": "Haydut",       "hp": 34,   "speed": 38, "armor": 0.0,  "mres": 0.0, "dmg": [1, 4],   "rate": 1.0, "gold": 8,   "lives": 1,  "size": 1.0},
+  "wolf":    {"name": "Bozkır Kurdu", "hp": 24,   "speed": 72, "armor": 0.0,  "mres": 0.0, "dmg": [1, 3],   "rate": 0.8, "gold": 6,   "lives": 1,  "size": 0.9},
+  "shield":  {"name": "Kalkanlı",     "hp": 95,   "speed": 30, "armor": 0.55, "mres": 0.0, "dmg": [3, 6],   "rate": 1.0, "gold": 16,  "lives": 1,  "size": 1.05},
+  "shaman":  {"name": "Kam",          "hp": 75,   "speed": 34, "armor": 0.0,  "mres": 0.6, "dmg": [2, 4],   "rate": 1.0, "gold": 16,  "lives": 1,  "size": 1.0, "heal": 22, "heal_every": 6.0, "heal_radius": 80},
+  "crow":    {"name": "Kuzgun",       "hp": 40,   "speed": 52, "armor": 0.0,  "mres": 0.0, "dmg": [0, 0],   "rate": 1.0, "gold": 10,   "lives": 1,  "size": 1.0, "flying": true},
+  "ogre":    {"name": "Dağ Devi",     "hp": 460,  "speed": 24, "armor": 0.25, "mres": 0.0, "dmg": [14, 24], "rate": 1.5, "gold": 45,  "lives": 3,  "size": 1.5},
+  "warlord": {"name": "Kara Bey",     "hp": 3200, "speed": 19, "armor": 0.4,  "mres": 0.25,"dmg": [38, 58], "rate": 1.6, "gold": 300, "lives": 20, "size": 2.0, "boss": true}
+ },
+ "hero": {
+  "name": "Komutan Alp", "hp": 280, "dmg": [11, 17], "rate": 0.9, "armor": 0.35,
+  "speed": 95, "regen": 7.0, "respawn": 14.0, "engage": 72
+ },
+ "abilities": {
+  "rain": {"name": "Ok Yağmuru", "cooldown": 45.0, "start_cd": 8.0, "arrows": 18, "radius": 72, "dmg": [12, 22], "hit_radius": 24},
+  "reinforce": {"name": "Takviye", "cooldown": 22.0, "start_cd": 4.0, "count": 2, "hp": 60, "dmg": [2, 5], "armor": 0.1, "life": 18.0}
+ },
+ "rules": {
+  "sell_refund": 0.6,
+  "early_bonus_per_sec": 1.0,
+  "stars_lives": [18, 8],
+  "second_chance_lives": 10
+ },
+ "upgrades": {
+  "sharp_arrows": {"name": "Keskin Oklar",   "desc": "Okçu hasarı +%15",          "cost": 2},
+  "iron_mail":    {"name": "Demir Zırh",     "desc": "Asker canı +%25",           "cost": 2},
+  "fire_stone":   {"name": "Ateş Taşı",      "desc": "Mancınık alanı +%20",       "cost": 2},
+  "wise_seal":    {"name": "Bilge Mühür",    "desc": "Büyücü hasarı +%15",        "cost": 2},
+  "war_chest":    {"name": "Savaş Sandığı",  "desc": "Her savaşa +50 altın",      "cost": 1}
+ }
+}

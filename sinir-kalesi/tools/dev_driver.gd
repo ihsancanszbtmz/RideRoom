@@ -1,0 +1,259 @@
+extends Node
+## Development driver (never shipped): --selftest, --capture=DIR, --perf.
+
+var main: Node
+var fails := 0
+var checks := 0
+
+
+func _ready() -> void:
+	main = get_parent()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--capture"):
+			var dir := a.get_slice("=", 1) if a.contains("=") else "user://shots"
+			await _capture(dir)
+		elif a == "--selftest":
+			await _selftest()
+		elif a == "--perf":
+			await _perf()
+	get_tree().quit(1 if fails > 0 else 0)
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec, true, false, true).timeout
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _shot(dir: String, name: String) -> void:
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(dir)
+	img.save_png(dir.path_join(name + ".png"))
+	print("shot ", name)
+
+
+func check(cond: bool, msg: String) -> void:
+	checks += 1
+	if not cond:
+		fails += 1
+		print("  FAIL ", msg)
+	else:
+		print("  ok   ", msg)
+
+
+func _click(p: Vector2) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = p
+	e.global_position = p
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _frames(1)
+	var r := e.duplicate()
+	r.pressed = false
+	Input.parse_input_event(r)
+	await _frames(2)
+
+
+func _press(c: Control) -> void:
+	await _click(c.get_global_rect().get_center())
+
+
+## Fast-forward the running battle with the bot for `secs` simulated seconds.
+func _ff(bs: BattleScreen, secs: float, with_bot := true) -> void:
+	if with_bot and bs.bot == null:
+		bs.bot = BattleBot.new(bs.battle)
+	var t := 0.0
+	while t < secs and not bs.finished:
+		for i in 60:
+			if bs.bot != null:
+				bs.bot.update(Battle.DT)
+			bs.battle.step()
+			bs._handle_events()
+			t += Battle.DT
+			if bs.finished:
+				break
+		await _frames(1)
+
+
+func _capture(dir: String) -> void:
+	Profile.wipe()
+	Profile.stars = {"1": 3, "2": 2}
+	await _wait(0.6)
+	await _shot(dir, "01_menu")
+	main.show_campaign()
+	await _wait(0.6)
+	await _shot(dir, "02_campaign")
+	main.start_battle(2)
+	await _wait(0.4)
+	var bs: BattleScreen = main.battle()
+	await _shot(dir, "03_prep")
+	await _ff(bs, 95.0)
+	bs.bot = null
+	await _wait(0.3)
+	await _shot(dir, "04_battle")
+	# open build menu on a free spot
+	for i in bs.battle.spots.size():
+		if bs.battle.spot_tower[i] == null:
+			bs.tap_world(bs.battle.spots[i])
+			break
+	await _wait(0.4)
+	await _shot(dir, "05_build_menu")
+	bs._close_menus()
+	for t in bs.battle.towers:
+		if t.kind == "barracks":
+			bs.tap_world(t.pos)
+			break
+	await _wait(0.4)
+	await _shot(dir, "06_tower_menu")
+	bs._close_menus()
+	main.start_battle(3)
+	await _wait(0.3)
+	bs = main.battle()
+	await _ff(bs, 520.0)
+	bs.bot = null
+	await _wait(0.2)
+	await _shot(dir, "07_boss")
+	await _ff(bs, 400.0)
+	await _wait(3.0)
+	await _shot(dir, "08_result")
+
+
+func _selftest() -> void:
+	print("SELFTEST")
+	Profile.wipe()
+	AdService.mock_seconds = 0.3
+	await _wait(0.3)
+	var play: Button = main.find_child("*", true, false) as Button
+	# menu -> campaign
+	main.show_campaign()
+	await _wait(0.5)
+	var p1: Button = main.find_child("Play1", true, false)
+	check(p1 != null, "campaign shows level 1")
+	check(main.find_child("Play2", true, false) == null, "level 2 locked")
+	await _press(p1)
+	await _wait(0.3)
+	var bs: BattleScreen = main.battle()
+	check(bs != null, "battle started")
+	var b := bs.battle
+	var g0 := b.gold
+	# tap spot -> ring -> tap archer twice
+	var sp := b.spots[2] + bs._offset
+	await _click(sp)
+	await _wait(0.3)
+	check(bs._ring != null and bs._ring_btns.size() == 4, "build ring opens")
+	var archer_btn: MedalButton = bs._ring_btns[0]
+	await _press(archer_btn)
+	await _wait(0.1)
+	check(b.towers.is_empty() and bs._preview == "archer", "first tap previews")
+	await _press(archer_btn)
+	await _wait(0.1)
+	check(b.towers.size() == 1 and b.gold == g0 - 70, "second tap builds archer")
+	# upgrade via tower ring
+	b.gold += 500
+	await _click(b.spots[2] + bs._offset + Vector2(0, -30))
+	await _wait(0.3)
+	var up: MedalButton = null
+	for x in bs._ring_btns:
+		if x.key == "upgrade":
+			up = x
+	check(up != null, "tower ring has upgrade")
+	if up != null:
+		await _press(up)
+		await _press(up)
+		check(b.towers[0].level == 1, "upgrade works")
+	# wave call
+	await _press(bs._wave_btns[0])
+	check(b.state == Battle.State.RUNNING, "wave started from horn button")
+	# pause
+	await _press(bs.btn_pause)
+	check(get_tree().paused, "pause")
+	bs._close_pause()
+	await _frames(2)
+	check(not get_tree().paused, "resume")
+	# hero move
+	await _click(b.hero.pos + bs._offset + Vector2(0, -20))
+	check(bs._hero_sel, "hero selected")
+	var dest := Vector2(400, 300)
+	await _click(dest + bs._offset)
+	check(b.hero.home.distance_to(dest) < 1.0, "hero ordered to move")
+	# ability needs running battle
+	await _ff(bs, 12.0, false)
+	await _press(bs.btn_rain)
+	check(bs._aim == "rain", "rain aiming")
+	await _click(Vector2(500, 300) + bs._offset)
+	check(b.rain_cd > 0.0, "rain cast")
+	# play out with bot
+	var played0 := Sfx.played
+	await _ff(bs, 900.0)
+	check(b.state == Battle.State.WON, "bot wins level 1 in the real scene")
+	check(Sfx.played > played0 + 20, "sounds played (%d)" % (Sfx.played - played0))
+	await _wait(3.0)
+	check(Profile.level_stars(1) > 0, "stars saved")
+	check(Profile.level_unlocked(2), "level 2 unlocked")
+	# defeat + second chance
+	main.start_battle(2)
+	await _wait(0.2)
+	bs = main.battle()
+	bs.battle.call_wave()
+	bs.battle.lives = 1
+	await _ff(bs, 120.0, false)
+	check(bs.battle.state == Battle.State.LOST, "defeat")
+	await _wait(1.5)
+	bs._second_chance()
+	await _wait(1.0)
+	check(bs.battle.state == Battle.State.RUNNING and bs.battle.lives == 10, "second chance via rewarded ad")
+	main.show_upgrades()
+	await _wait(0.3)
+	check(Profile.free_stars() == Profile.total_stars(), "upgrade screen")
+	print("SELFTEST %d checks, %d failed" % [checks, fails])
+
+
+func _perf() -> void:
+	main.start_battle(3)
+	await _wait(0.3)
+	var bs: BattleScreen = main.battle()
+	var b := bs.battle
+	b.gold = 99999
+	for i in b.spots.size():
+		var t := b.build(i, ["archer", "barracks", "mage", "catapult"][i % 4])
+		b.upgrade(t)
+		b.upgrade(t)
+	b.call_wave()
+	for i in 140:
+		var e := b._spawn(["bandit", "wolf", "shield", "shaman", "crow", "ogre"][i % 6], 0)
+		e.dist = 100.0 + i * 12.0
+		b._place_enemy(e)
+	await _wait(1.0)
+	var frames := 0
+	var t0 := Time.get_ticks_usec()
+	var dc := 0.0
+	var prim := 0.0
+	var worst := 0.0
+	var last := t0
+	while Time.get_ticks_usec() - t0 < 4_000_000:
+		await get_tree().process_frame
+		frames += 1
+		var now := Time.get_ticks_usec()
+		worst = maxf(worst, (now - last) / 1000.0)
+		last = now
+		dc += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		prim += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var secs := (Time.get_ticks_usec() - t0) / 1e6
+	var ts := Time.get_ticks_usec()
+	for i in 120:
+		b.step()
+		b.events.clear()
+	var step_ms := (Time.get_ticks_usec() - ts) / 1000.0 / 120.0
+	print("PERF sim step=%.3fms (x2 speed at 60fps = %.2fms/frame)" % [step_ms, step_ms * 2])
+	print("PERF enemies=%d units=%d towers=%d fps=%.1f draw_calls=%.0f primitives=%.0f worst_frame=%.1fms process=%.2fms" % [
+		b.enemies.size(), b.units.size(), b.towers.size(), frames / secs, dc / frames, prim / frames, worst,
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])

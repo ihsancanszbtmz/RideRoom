@@ -1,0 +1,320 @@
+"""Drawing helpers for the baked art (sprites and maps).
+
+Everything is drawn large (supersampled) and reduced, which gives clean
+anti-aliasing. The look aims at muted, painted-miniature realism: low
+saturation earth tones, light from the upper left, soft cast shadows,
+thin dark edges in the shape's own hue (never pure black cartoon lines).
+"""
+import math
+import random
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageChops
+
+LIGHT = (-0.55, -0.83)  # light comes from upper-left
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t):
+    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+
+
+INK = (34, 22, 16)       # bold outline colour
+CEL = True               # banded (cel) shading instead of smooth gradients
+OUTLINE = 1.15           # silhouette outline width in display px
+
+
+def shade(c, f):
+    """f<1 darker (saturated, slightly cool shadow), f>1 lighter (warm light)."""
+    if f < 1:
+        r, g, b = c
+        return (int(r * f * 0.92), int(g * f * 0.97), int(min(255, b * f * 1.08 + 6 * (1 - f))))
+    warm = (255, 248, 215)
+    return mix(c, warm, min(1.0, (f - 1) * 1.2))
+
+
+def _band(t):
+    """Posterise a 0..1 light ramp into lit / base / shadow bands."""
+    if not CEL:
+        return t
+    return np.where(t < 0.3, 0.0, np.where(t < 0.68, 0.45, 1.0)) * 0.85 + t * 0.15
+
+
+def rgba(c, a=255):
+    return (c[0], c[1], c[2], a)
+
+
+class Canvas:
+    """A supersampled RGBA drawing surface with a local coordinate system.
+
+    Coordinates are in display pixels relative to `origin` (in display px of
+    the final image); `ss` is the supersampling factor and `out_scale` the
+    final pixels per display pixel.
+    """
+
+    def __init__(self, w, h, origin, out_scale=2, ss=4):
+        self.w, self.h = w, h
+        self.ox, self.oy = origin
+        self.k = out_scale * ss
+        self.out_scale = out_scale
+        self.ss = ss
+        self.img = Image.new("RGBA", (int(w * self.k), int(h * self.k)), (0, 0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+
+    # coordinate transform
+    def P(self, x, y):
+        return ((x + self.ox) * self.k, (y + self.oy) * self.k)
+
+    def pts(self, pts):
+        return [self.P(x, y) for x, y in pts]
+
+    def poly(self, pts, fill, edge=None, ew=0.5):
+        q = self.pts(pts)
+        self.d.polygon(q, fill=rgba(fill) if len(fill) == 3 else fill)
+        if edge is not None:
+            self.d.line(q + [q[0]], fill=rgba(edge) if len(edge) == 3 else edge,
+                        width=max(1, int(ew * self.k)), joint="curve")
+
+    def ellipse(self, cx, cy, rx, ry, fill, edge=None, ew=0.5):
+        a = self.P(cx - rx, cy - ry)
+        b = self.P(cx + rx, cy + ry)
+        self.d.ellipse([a, b], fill=None if fill is None else (rgba(fill) if len(fill) == 3 else fill),
+                       outline=(rgba(edge) if edge and len(edge) == 3 else edge),
+                       width=max(1, int(ew * self.k)) if edge else 0)
+
+    def line(self, pts, col, w):
+        q = self.pts(pts)
+        c = rgba(col) if len(col) == 3 else col
+        self.d.line(q, fill=c, width=max(1, int(w * self.k)), joint="curve")
+        r = w * self.k / 2
+        for x, y in (q[0], q[-1]):
+            self.d.ellipse([x - r, y - r, x + r, y + r], fill=c)
+
+    def shaded_poly(self, pts, base, edge=True, dark=0.62, light=1.18, ew=0.45):
+        """Polygon with a lit-from-upper-left gradient and a same-hue edge."""
+        q = self.pts(pts)
+        xs = [p[0] for p in q]
+        ys = [p[1] for p in q]
+        x0, y0, x1, y1 = int(min(xs)) - 1, int(min(ys)) - 1, int(max(xs)) + 2, int(max(ys)) + 2
+        w, h = max(1, x1 - x0), max(1, y1 - y0)
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in q], fill=255)
+        gx = np.linspace(-1, 1, w)[None, :]
+        gy = np.linspace(-1, 1, h)[:, None]
+        t = _band(np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1))  # 0 lit, 1 dark
+        lo = np.array(shade(base, light), dtype=np.float32)
+        hi = np.array(shade(base, dark), dtype=np.float32)
+        arr = lo[None, None, :] * (1 - t[..., None]) + hi[None, None, :] * t[..., None]
+        tile = Image.fromarray(np.dstack([arr.astype(np.uint8), np.array(mask)]), "RGBA")
+        self.img.alpha_composite(tile, (x0, y0))
+        if edge:
+            ec = mix(shade(base, 0.4), INK, 0.6)
+            self.d.line(q + [q[0]], fill=rgba(ec, 240), width=max(1, int(ew * 1.4 * self.k)), joint="curve")
+
+    def shaded_ellipse(self, cx, cy, rx, ry, base, edge=True, dark=0.6, light=1.22, ew=0.45):
+        n = 28
+        pts = [(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in
+               [i * 2 * math.pi / n for i in range(n)]]
+        self.shaded_poly(pts, base, edge, dark, light, ew)
+
+    def result(self, outline=None):
+        """Reduce to the output scale, adding a bold silhouette outline."""
+        ow = OUTLINE if outline is None else outline
+        img = self.img
+        under = getattr(self, "under", None)
+        if ow > 0:
+            px = int(ow * self.k)
+            a = img.getchannel("A").point(lambda v: 255 if v > 60 else 0)
+            grown = a.filter(ImageFilter.GaussianBlur(px * 0.5)).point(lambda v: 255 if v > 6 else 0)
+            back = Image.new("RGBA", img.size, rgba(INK))
+            back.putalpha(grown)
+            back.alpha_composite(img)
+            img = back
+        if under is not None:
+            u = under.copy()
+            u.alpha_composite(img)
+            img = u
+        if getattr(self, "fx", None) is not None:
+            img = img.copy()
+            img.alpha_composite(self.fx)
+        return img.reduce(self.ss)
+
+
+def limb(c, a, b, w, col, dark=0.7):
+    """A tapered limb from a to b drawn as a shaded capsule."""
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    L = math.hypot(dx, dy) or 1
+    nx, ny = -dy / L * w / 2, dx / L * w / 2
+    nx2, ny2 = nx * 0.8, ny * 0.8
+    c.shaded_poly([(ax + nx, ay + ny), (bx + nx2, by + ny2), (bx - nx2, by - ny2), (ax - nx, ay - ny)],
+                  col, dark=dark)
+    c.shaded_ellipse(bx, by, w * 0.42, w * 0.42, col, edge=False, dark=dark)
+    c.shaded_ellipse(ax, ay, w * 0.5, w * 0.5, col, edge=False, dark=dark)
+
+
+def soft_shadow(size_wh, cx, cy, rx, ry, alpha=110, blur=3):
+    im = Image.new("RGBA", size_wh, (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(10, 8, 6, alpha))
+    return im.filter(ImageFilter.GaussianBlur(blur))
+
+
+# ---------------------------------------------------------------- noise
+
+def value_noise(w, h, cell, seed, octaves=4, persistence=0.5):
+    rnd = np.random.default_rng(seed)
+    out = np.zeros((h, w), np.float32)
+    amp, tot = 1.0, 0.0
+    c = cell
+    for _ in range(octaves):
+        gw, gh = max(2, int(w / c) + 2), max(2, int(h / c) + 2)
+        g = (rnd.random((gh, gw)) * 255).astype(np.uint8)
+        layer = np.asarray(Image.fromarray(g, "L").resize((int(gw * c), int(gh * c)), Image.BICUBIC),
+                           np.float32)[:h, :w] / 255.0
+        out += layer * amp
+        tot += amp
+        amp *= persistence
+        c = max(2, c / 2)
+    return out / tot
+
+
+def dist_field(w, h, polyline, scale=1.0):
+    """Distance (in output pixels) from each pixel to a polyline given in output px."""
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    best = np.full((h, w), 1e9, np.float32)
+    for i in range(len(polyline) - 1):
+        ax, ay = polyline[i]
+        bx, by = polyline[i + 1]
+        # skip segments far away from the image
+        if max(ax, bx) < -400 or min(ax, bx) > w + 400:
+            continue
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        if l2 == 0:
+            continue
+        t = np.clip(((xs - ax) * dx + (ys - ay) * dy) / l2, 0, 1)
+        d = np.hypot(xs - (ax + dx * t), ys - (ay + dy * t))
+        np.minimum(best, d, out=best)
+    return best
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+# ---------------------------------------------------------------- materials
+
+def pattern(kind, w, h, base, seed=1, unit=1.0):
+    """Material texture (RGBA image w x h px). `unit` = px per display px."""
+    r = random.Random(seed)
+    im = Image.new("RGBA", (max(1, int(w)), max(1, int(h))), rgba(shade(base, 0.5)))
+    d = ImageDraw.Draw(im)
+    u = unit
+    if kind == "stone":
+        bw, bh = 7 * u, 4 * u
+        y, row = 0.0, 0
+        while y < h:
+            x = -r.uniform(0, bw) if row % 2 else -bw * 0.5
+            while x < w:
+                ww = bw * r.uniform(0.7, 1.35)
+                col = shade(base, r.uniform(0.8, 1.12))
+                d.rectangle([x + 0.5 * u, y + 0.5 * u, x + ww - 0.5 * u, y + bh - 0.5 * u], fill=rgba(col))
+                d.line([x + 0.5 * u, y + 0.6 * u, x + ww - 0.8 * u, y + 0.6 * u], fill=rgba(shade(col, 1.12)),
+                       width=max(1, int(0.35 * u)))
+                x += ww
+            y += bh
+            row += 1
+    elif kind in ("wood", "plank"):
+        bw = (3.2 if kind == "wood" else 4.5) * u
+        x = 0.0
+        while x < w:
+            col = shade(base, r.uniform(0.82, 1.12))
+            d.rectangle([x, 0, x + bw - 0.4 * u, h], fill=rgba(col))
+            for _ in range(int(h / (3 * u)) + 1):
+                gy = r.uniform(0, h)
+                d.line([x + r.uniform(0.3, bw - 0.6 * u), gy, x + r.uniform(0.3, bw - 0.6 * u), gy + r.uniform(2, 6) * u],
+                       fill=rgba(shade(col, 0.75), 150), width=max(1, int(0.25 * u)))
+            x += bw
+    elif kind == "thatch":
+        for _ in range(int(w * h / (u * u * 1.2))):
+            x, y = r.uniform(0, w), r.uniform(0, h)
+            col = shade(base, r.uniform(0.7, 1.2))
+            d.line([x, y, x + r.uniform(-0.6, 0.6) * u, y + r.uniform(2, 4) * u], fill=rgba(col), width=max(1, int(0.5 * u)))
+    elif kind == "slate":
+        bw, bh = 4 * u, 2.6 * u
+        y, row = 0.0, 0
+        while y < h:
+            x = -bw * 0.5 * (row % 2)
+            while x < w:
+                col = shade(base, r.uniform(0.82, 1.15))
+                d.rectangle([x + 0.3 * u, y, x + bw - 0.3 * u, y + bh - 0.4 * u], fill=rgba(col))
+                x += bw
+            y += bh
+            row += 1
+    elif kind == "cloth":
+        d.rectangle([0, 0, w, h], fill=rgba(base))
+        for _ in range(int(w / (2 * u)) + 1):
+            x = r.uniform(0, w)
+            d.line([x, 0, x + r.uniform(-2, 2) * u, h], fill=rgba(shade(base, 0.85), 90), width=max(1, int(0.5 * u)))
+    elif kind == "mail":
+        d.rectangle([0, 0, w, h], fill=rgba(shade(base, 0.7)))
+        s = 1.1 * u
+        y = 0.0
+        row = 0
+        while y < h:
+            x = (s / 2) * (row % 2)
+            while x < w:
+                d.ellipse([x, y, x + s, y + s], outline=rgba(shade(base, 1.2)), width=max(1, int(0.3 * u)))
+                x += s
+            y += s * 0.75
+            row += 1
+    return im
+
+
+def tex_poly(c, pts, kind, base, seed=1, dark=0.6, light=1.15, edge=True, ew=0.45):
+    """Textured polygon on a Canvas with the same light gradient as shaded_poly."""
+    q = c.pts(pts)
+    xs = [p[0] for p in q]
+    ys = [p[1] for p in q]
+    x0, y0, x1, y1 = int(min(xs)) - 1, int(min(ys)) - 1, int(max(xs)) + 2, int(max(ys)) + 2
+    w, h = max(1, x1 - x0), max(1, y1 - y0)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in q], fill=255)
+    tex = pattern(kind, w, h, base, seed, c.k)
+    arr = np.asarray(tex, np.float32)
+    gx = np.linspace(-1, 1, w)[None, :]
+    gy = np.linspace(-1, 1, h)[:, None]
+    t = _band(np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1))
+    f = light + (dark - light) * t
+    rgb_ = arr[..., :3] * f[..., None]
+    out = np.dstack([np.clip(rgb_, 0, 255), np.asarray(mask, np.float32)]).astype(np.uint8)
+    c.img.alpha_composite(Image.fromarray(out, "RGBA"), (x0, y0))
+    if edge:
+        c.d.line(q + [q[0]], fill=rgba(mix(shade(base, 0.4), INK, 0.6), 240), width=max(1, int(ew * 1.4 * c.k)),
+                 joint="curve")
+
+
+def glow(c, cx, cy, r, col, alpha=180):
+    """Soft radial glow (normal blending, bright core)."""
+    size = int(r * 2 * c.k) + 4
+    ys, xs = np.mgrid[0:size, 0:size].astype(np.float32)
+    d = np.hypot(xs - size / 2, ys - size / 2) / (size / 2)
+    a = np.clip(1 - d, 0, 1) ** 2 * alpha
+    arr = np.zeros((size, size, 4), np.float32)
+    arr[..., 0], arr[..., 1], arr[..., 2] = col
+    core = np.clip(1 - d * 2.2, 0, 1)
+    for i in range(3):
+        arr[..., i] = arr[..., i] * (1 - core) + 255 * core
+    arr[..., 3] = a
+    im = Image.fromarray(arr.astype(np.uint8), "RGBA")
+    px, py = c.P(cx, cy)
+    # glows live on a separate layer so the silhouette outline ignores them
+    if getattr(c, "fx", None) is None:
+        c.fx = Image.new("RGBA", c.img.size, (0, 0, 0, 0))
+    c.fx.alpha_composite(im, (int(px - size / 2), int(py - size / 2)))
