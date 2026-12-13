@@ -36,6 +36,7 @@ func _ready() -> void:
 	_build()
 	Game.merged.connect(_on_merged)
 	Game.offline_ready.connect(_show_offline_popup)
+	Game.reset_done.connect(_close_all_modals)
 	conveyor.delivered.connect(_on_delivered)
 	workbench.fx_request.connect(_on_fx_request)
 	_shown_coins = Game.model.coins
@@ -396,6 +397,12 @@ func _modal(width: float = 600) -> VBoxContainer:
 	panel.scale = Vector2(0.85, 0.85)
 	create_tween().tween_property(panel, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	return v
+
+
+func _close_all_modals() -> void:
+	for child in popup_layer.get_children():
+		child.queue_free()
+	_offline_popup = null
 
 
 func _close_modal(node: Control) -> void:

@@ -52,7 +52,7 @@ xvfb-run -a godot --path . --rendering-driver opengl3 --resolution 720x1280 -- -
    `GODOT_ANDROID_KEYSTORE_DEBUG_PATH`, `GODOT_ANDROID_KEYSTORE_DEBUG_USER`, `GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD`
 4. `godot --headless --path . --install-android-build-template --export-debug "Android" build/kurmali-atolye-debug.apk`
 
-Gradle derlemesi açık (AdMob eklentisi için gerekli). Yayın (release) imzası ve AAB ayarı Aşama 9'da yapılacak.
+Gradle derlemesi açık (AdMob eklentisi için gerekli). AdMob'un Android/iOS ikilileri depoda tutulmaz; eklenti, proje editörde veya `--headless` ile ilk açıldığında Godot sürümüne uygun ikilileri kendisi indirir (`addons/admob/android/bin`). Yayın (release) imzası ve AAB ayarı Aşama 9'da yapılacak.
 **Paket adı `com.kurmaliatolye.prototype` geçicidir**; Play Console'a yüklemeden önce kalıcı ad seçilmeli (sonradan değiştirilemez).
 
 ## Yayından önce yapılacaklar (bilinçli olarak eksik)
