@@ -662,6 +662,14 @@ def _load_stone(x, y, c, r=3.4, col=rgb("#8a857c")):
     c.shaded_ellipse(x, y, r, r * 0.92, col, dark=0.4, light=1.3)
 
 
+def _cluster(draw_one, x, y, n, r):
+    """n projectiles heaped in one sling/bucket: what is loaded is what flies."""
+    offs = {1: [(0, 0)], 2: [(-0.75, 0.1), (0.75, 0.1)],
+            3: [(-0.85, 0.25), (0.85, 0.25), (0, -0.75)]}[n]
+    for ox, oy in offs:
+        draw_one(x + ox * r, y + oy * r)
+
+
 def _trebuchet(c, fired, wood, counter, sling_load, base_col=STONE_D, iron=False):
     cube(c, -36, 36, 2, 10, 12, "stone", base_col, 3, "stone", shade(STONE, 0.95))
     base_y = -18
@@ -692,6 +700,9 @@ def _trebuchet(c, fired, wood, counter, sling_load, base_col=STONE_D, iron=False
         c.line([long_end, (long_end[0] + 7, long_end[1] - 7)], rgb("#9b8a66"), 0.6)
 
 
+SHOTS = [1, 2, 3]   # must match data/defs.json towers.catapult.shots
+
+
 def catapult_tower(lv, fired):
     c = tcanvas()
     ground_patch(c, 42, 16, seed=71 + lv)
@@ -701,7 +712,10 @@ def catapult_tower(lv, fired):
         else:
             cube(c, -34, 34, 2, 8, 11, "stone", STONE_D, 3, "plank", WOOD)
             base_y, s = -17, 1.15
-        _sling_engine(c, base_y, s, fired, shade(WOOD, 1.1), lambda x, y: _load_stone(x, y, c))
+        n = SHOTS[lv]
+        rr = 3.4 if n == 1 else 2.9
+        _sling_engine(c, base_y, s, fired, shade(WOOD, 1.1),
+                      lambda x, y: _cluster(lambda a, b: _load_stone(a, b, c, rr), x, y - (rr * 0.4 if n > 1 else 0), n, rr))
         if lv == 1:
             for k in range(3):
                 _load_stone(26 + k * 4.5 - (k == 2) * 2.2, -5 - (k == 2) * 4, c, 2.8)
@@ -710,7 +724,8 @@ def catapult_tower(lv, fired):
     def counter(p):
         tex_poly(c, [(p[0] - 7, p[1] + 1), (p[0] + 7, p[1] + 1), (p[0] + 6, p[1] + 13), (p[0] - 6, p[1] + 13)],
                  "plank", DWOOD, 6)
-    _trebuchet(c, fired, WOOD, counter, lambda x, y: _load_stone(x, y, c, 3.8))
+    _trebuchet(c, fired, WOOD, counter,
+               lambda x, y: _cluster(lambda a, b: _load_stone(a, b, c, 3.0), x, y - 1.2, SHOTS[2], 3.0))
     return done(c, 0)
 
 
@@ -723,10 +738,13 @@ def catapult_evolved(branch, fired):
                      "plank", rgb("#3e2a1c"), 6)
             c.line([(p[0] - 7, p[1] + 6), (p[0] + 7, p[1] + 6)], IRON, 1.0)
 
+        def one_pot(x, y):
+            c.shaded_ellipse(x, y, 3.3, 3.1, rgb("#2b2522"), dark=0.4, light=1.6, ew=0.35)
+            c.ellipse(x, y - 2.8, 1.7, 0.7, rgb("#ffb347"))
+
         def pot(x, y):
-            c.shaded_ellipse(x, y, 4.2, 4.0, rgb("#2b2522"), dark=0.4, light=1.6, ew=0.35)
-            c.ellipse(x, y - 3.6, 2.2, 0.9, rgb("#ffb347"))
-            glow(c, x, y - 4, 7, (255, 140, 50), 160)
+            glow(c, x, y - 4, 9, (255, 140, 50), 160)
+            _cluster(one_pot, x, y - 1.5, SHOTS[2], 3.3)
         _trebuchet(c, fired, rgb("#6e4a2c"), counter, pot, rgb("#6f6458"), iron=True)
         for k, (x, y) in enumerate(((-40, 0), (-33, 3), (36, 2))):
             c.shaded_ellipse(x, y - 5, 4.0, 5.5, rgb("#5b3a22"), dark=0.45, ew=0.35)
@@ -742,7 +760,8 @@ def catapult_evolved(branch, fired):
             c.shaded_ellipse(p[0] - 5 + k * 3.5, p[1] + 2, 2.2, 1.8, rgb("#8a857c"), dark=0.4, ew=0.25)
         for y in (4, 10):
             c.line([(p[0] - 9, p[1] + y), (p[0] + 9, p[1] + y)], IRON, 1.0)
-    _trebuchet(c, fired, rgb("#7a5634"), counter, lambda x, y: _load_stone(x, y - 1.5, c, 5.6, rgb("#77726a")),
+    _trebuchet(c, fired, rgb("#7a5634"), counter,
+               lambda x, y: _cluster(lambda a, b: _load_stone(a, b, c, 4.2, rgb("#77726a")), x, y - 3.0, SHOTS[2], 4.2),
                rgb("#7d7468"), iron=True)
     for k in range(4):
         _load_stone(-42 + k * 5 - (k == 3) * 7.5, -2 - (k == 3) * 6, c, 4.4, rgb("#7d786f"))

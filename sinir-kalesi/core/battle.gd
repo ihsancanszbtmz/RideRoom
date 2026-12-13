@@ -1039,15 +1039,15 @@ func _fire(t: Tower, e: Enemy, td: Dictionary) -> void:
 				s.dtype = td["dtype"]
 				s.fx = bd
 				s.target = null
-				s.delay = 0.1 * i
-				s.dur = flight + 0.06 * i
+				s.delay = 0.0   # the whole load leaves the sling together, then spreads
+				s.dur = flight + 0.05 * i
 				var along: float = [0.0, 22.0, -20.0][i % 3]
 				var side: float = [0.0, 9.0, -9.0][i % 3]
 				s.to = _predict(e, s.dur + s.delay) + dir * along + Vector2(-dir.y, dir.x) * side if i > 0 else aimp
 				s.arc = 110.0 + 12.0 * i
 				s.splash = float(tval(t, "splash")) * (1.2 if has_mod("catapult_splash") else 1.0)
 				s.dmg = rng.randf_range(dr[0], dr[1]) * tower_dmg_mul(t) if i > 0 else dmg
-				s.from = muzzle + Vector2(t.aim.x * 6.0, 0)
+				s.from = muzzle + Vector2(t.aim.x * 6.0, 0) + [Vector2.ZERO, Vector2(-4, 1), Vector2(4, 1)][i % 3]
 				s.pos = s.from
 				shots.append(s)
 			_ev({"t": "sfx", "n": "launch", "p": t.pos})
