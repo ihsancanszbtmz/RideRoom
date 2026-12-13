@@ -13,12 +13,17 @@ func _ready() -> void:
 	AdService.mock_seconds = 0.4
 	var capture_dir := ""
 	var selftest := false
+	var perf := false
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--perf":
+			perf = true
 		if arg.begins_with("--capture="):
 			capture_dir = arg.trim_prefix("--capture=")
 		elif arg == "--selftest":
 			selftest = true
 	await _frames(5)
+	if perf:
+		await _run_perf()
 	if selftest:
 		await _run_selftest()
 	if capture_dir != "":
@@ -244,3 +249,43 @@ func _shot_catalog(dir: String) -> void:
 	await _wait(0.5)
 	await _shot(dir, "07_oyuncak_katalogu")
 	layer.queue_free()
+
+
+# --- Performans ölçümü (dolu tezgâh, 3 sn) ----------------------------------------
+
+func _run_perf() -> void:
+	Game.debug_reset()
+	var m := Game.model
+	for i in m.grid.size():
+		m.grid.set_level(i, (i % 12) + 1)
+	m.highest_level = 12
+	m.merges_done = 99
+	print("perf: tezgâh dolduruldu")
+	await _frames(3)
+	print("perf: ilk kareler çizildi")
+	var frames := 0
+	var draw_calls := 0.0
+	var prims := 0.0
+	var t0 := Time.get_ticks_usec()
+	var cpu := 0.0
+	while Time.get_ticks_usec() - t0 < 3_000_000:
+		var f0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		frames += 1
+		if frames <= 5:
+			print("kare %d: %.1f ms" % [frames, (Time.get_ticks_usec() - f0) / 1000.0])
+		draw_calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		prims += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		cpu += Performance.get_monitor(Performance.TIME_PROCESS)
+	# Tek bir oyuncağın çizim maliyeti (CPU): üçgenleme dahil
+	var ci := DrawBox.new()
+	var tri_t := Time.get_ticks_usec()
+	var n := 0
+	for k in 200:
+		for lvl in range(1, 13):
+			ToyArt.ellipse_points(Vector2.ZERO, 30, 30, 28)
+			Geometry2D.triangulate_polygon(ToyArt.ellipse_points(Vector2.ZERO, 30, 30, 28))
+			n += 1
+	ci.free()
+	print("PERF kare/sn(yazılım GPU)=%.1f  çizim çağrısı/kare=%.0f  ilkel/kare=%.0f  süreç ms/kare=%.2f  elips+üçgenleme us=%.1f" % [
+		frames / 3.0, draw_calls / frames, prims / frames, cpu / frames * 1000.0, float(Time.get_ticks_usec() - tri_t) / n])

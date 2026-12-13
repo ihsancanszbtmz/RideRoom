@@ -533,7 +533,7 @@ func _show_licenses() -> void:
 
 func _maybe_attach_dev_driver() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--capture") or arg == "--selftest":
+		if arg.begins_with("--capture") or arg == "--selftest" or arg == "--perf":
 			var driver: Node = load("res://tools/dev_driver.gd").new()
 			add_child(driver)
 			return
