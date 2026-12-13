@@ -12,6 +12,7 @@ const ADMOB_SINGLETON := "PoingGodotAdMob"
 const AdMobBackend := preload("res://autoload/ads/admob_backend.gd")
 
 var mock_seconds := 3.0  # testlerde kısaltılabilir
+var interstitial_mock_seconds := 2.0
 var backend := "mock"
 var showing := false
 var _admob: AdMobBackend
@@ -58,6 +59,26 @@ func show_rewarded(placement: String, on_reward: Callable) -> void:
 		_show_mock(placement, on_reward)
 
 
+## Bölüm sonu geçiş reklamı. Reklamsız saat açıksa ya da reklam hazır değilse
+## on_done hemen çağrılır. Oyun akışını hiçbir zaman kilitlemez.
+func show_interstitial(on_done: Callable) -> void:
+	if showing or Profile.is_adfree():
+		on_done.call_deferred()
+		return
+	showing = true
+	Analytics.log_event("interstitial_started")
+	var done := func():
+		showing = false
+		if _overlay:
+			_overlay.queue_free()
+			_overlay = null
+		on_done.call()
+	if _admob:
+		_admob.show_interstitial(done)
+	else:
+		_show_mock_overlay("TEST GEÇİŞ REKLAMI", interstitial_mock_seconds, done)
+
+
 func _finish(placement: String, rewarded: bool, on_reward: Callable) -> void:
 	showing = false
 	if _overlay:
@@ -73,6 +94,10 @@ func _finish(placement: String, rewarded: bool, on_reward: Callable) -> void:
 # --- Test reklamı (gerçek reklam SDK'sı bağlanana kadar) ------------------------
 
 func _show_mock(placement: String, on_reward: Callable) -> void:
+	_show_mock_overlay("TEST REKLAMI", mock_seconds, func(): _finish(placement, true, on_reward))
+
+
+func _show_mock_overlay(title: String, secs: float, done: Callable) -> void:
 	_overlay = CanvasLayer.new()
 	_overlay.layer = 100
 	add_child(_overlay)
@@ -88,9 +113,9 @@ func _show_mock(placement: String, on_reward: Callable) -> void:
 	label.add_theme_font_size_override("font_size", 40)
 	label.add_theme_color_override("font_color", Color("#e9dcc0"))
 	bg.add_child(label)
-	var remaining := mock_seconds
+	var remaining := secs
 	while remaining > 0.0 and is_instance_valid(label):
-		label.text = "TEST REKLAMI\n\n%d\n\n(geliştirme sürümü: gerçek reklam yerine)" % int(ceil(remaining))
+		label.text = "%s\n\n%d\n\n(geliştirme sürümü: gerçek reklam yerine)" % [title, int(ceil(remaining))]
 		await get_tree().create_timer(0.25, true, false, true).timeout
 		remaining -= 0.25
-	_finish(placement, true, on_reward)
+	done.call()

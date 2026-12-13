@@ -39,7 +39,7 @@ func load() -> Dictionary:
 			continue
 		var json := JSON.new()
 		if json.parse(FileAccess.get_file_as_string(p)) == OK \
-				and json.data is Dictionary and json.data.has("version"):
+				and json.data is Dictionary and (json.data.has("v") or json.data.has("version")):
 			return json.data
 		push_warning("Bozuk kayıt atlandı: %s" % p)
 	return {}

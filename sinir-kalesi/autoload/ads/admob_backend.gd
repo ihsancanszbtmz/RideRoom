@@ -8,9 +8,14 @@ signal ready_changed(ready: bool)
 ## Google'ın resmi TEST kimlikleri. Yayından önce AdMob panelindeki gerçek kimliklerle değiştirilecek
 ## (gerçek kimlikle kendi reklamına tıklamak hesabın kapatılmasına yol açabilir).
 const TEST_REWARDED_UNIT := "ca-app-pub-3940256099942544/5224354917"
+const TEST_INTERSTITIAL_UNIT := "ca-app-pub-3940256099942544/1033173712"
 const RETRY_SECONDS := [5.0, 15.0, 30.0, 60.0]
 
 var rewarded_unit := TEST_REWARDED_UNIT
+var interstitial_unit := TEST_INTERSTITIAL_UNIT
+var _inter: InterstitialAd
+var _inter_loading := false
+var _inter_retry := 0
 var initialized := false
 var _ad: RewardedAd
 var _loading := false
@@ -49,6 +54,7 @@ func _initialize_sdk() -> void:
 	listener.on_initialization_complete = func(_status: InitializationStatus):
 		Analytics.log_event("ads_initialized")
 		_load()
+		_load_interstitial()
 	MobileAds.initialize(listener)
 
 
@@ -108,3 +114,48 @@ func show(on_closed: Callable) -> void:
 	var reward := OnUserEarnedRewardListener.new()
 	reward.on_user_earned_reward = func(_item: RewardedItem): earned[0] = true
 	ad.show(reward)
+
+
+# --- Bölüm sonu geçiş reklamı ------------------------------------------------------
+
+func interstitial_ready() -> bool:
+	return _inter != null
+
+
+func _load_interstitial() -> void:
+	if _inter_loading or _inter != null:
+		return
+	_inter_loading = true
+	var cb := InterstitialAdLoadCallback.new()
+	cb.on_ad_loaded = func(ad: InterstitialAd):
+		_inter_loading = false
+		_inter_retry = 0
+		_inter = ad
+	cb.on_ad_failed_to_load = func(err: LoadAdError):
+		_inter_loading = false
+		Analytics.log_event("interstitial_load_failed", {"code": err.code})
+		var wait: float = RETRY_SECONDS[mini(_inter_retry, RETRY_SECONDS.size() - 1)]
+		_inter_retry += 1
+		_host.get_tree().create_timer(wait).timeout.connect(_load_interstitial)
+	InterstitialAdLoader.new().load(interstitial_unit, AdRequest.new(), cb)
+
+
+## on_closed() reklam kapandığında (ya da gösterilemezse hemen) bir kez çağrılır.
+func show_interstitial(on_closed: Callable) -> void:
+	if _inter == null:
+		_load_interstitial()
+		on_closed.call_deferred()
+		return
+	var ad := _inter
+	_inter = null
+	var callbacks := FullScreenContentCallback.new()
+	callbacks.on_ad_dismissed_full_screen_content = func():
+		ad.destroy()
+		on_closed.call_deferred()
+		_load_interstitial()
+	callbacks.on_ad_failed_to_show_full_screen_content = func(_err: AdError):
+		ad.destroy()
+		on_closed.call_deferred()
+		_load_interstitial()
+	ad.full_screen_content_callback = callbacks
+	ad.show()

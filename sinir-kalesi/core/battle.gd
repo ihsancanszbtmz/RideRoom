@@ -97,6 +97,8 @@ class Unit:
 	var buff_k := 0.0
 	var shield := 0.0       # hero bulwark: damage absorbed before hp
 	var shield_t := 0.0
+	var skin := ""          # sprite base name (heroes)
+	var aim := Vector2.RIGHT
 
 
 class Tower:
@@ -141,6 +143,7 @@ class Shot:
 	var fx: Dictionary = {}     # branch effects carried to the impact
 	var unit: Unit = null       # enemy shots at soldiers
 	var tower: Tower = null     # the giant's boulder
+	var hero := false           # fired by the hero: hits give experience
 
 
 class Zone:
@@ -191,8 +194,10 @@ var hp_mul := 1.0
 var hero_level := 1
 var hero_xp := 0                 # total (persistent) hero experience
 var xp_gained := 0               # earned in this battle
-var warcry_cd := 0.0
-var bulwark_cd := 0.0
+var hero_id := "alp"
+var hd: Dictionary = {}          # the chosen hero's definition
+var skill_cd := {}               # hero skill id -> seconds until it can fire
+var heal_cd := 0.0               # healer hero: next heal
 var seen := {}                   # enemy kinds spawned in this battle
 
 var rng := RandomNumberGenerator.new()
@@ -220,6 +225,10 @@ func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 
 		level["lives"] = int(hr["lives"])
 		level["start_gold"] = int(round(float(p_level["start_gold"]) * float(hr["gold_mul"]) / 10.0)) * 10
 		hp_mul *= float(hr["hp"])
+	hero_id = String(opts.get("hero", "alp"))
+	if not defs["heroes"].has(hero_id):
+		hero_id = "alp"
+	hd = defs["heroes"][hero_id]
 	hero_xp = int(opts.get("hero_xp", 0))
 	hero_level = level_for_xp(hero_xp)
 	for ctrl in level["paths"]:
@@ -239,8 +248,8 @@ func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 
 	var ab: Dictionary = defs["abilities"]
 	rain_cd = float(ab["rain"]["start_cd"])
 	reinforce_cd = float(ab["reinforce"]["start_cd"])
-	warcry_cd = 4.0
-	bulwark_cd = 0.0
+	for id in hd["skills"]:
+		skill_cd[id] = 4.0 if skill_cd.is_empty() else 0.0
 
 
 func total_waves() -> int:
@@ -750,7 +759,7 @@ func stars() -> int:
 # ---------------------------------------------------------------- hero levels
 
 func level_for_xp(xp: int) -> int:
-	var th: Array = defs["hero"]["xp"]
+	var th: Array = defs["rules"]["hero_xp"]
 	var lv := 1
 	for need in th:
 		if xp >= int(need):
@@ -760,7 +769,7 @@ func level_for_xp(xp: int) -> int:
 
 ## Progress inside the current level, 0..1 (1 at the top level).
 func hero_xp_frac() -> float:
-	var th: Array = defs["hero"]["xp"]
+	var th: Array = defs["rules"]["hero_xp"]
 	if hero_level > th.size():
 		return 1.0
 	var lo := 0 if hero_level == 1 else int(th[hero_level - 2])
@@ -770,16 +779,23 @@ func hero_xp_frac() -> float:
 
 func hero_skill_rank(id: String) -> int:
 	var r := 0
-	for need in defs["hero"]["skills"][id]["at"]:
+	if not hd["skills"].has(id):
+		return 0
+	for need in hd["skills"][id]["at"]:
 		if hero_level >= int(need):
 			r += 1
 	return r
 
 
+var _xp_acc := 0.0
+
+
 func _give_xp(amount: float) -> void:
-	var a := int(round(amount))
+	_xp_acc += amount * float(hd.get("xp_mul", 1.0))
+	var a := int(_xp_acc)
 	if a <= 0:
 		return
+	_xp_acc -= a
 	hero_xp += a
 	xp_gained += a
 	var nl := level_for_xp(hero_xp)
@@ -1178,7 +1194,7 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 		u.shield -= soak
 		dmg -= soak
 		if attacker != null:
-			_damage(attacker, soak * float(defs["hero"]["skills"]["bulwark"]["reflect"]), "true",
+			_damage(attacker, soak * float(hd["skills"]["bulwark"]["reflect"]) if hd["skills"].has("bulwark") else 0.0, "true",
 					(attacker.pos - u.pos).normalized(), "thorns")
 		_ev({"t": "fx", "n": "block", "p": u.pos})
 		if dmg <= 0.0:
@@ -1192,7 +1208,7 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 		if u.kind == "soldier":
 			u.respawn_t = float(defs["towers"]["barracks"]["respawn"]) * (0.65 if has_mod("barracks_respawn") else 1.0)
 		elif u.kind == "hero":
-			u.respawn_t = float(defs["hero"]["respawn"])
+			u.respawn_t = float(hd["respawn"])
 		_ev({"t": "fx", "n": "fall", "p": u.pos})
 		_ev({"t": "sfx", "n": "unit_die", "p": u.pos})
 	else:
@@ -1206,36 +1222,289 @@ func _release_target(u: Unit) -> void:
 	u.target = null
 
 
+func _hero_hit_xp(e: Enemy, dealt: float) -> void:
+	_give_xp((dealt + (float(e.def["gold"]) * 3.0 if not e.alive else 0.0)) * float(defs["rules"]["hero_xp_rate"]))
+
+
+func is_ranged_hero() -> bool:
+	return String(hd.get("role", "melee")) != "melee"
+
+
+## The hero is "in the fight": blocking an enemy, or shooting at one recently.
+func _hero_engaged() -> bool:
+	return hero.alive and (hero.target != null or hero.attacking > 0.0 or hero.atk_cd > -0.5 and _hero_target() != null)
+
+
 func _step_hero_skills(dt: float) -> void:
-	warcry_cd -= dt
-	bulwark_cd -= dt
+	for id in skill_cd:
+		skill_cd[id] -= dt
 	var h := hero
 	if h.shield_t > 0.0:
 		h.shield_t -= dt
 		if h.shield_t <= 0.0:
 			h.shield = 0.0
-	if not h.alive or h.target == null:
+	if not h.alive:
 		return
-	var sk: Dictionary = defs["hero"]["skills"]
-	var r := hero_skill_rank("warcry")
-	if r > 0 and warcry_cd <= 0.0:
-		var wc: Dictionary = sk["warcry"]
-		warcry_cd = float(wc["every"])
-		for u in units:
-			if u.alive and u.pos.distance_to(h.pos) <= float(wc["r"]):
-				u.hp = minf(u.max_hp, u.hp + float(wc["heal"][r - 1]))
-				u.buff_t = float(wc["t"])
-				u.buff_k = float(wc["buff"][r - 1])
-		_ev({"t": "fx", "n": "warcry", "p": h.pos, "r": float(wc["r"])})
-		_ev({"t": "sfx", "n": "warcry", "p": h.pos})
-	r = hero_skill_rank("bulwark")
-	if r > 0 and bulwark_cd <= 0.0 and h.hp < h.max_hp * 0.6:
-		var bw: Dictionary = sk["bulwark"]
-		bulwark_cd = float(bw["every"])
-		h.shield = float(bw["absorb"][r - 1])
-		h.shield_t = float(bw["t"])
-		_ev({"t": "fx", "n": "bulwark", "p": h.pos})
-		_ev({"t": "sfx", "n": "shield_up", "p": h.pos})
+	var engaged := _hero_engaged()
+	for id in hd["skills"]:
+		var r := hero_skill_rank(id)
+		if r <= 0 or skill_cd[id] > 0.0:
+			continue
+		var sk: Dictionary = hd["skills"][id]
+		if _use_hero_skill(id, sk, r - 1, engaged):
+			skill_cd[id] = float(sk["every"])
+			_ev({"t": "hero_skill", "id": id, "name": sk["name"], "p": h.pos})
+
+
+## Fires one hero skill at rank index ri; false when there is nothing to use it on.
+func _use_hero_skill(id: String, sk: Dictionary, ri: int, engaged: bool) -> bool:
+	var h := hero
+	match id:
+		"warcry":
+			if not engaged:
+				return false
+			for u in units:
+				if u.alive and u.pos.distance_to(h.pos) <= float(sk["r"]):
+					u.hp = minf(u.max_hp, u.hp + float(sk["heal"][ri]))
+					u.buff_t = float(sk["t"])
+					u.buff_k = float(sk["buff"][ri])
+			_ev({"t": "fx", "n": "warcry", "p": h.pos, "r": float(sk["r"])})
+			_ev({"t": "sfx", "n": "warcry", "p": h.pos})
+		"bulwark":
+			if not engaged or h.hp >= h.max_hp * 0.6:
+				return false
+			h.shield = float(sk["absorb"][ri])
+			h.shield_t = float(sk["t"])
+			_ev({"t": "fx", "n": "bulwark", "p": h.pos})
+			_ev({"t": "sfx", "n": "shield_up", "p": h.pos})
+		"pierce":
+			var best: Enemy = null
+			for e in enemies:
+				if _hittable(e) and _aim_pos(e).distance_to(h.pos) <= float(hd["range"]) + 30.0:
+					if best == null or e.hp > best.hp:
+						best = e
+			if best == null:
+				return false
+			var s := _hero_shot(best, "hero_pierce", float(sk["dmg"][ri]), "true")
+			s.dur *= 0.6
+			h.attacking = 0.35
+			_ev({"t": "fx", "n": "pierce", "p": h.pos + Vector2(0, -30)})
+			_ev({"t": "sfx", "n": "fire_shot", "p": h.pos})
+		"volley":
+			var c := _densest_spot(float(hd["range"]) + 60.0, float(sk["r"]))
+			if c.x < -9000.0:
+				return false
+			h.attacking = 0.35
+			_hero_volley(c, int(sk["n"][ri]), float(sk["dmg"][ri]), float(sk["r"]))
+			_ev({"t": "fx", "n": "volley", "p": c})
+		"chain":
+			var first := _hero_target()
+			if first == null:
+				return false
+			h.attacking = 0.35
+			var pts: Array = [h.pos + Vector2(h.facing * 10.0, -40)]
+			var hit: Array[Enemy] = []
+			var cur := first
+			var amount := float(sk["dmg"][ri])
+			for i in int(sk["jumps"][ri]) + 1:
+				if cur == null:
+					break
+				hit.append(cur)
+				pts.append(_aim_pos(cur) + Vector2(0, -14))
+				var dealt := _damage(cur, amount, "magic", (cur.pos - h.pos).normalized(), "storm")
+				_hero_hit_xp(cur, dealt)
+				_ev({"t": "hit", "n": "storm", "p": pts[pts.size() - 1], "m": cur.def.get("mat", "flesh")})
+				amount *= 0.85
+				var nxt: Enemy = null
+				var bdist := 130.0
+				for o in enemies:
+					if _hittable(o) and not hit.has(o) and o.pos.distance_to(cur.pos) < bdist:
+						bdist = o.pos.distance_to(cur.pos)
+						nxt = o
+				cur = nxt
+			_ev({"t": "chain", "pts": pts, "big": true})
+			_ev({"t": "sfx", "n": "thunder", "p": h.pos})
+		"frost":
+			var rr := float(sk["r"])
+			var any := false
+			for e in enemies:
+				if _hittable(e) and not e.flying and e.pos.distance_to(h.pos) <= rr:
+					any = true
+			if not any:
+				return false
+			h.attacking = 0.35
+			for e in enemies:
+				if _hittable(e) and not e.flying and e.pos.distance_to(h.pos) <= rr:
+					var dealt := _damage(e, float(sk["dmg"][ri]), "magic", (e.pos - h.pos).normalized(), "frost")
+					_hero_hit_xp(e, dealt)
+					if e.alive:
+						e.stun_t = maxf(e.stun_t, float(sk["stun"][ri]) * (0.4 if e.boss else 1.0))
+						e.slow_t = maxf(e.slow_t, float(sk["stun"][ri]) + 2.0)
+						e.slow_k = maxf(e.slow_k, 0.4)
+			_ev({"t": "fx", "n": "icering", "p": h.pos, "r": rr})
+			_ev({"t": "sfx", "n": "freeze", "p": h.pos})
+		"sanctuary":
+			var hurt := false
+			for u in units:
+				if u.alive and u.hp < u.max_hp * 0.9 and u.pos.distance_to(h.pos) <= float(sk["r"]):
+					hurt = true
+			if not hurt:
+				return false
+			h.attacking = 0.35
+			for u in units:
+				if u.alive and u.pos.distance_to(h.pos) <= float(sk["r"]):
+					var before := u.hp
+					u.hp = minf(u.max_hp, u.hp + float(sk["heal"][ri]))
+					u.buff_t = float(sk["t"])
+					u.buff_k = float(sk["buff"])
+					_give_xp((u.hp - before) * 0.6 * float(defs["rules"]["hero_xp_rate"]))
+			_ev({"t": "fx", "n": "sanctuary", "p": h.pos, "r": float(sk["r"])})
+			_ev({"t": "sfx", "n": "heal", "p": h.pos})
+		"revive":
+			var raised := 0
+			for u in units:
+				if u.kind == "soldier" and not u.alive and u.tower != null and towers.has(u.tower) \
+						and u.tower.pos.distance_to(h.pos) <= float(sk["r"]):
+					u.alive = true
+					u.max_hp = maxf(u.max_hp, 1.0)
+					u.hp = u.max_hp * float(sk["hp"][ri])
+					u.respawn_t = 0.0
+					u.pos = u.tower.rally + Vector2(rng.randf_range(-10, 10), rng.randf_range(-6, 6))
+					u.home = u.pos
+					raised += 1
+					_ev({"t": "fx", "n": "revive", "p": u.pos})
+			if raised == 0:
+				return false
+			h.attacking = 0.35
+			_ev({"t": "sfx", "n": "level_up", "p": h.pos})
+		_:
+			return false
+	return true
+
+
+## Centre of the largest crowd within reach of the hero (x < -9000 when none).
+func _densest_spot(reach: float, r: float) -> Vector2:
+	var best := Vector2(-9999, -9999)
+	var best_n := 0
+	for e in enemies:
+		if not _hittable(e) or _aim_pos(e).distance_to(hero.pos) > reach:
+			continue
+		var n := 0
+		for o in enemies:
+			if _hittable(o) and _aim_pos(o).distance_to(_aim_pos(e)) <= r:
+				n += 1
+		if n > best_n:
+			best_n = n
+			best = _aim_pos(e)
+	return best
+
+
+func _hero_volley(c: Vector2, n: int, dmg: float, r: float) -> void:
+	var inside: Array[Enemy] = []
+	for e in enemies:
+		if _hittable(e) and _aim_pos(e).distance_to(c) <= r + 12.0:
+			inside.append(e)
+	for i in n:
+		var s := Shot.new()
+		s.kind = "rain"
+		s.hero = true
+		s.delay = float(i) / n * 0.7
+		s.dur = 0.4
+		if not inside.is_empty():
+			var e: Enemy = inside[i % inside.size()]
+			s.target = e
+			s.to = _predict(e, s.delay + s.dur)
+		else:
+			var ang := rng.randf() * TAU
+			s.to = c + Vector2(cos(ang), sin(ang)) * sqrt(rng.randf()) * r
+		s.from = s.to + Vector2(-40, -380)
+		s.pos = s.from
+		s.dmg = dmg
+		s.splash = 14.0
+		s.angle = (s.to - s.from).angle()
+		shots.append(s)
+	_ev({"t": "sfx", "n": "rain", "p": c})
+
+
+## Ranged heroes: nearest-to-the-gate enemy in range (flyers too).
+func _hero_target() -> Enemy:
+	if not is_ranged_hero() or not hero.alive:
+		return null
+	var best: Enemy = null
+	var rng_r := float(hd["range"])
+	for e in enemies:
+		if not _hittable(e) or (e.flying and not hd.get("air", false)):
+			continue
+		if _aim_pos(e).distance_to(hero.pos + Vector2(0, -20)) > rng_r:
+			continue
+		if best == null or e.dist / exit_dist[e.path] > best.dist / exit_dist[best.path]:
+			best = e
+	return best
+
+
+func _hero_shot(e: Enemy, kind: String, dmg: float, dtype: String) -> Shot:
+	var s := Shot.new()
+	s.kind = kind
+	s.hero = true
+	s.dtype = dtype
+	s.from = hero.pos + Vector2(hero.facing * 10.0, -30)
+	s.pos = s.from
+	s.target = e
+	s.dmg = dmg
+	s.to = _aim_pos(e) + Vector2(0, -12)
+	s.dur = maxf(0.12, s.from.distance_to(s.to) / 560.0)
+	s.arc = 10.0 if kind == "hero_arrow" else 0.0
+	s.angle = (s.to - s.from).angle()
+	shots.append(s)
+	return s
+
+
+## Ranged hero turn: walk to its post; heal a hurt ally (healer) or shoot.
+func _step_ranged_hero(u: Unit, dt: float) -> void:
+	if u.moving_order or u.pos.distance_to(u.home) > 3.0:
+		_move_unit(u, u.home, dt)
+		if u.pos.distance_to(u.home) <= 3.0:
+			u.moving_order = false
+		return
+	u.atk_cd -= dt
+	heal_cd -= dt
+	if hd.has("heal") and heal_cd <= 0.0:
+		var hl: Dictionary = hd["heal"]
+		var best: Unit = null
+		for o in units:
+			if o.alive and o.hp < o.max_hp * float(hl["below"]) and o.pos.distance_to(u.pos) <= float(hl["r"]):
+				if best == null or o.hp / o.max_hp < best.hp / best.max_hp:
+					best = o
+		if best != null:
+			heal_cd = float(hl["every"])
+			var amt := float(hl["amt"]) + float(hl["grow"]) * (hero_level - 1)
+			var before := best.hp
+			best.hp = minf(best.max_hp, best.hp + amt)
+			_give_xp((best.hp - before) * 0.6 * float(defs["rules"]["hero_xp_rate"]))
+			u.attacking = 0.3
+			u.facing = 1 if best.pos.x >= u.pos.x else -1
+			_ev({"t": "heal_beam", "from": u.pos + Vector2(u.facing * 10.0, -40), "to": best.pos + Vector2(0, -18),
+					"p": best.pos, "a": int(round(best.hp - before))})
+			if rng.randf() < 0.5:
+				_ev({"t": "sfx", "n": "heal", "p": best.pos})
+			u.atk_cd = maxf(u.atk_cd, 0.4)
+			return
+	var e := _hero_target()
+	if e == null:
+		u.idle_t += dt
+		if u.idle_t > 1.0:
+			u.hp = minf(u.max_hp, u.hp + u.regen * dt)
+		return
+	u.idle_t = 0.0
+	u.facing = 1 if e.pos.x >= u.pos.x else -1
+	u.aim = (_aim_pos(e) - u.pos).normalized()
+	if u.atk_cd > 0.0:
+		return
+	u.atk_cd = u.rate
+	u.attacking = 0.3
+	var amt := rng.randf_range(u.dmg.x, u.dmg.y) * (1.0 + u.buff_k if u.buff_t > 0.0 else 1.0)
+	_hero_shot(e, String(hd["proj"]), amt, String(hd["dtype"]))
+	_ev({"t": "sfx", "n": {"hero_arrow": "bow", "hero_bolt": "zap", "hero_holy": "heal"}.get(String(hd["proj"]), "bow"), "p": u.pos})
 
 
 func _step_units(dt: float) -> void:
@@ -1265,6 +1534,9 @@ func _step_units(dt: float) -> void:
 				_release_target(u)
 				_ev({"t": "fx", "n": "dust", "p": u.pos})
 				continue
+		if u == hero and is_ranged_hero():
+			_step_ranged_hero(u, dt)
+			continue
 		# Target selection.
 		if u.target != null and (not _hittable(u.target) or u.target.pos.distance_to(u.home) > u.engage + 40.0):
 			_release_target(u)
@@ -1312,7 +1584,7 @@ func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
 					_damage(o, amt, "phys", (o.pos - u.pos).normalized(), "melee")
 					_apply_status(o, bd)
 	if u.kind == "hero":
-		_give_xp((dealt + (float(e.def["gold"]) * 3.0 if not e.alive else 0.0)) * float(defs["hero"].get("xp_rate", 1.0)))
+		_hero_hit_xp(e, dealt)
 
 
 func _move_unit(u: Unit, to: Vector2, dt: float) -> void:
@@ -1700,18 +1972,22 @@ func _impact(s: Shot) -> void:
 			if s.tower != null and towers.has(s.tower):
 				s.tower.stun_t = s.dmg
 				_ev({"t": "tower_stun", "id": s.tower.id, "p": s.tower.pos, "d": s.dmg})
-		"arrow", "bolt", "fire_arrow", "ice_arrow":
+		"arrow", "bolt", "fire_arrow", "ice_arrow", "hero_arrow", "hero_bolt", "hero_holy", "hero_pierce":
 			if s.target != null and _hittable(s.target):
 				var e := s.target
-				_damage(e, s.dmg, s.dtype, dir, {"fire_arrow": "fire", "ice_arrow": "frost"}.get(s.kind, ""))
+				var dealt := _damage(e, s.dmg, s.dtype, dir, {"fire_arrow": "fire", "ice_arrow": "frost",
+						"hero_holy": "holy", "hero_pierce": "true"}.get(s.kind, ""))
+				if s.hero:
+					_hero_hit_xp(e, dealt)
 				_apply_status(e, s.fx)
 				_ev({"t": "hit", "n": s.kind, "p": s.pos, "m": e.def.get("mat", "flesh"), "a": s.angle})
 				match s.kind:
-					"bolt": _ev({"t": "sfx", "n": "zap_hit", "p": s.pos})
+					"bolt", "hero_bolt", "hero_holy": _ev({"t": "sfx", "n": "zap_hit", "p": s.pos})
+					"hero_pierce": _ev({"t": "sfx", "n": "crusher_hit", "p": s.pos})
 					"fire_arrow": _ev({"t": "sfx", "n": "fire_hit", "p": s.pos})
 					"ice_arrow": _ev({"t": "sfx", "n": "ice_hit", "p": s.pos})
 					_: _ev({"t": "sfx", "n": "arrow_armor" if e.def.get("mat", "") == "armor" else "arrow_hit", "p": s.pos})
-			elif s.kind != "bolt":
+			elif s.kind == "arrow" or s.kind == "hero_arrow" or s.kind == "fire_arrow" or s.kind == "ice_arrow":
 				_ev({"t": "fx", "n": "stuck", "p": s.to, "a": s.angle})
 		"stone", "firepot", "boulder", "flask":
 			_ev({"t": "hit", "n": s.kind, "p": s.to, "m": "ground"})
@@ -1736,7 +2012,9 @@ func _impact(s: Shot) -> void:
 			var hit := false
 			if s.target != null and _hittable(s.target):
 				var e := s.target
-				_damage(e, s.dmg, "phys", dir, tint)
+				var dealt := _damage(e, s.dmg, "phys", dir, tint)
+				if s.hero:
+					_hero_hit_xp(e, dealt)
 				_apply_status(e, s.fx)
 				_ev({"t": "hit", "n": "fire_arrow" if fire else "arrow", "p": s.pos, "m": e.def.get("mat", "flesh"), "a": s.angle})
 				hit = true
@@ -1831,8 +2109,9 @@ func _cleanup() -> void:
 # ---------------------------------------------------------------- helpers
 
 func _make_hero() -> void:
-	var h: Dictionary = defs["hero"]
+	var h: Dictionary = hd
 	hero = Unit.new()
+	hero.skin = String(h.get("sprite", "hero"))
 	hero.id = _nid()
 	hero.kind = "hero"
 	hero.pos = hero_start
@@ -1847,7 +2126,7 @@ func _make_hero() -> void:
 
 ## Hero stats for the current level; a level-up also restores full health.
 func _apply_hero_stats(heal: bool) -> void:
-	var h: Dictionary = defs["hero"]
+	var h: Dictionary = hd
 	var g: Dictionary = h["grow"]
 	var k := 1.2 if has_mod("fort_hero") else 1.0
 	var lv := hero_level - 1

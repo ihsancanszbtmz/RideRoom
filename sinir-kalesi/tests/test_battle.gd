@@ -374,7 +374,7 @@ func test_hero_levels_and_skills() -> void:
 	var b := _b()
 	t.eq(b.hero_level, 1, "fresh hero is level 1")
 	var hp1 := b.hero.max_hp
-	var need: int = int(b.defs["hero"]["xp"][3])
+	var need: int = int(b.defs["rules"]["hero_xp"][3])
 	b._give_xp(need)
 	t.eq(b.hero_level, 5, "xp levels the hero up")
 	t.check(b.hero.max_hp > hp1, "levels add health")

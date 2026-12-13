@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import levelgeo as lg
 import sprites_enemies
 import sprites_enemies2
+import sprites_heroes
 import sprites_units
 import sprites_world
 
@@ -30,6 +31,9 @@ def main():
         sprites[k] = v
     for k, v in sprites_enemies2.all_enemies().items():
         sprites[k] = v
+    for k, v in sprites_heroes.all_heroes().items():
+        sprites[k] = v
+    sprites_heroes.write_portraits(OUT)
     for k, v in sprites_world.all_world().items():
         if len(v) == 3:
             meta[k] = v[2]

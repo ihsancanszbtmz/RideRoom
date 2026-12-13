@@ -787,7 +787,8 @@
    "lives": 1,
    "size": 1.0,
    "mat": "flesh",
-   "desc": "Sıradan yol kesici. Kalabalık gelir."
+   "desc": "Sıradan yol kesici. Kalabalık gelir.",
+   "tip": "Sıradan yol kesiciler. **Kalabalık** gelirler ama zayıftırlar. Her kule iş görür; **Mancınık** toplu öldürür."
   },
   "wolf": {
    "name": "Bozkır Kurdu",
@@ -804,7 +805,8 @@
    "lives": 1,
    "size": 0.9,
    "mat": "beast",
-   "desc": "Çok hızlı koşar, canı az."
+   "desc": "Çok hızlı koşar, canı az.",
+   "tip": "**Çok hızlı** koşar, canı azdır. **Kışla askerleri** yolu keserek durdurur; okçular kolayca avlar."
   },
   "shield": {
    "name": "Kalkanlı",
@@ -821,7 +823,8 @@
    "lives": 1,
    "size": 1.05,
    "mat": "armor",
-   "desc": "Kalın zırhlı. Oklar zor işler; büyü ve patlama kullan."
+   "desc": "Kalın zırhlı. Oklar zor işler; büyü ve patlama kullan.",
+   "tip": "**Kalın zırhlı**: oklar ve kılıçlar zor işler. **Büyücü kulesi** ve **Mancınık** ile yok et."
   },
   "shaman": {
    "name": "Kam",
@@ -841,7 +844,8 @@
    "heal_every": 6.0,
    "heal_radius": 80,
    "mat": "flesh",
-   "desc": "Yakındaki düşmanları iyileştirir. Büyüye dirençli."
+   "desc": "Yakındaki düşmanları iyileştirir. Büyüye dirençli.",
+   "tip": "Yakındaki düşmanları **iyileştirir**. **Büyüye dirençlidir**: **okçu** ve **askerlerle** öncelikle onu indir."
   },
   "crow": {
    "name": "Kuzgun",
@@ -859,7 +863,8 @@
    "size": 1.0,
    "flying": true,
    "mat": "feather",
-   "desc": "Uçar. Sadece okçu ve büyücü vurabilir."
+   "desc": "Uçar. Sadece okçu ve büyücü vurabilir.",
+   "tip": "**Uçar**: yolu kesemezsin, askerler ve Mancınık ona ulaşamaz. **Yalnızca Okçu ve Büyücü kuleleri** (ve okçu/büyücü komutan) vurabilir."
   },
   "ogre": {
    "name": "Dağ Devi",
@@ -876,7 +881,8 @@
    "lives": 3,
    "size": 1.5,
    "mat": "flesh",
-   "desc": "Ağır ve güçlü. Kapıya ulaşırsa 3 can götürür."
+   "desc": "Ağır ve güçlü. Kapıya ulaşırsa 3 can götürür.",
+   "tip": "Ağır ve güçlü. Kapıya ulaşırsa **3 can** götürür. Askerleri ezer; **Büyücü** ve **Mancınık** ile erit."
   },
   "warlord": {
    "name": "Kara Bey",
@@ -901,7 +907,8 @@
     "haste": 1.45,
     "t": 4.0,
     "heal": 0.05
-   }
+   },
+   "tip": "**BOSS.** Narası etraftaki düşmanları **hızlandırır ve iyileştirir**. Zırhı ve büyü direnci vardır. **Tüm kulelerini** ona çevir."
   },
   "raider": {
    "name": "Çapulcu",
@@ -919,7 +926,8 @@
    "size": 1.0,
    "mat": "flesh",
    "dodge": 0.45,
-   "desc": "Çevik. Askerlerin kılıç darbelerinin yarısından kaçar."
+   "desc": "Çevik. Askerlerin kılıç darbelerinin yarısından kaçar.",
+   "tip": "Çevik. **Askerlerin kılıç darbelerinin yarısından kaçar.** **Okçu** ve **Büyücü** daha güvenilir."
   },
   "pikeman": {
    "name": "Zırhlı Mızrakçı",
@@ -936,7 +944,8 @@
    "lives": 1,
    "size": 1.1,
    "mat": "armor",
-   "desc": "Tepeden tırnağa çelik. Ok neredeyse işlemez; büyü kullan."
+   "desc": "Tepeden tırnağa çelik. Ok neredeyse işlemez; büyü kullan.",
+   "tip": "Tepeden tırnağa çelik: **ok neredeyse işlemez.** **Büyücü kulesi** kullan."
   },
   "talisman": {
    "name": "Tılsımcı",
@@ -953,7 +962,8 @@
    "lives": 1,
    "size": 1.0,
    "mat": "flesh",
-   "desc": "Tılsımları büyünün çoğunu emer. Ok ve kılıç işler."
+   "desc": "Tılsımları büyünün çoğunu emer. Ok ve kılıç işler.",
+   "tip": "Tılsımları **büyünün çoğunu emer.** **Okçu**, **Mancınık** ve **askerler** işini görür."
   },
   "slinger": {
    "name": "Sapancı",
@@ -976,7 +986,8 @@
     9,
     1.6
    ],
-   "desc": "Yürürken askerlere uzaktan taş atar."
+   "desc": "Yürürken askerlere uzaktan taş atar.",
+   "tip": "Yürürken **askerlerine uzaktan taş atar.** Okçularla erken düşür."
   },
   "troll": {
    "name": "Bataklık Trolü",
@@ -994,7 +1005,8 @@
    "size": 1.35,
    "mat": "flesh",
    "regen": 0.04,
-   "desc": "Hasar almadığı her saniye canının %4'ünü geri kazanır. Ateş ve zehir onu durdurur."
+   "desc": "Hasar almadığı her saniye canının %4'ünü geri kazanır. Ateş ve zehir onu durdurur.",
+   "tip": "Hasar almadığı her saniye **canını geri kazanır.** **Ateş** ve **zehir** yenilenmeyi durdurur; ona hiç ara verme."
   },
   "beetle": {
    "name": "Kara Böcek",
@@ -1015,7 +1027,8 @@
     "mite",
     3
    ],
-   "desc": "Ölünce içinden üç yavru böcek çıkar."
+   "desc": "Ölünce içinden üç yavru böcek çıkar.",
+   "tip": "**Ölünce içinden üç yavru** çıkar. Arkasında **alan hasarı** (Mancınık, Ok Yağmuru) hazır tut."
   },
   "mite": {
    "name": "Böcek Yavrusu",
@@ -1032,7 +1045,8 @@
    "lives": 1,
    "size": 0.6,
    "mat": "shell",
-   "desc": "Küçük ve hızlı."
+   "desc": "Küçük ve hızlı.",
+   "tip": "Küçük ve **hızlı**. Tek tek zayıftır, sürü hâlinde tehlikelidir."
   },
   "digger": {
    "name": "Kazıcı",
@@ -1053,7 +1067,8 @@
     0.3,
     0.6
    ],
-   "desc": "Yolun bir kısmını yerin altından geçer; o sırada vurulamaz."
+   "desc": "Yolun bir kısmını yerin altından geçer; o sırada vurulamaz.",
+   "tip": "Yolun bir kısmını **yerin altından** geçer; o sırada **vurulamaz.** Çıkış noktasına kule koy."
   },
   "necro": {
    "name": "Kemik Çağıran",
@@ -1076,7 +1091,8 @@
     "kind": "skeleton",
     "max": 8
    },
-   "desc": "Yerden iskeletler kaldırır. Önce onu durdur."
+   "desc": "Yerden iskeletler kaldırır. Önce onu durdur.",
+   "tip": "Yerden **iskeletler kaldırır.** **Önce onu durdur**; büyüye yarı dirençlidir."
   },
   "skeleton": {
    "name": "İskelet",
@@ -1093,7 +1109,8 @@
    "lives": 1,
    "size": 0.95,
    "mat": "bone",
-   "desc": "Kemikten asker. Zayıf ama çok."
+   "desc": "Kemikten asker. Zayıf ama çok.",
+   "tip": "Kemikten asker. Zayıf ama **çok sayıda**. **Mancınık** ve **Ok Yağmuru** temizler."
   },
   "ram": {
    "name": "Koçbaşı",
@@ -1111,7 +1128,8 @@
    "size": 1.5,
    "mat": "wood",
    "unblockable": true,
-   "desc": "Askerler durduramaz. Kapıya ulaşırsa 3 can götürür."
+   "desc": "Askerler durduramaz. Kapıya ulaşırsa 3 can götürür.",
+   "tip": "**Askerler durduramaz**, doğruca kapıya gider ve **3 can** götürür. **Tüm kuleler** ve **büyüler** ona."
   },
   "wyvern": {
    "name": "Yaban Ejderi",
@@ -1129,7 +1147,8 @@
    "size": 1.3,
    "mat": "scale",
    "flying": true,
-   "desc": "Ağır uçan canavar. Okçu ve büyücü gerekir."
+   "desc": "Ağır uçan canavar. Okçu ve büyücü gerekir.",
+   "tip": "Ağır **uçan** canavar. **Yalnızca Okçu ve Büyücü kuleleri** vurabilir; yeterli okçun olsun."
   },
   "berserker": {
    "name": "Gözü Dönmüş",
@@ -1151,7 +1170,8 @@
     1.8,
     1.6
    ],
-   "desc": "Canı yarıya inince öfkelenir: çok daha hızlı ve sert vurur."
+   "desc": "Canı yarıya inince öfkelenir: çok daha hızlı ve sert vurur.",
+   "tip": "Canı **yarıya inince öfkelenir**: çok daha hızlı ve sert vurur. Öfkelenmeden **hızlıca öldür**."
   },
   "brigand": {
    "name": "Haydut Ağası",
@@ -1174,7 +1194,8 @@
     "kind": "bandit",
     "n": 3
    },
-   "desc": "Eşkıya reisi. Sık sık adamlarını yardıma çağırır."
+   "desc": "Eşkıya reisi. Sık sık adamlarını yardıma çağırır.",
+   "tip": "**BOSS.** Sık sık **adamlarını yardıma çağırır.** Kalabalığı **Mancınıkla**, reisi **Büyücüyle** vur."
   },
   "giant": {
    "name": "Kuşatma Devi",
@@ -1197,7 +1218,8 @@
     "range": 270,
     "stun": 4.0
    },
-   "desc": "Kulelere kaya fırlatıp birkaç saniye susturur. Zırhı kalın."
+   "desc": "Kulelere kaya fırlatıp birkaç saniye susturur. Zırhı kalın.",
+   "tip": "**BOSS.** Kulelere kaya fırlatıp **birkaç saniye susturur.** Zırhı kalın: **Büyücü** ve **gerçek hasar** kullan."
   },
   "witch": {
    "name": "Bataklık Cadısı",
@@ -1225,80 +1247,9 @@
     "kind": "skeleton",
     "max": 12
    },
-   "desc": "Sisin içinde ileri ışınlanır ve ölüleri kaldırır. Büyüye dirençli."
+   "desc": "Sisin içinde ileri ışınlanır ve ölüleri kaldırır. Büyüye dirençli.",
+   "tip": "**BOSS.** Sisin içinde **ileri ışınlanır** ve **ölüleri kaldırır.** **Büyüye dirençlidir**: okçu, mancınık ve askerler."
   }
- },
- "hero": {
-  "name": "Komutan Alp",
-  "hp": 280,
-  "dmg": [
-   11,
-   17
-  ],
-  "rate": 0.9,
-  "armor": 0.35,
-  "speed": 95,
-  "regen": 7.0,
-  "respawn": 14.0,
-  "engage": 72,
-  "xp": [
-   300,
-   900,
-   2000,
-   3500,
-   5500,
-   8000,
-   11000,
-   15000,
-   20000
-  ],
-  "grow": {
-   "hp": 22,
-   "dmg": 1.6,
-   "armor": 0.015
-  },
-  "skills": {
-   "warcry": {
-    "name": "Savaş Narası",
-    "at": [
-     2,
-     5,
-     8
-    ],
-    "every": 15.0,
-    "r": 120,
-    "heal": [
-     30,
-     50,
-     70
-    ],
-    "buff": [
-     0.25,
-     0.35,
-     0.45
-    ],
-    "t": 6.0,
-    "desc": "Yakındaki askerleri iyileştirir ve hasarlarını artırır."
-   },
-   "bulwark": {
-    "name": "Kalkan Duruşu",
-    "at": [
-     4,
-     7,
-     10
-    ],
-    "every": 18.0,
-    "absorb": [
-     80,
-     140,
-     200
-    ],
-    "t": 8.0,
-    "reflect": 0.3,
-    "desc": "Canı azalınca kalkan kaldırır; darbeleri emer ve geri yansıtır."
-   }
-  },
-  "xp_rate": 0.3
  },
  "abilities": {
   "rain": {
@@ -1375,7 +1326,19 @@
    "lives": 1,
    "gold_mul": 2.2,
    "hp": 1.15
-  }
+  },
+  "hero_xp": [
+   300,
+   900,
+   2000,
+   3500,
+   5500,
+   8000,
+   11000,
+   15000,
+   20000
+  ],
+  "hero_xp_rate": 0.3
  },
  "upgrades": {
   "archer": {
@@ -1545,6 +1508,308 @@
      "cost": 3
     }
    ]
+  }
+ },
+ "heroes": {
+  "alp": {
+   "name": "Komutan İhsan",
+   "hp": 280,
+   "dmg": [
+    11,
+    17
+   ],
+   "rate": 0.9,
+   "armor": 0.35,
+   "speed": 95,
+   "regen": 7.0,
+   "respawn": 14.0,
+   "engage": 72,
+   "grow": {
+    "hp": 22,
+    "dmg": 1.6,
+    "armor": 0.015
+   },
+   "skills": {
+    "warcry": {
+     "name": "Savaş Narası",
+     "at": [
+      2,
+      5,
+      8
+     ],
+     "every": 15.0,
+     "r": 120,
+     "heal": [
+      30,
+      50,
+      70
+     ],
+     "buff": [
+      0.25,
+      0.35,
+      0.45
+     ],
+     "t": 6.0,
+     "desc": "Yakındaki askerleri **iyileştirir** ve hasarlarını **artırır**."
+    },
+    "bulwark": {
+     "name": "Kalkan Duruşu",
+     "at": [
+      4,
+      7,
+      10
+     ],
+     "every": 18.0,
+     "absorb": [
+      80,
+      140,
+      200
+     ],
+     "t": 8.0,
+     "reflect": 0.3,
+     "desc": "Canı azalınca kalkan kaldırır; darbeleri **emer** ve **geri yansıtır**."
+    }
+   },
+   "title": "Komutan",
+   "role": "melee",
+   "sprite": "hero",
+   "color": "#5a8cff",
+   "story": "Sınır muhafızlarının komutanı. Ön safta durur, düşmanı yolda keser.",
+   "tags": [
+    "Yakın dövüş",
+    "Düşmanı durdurur",
+    "Dayanıklı"
+   ],
+   "unlock": 0
+  },
+  "sena": {
+   "name": "Avcı Hilal",
+   "title": "Okçu",
+   "role": "ranged",
+   "sprite": "hero_sena",
+   "color": "#78dc6e",
+   "story": "Kuzey ormanlarının izcisi. Uzaktan, uçanlar dahil her şeyi vurur.",
+   "tags": [
+    "Uzak menzil",
+    "Uçanları vurur",
+    "Düşmanı durdurmaz"
+   ],
+   "hp": 210,
+   "dmg": [
+    5,
+    8
+   ],
+   "rate": 0.75,
+   "armor": 0.15,
+   "speed": 105,
+   "regen": 6.0,
+   "respawn": 14.0,
+   "engage": 0,
+   "range": 175,
+   "air": true,
+   "proj": "hero_arrow",
+   "dtype": "phys",
+   "grow": {
+    "hp": 14,
+    "dmg": 0.65,
+    "armor": 0.01
+   },
+   "skills": {
+    "pierce": {
+     "name": "Delici Ok",
+     "at": [
+      2,
+      5,
+      8
+     ],
+     "every": 8.0,
+     "dmg": [
+      46,
+      72,
+      104
+     ],
+     "desc": "Menzildeki **en güçlü** düşmana dev bir ok atar; **zırh işlemez** (gerçek hasar)."
+    },
+    "volley": {
+     "name": "Ok Fırtınası",
+     "at": [
+      4,
+      7,
+      10
+     ],
+     "every": 13.0,
+     "n": [
+      8,
+      12,
+      16
+     ],
+     "dmg": [
+      8,
+      10,
+      13
+     ],
+     "r": 70,
+     "desc": "En kalabalık düşman grubunun üstüne **ok yağdırır**."
+    }
+   },
+   "unlock": 2,
+   "xp_mul": 0.6
+  },
+  "kerem": {
+   "name": "Bilge Kerem",
+   "title": "Büyücü",
+   "role": "ranged",
+   "sprite": "hero_kerem",
+   "color": "#7896ff",
+   "story": "Kule okulunun yaşlı üstadı. Büyüsü zırhı umursamaz.",
+   "tags": [
+    "Büyü hasarı",
+    "Zırhlıları eritir",
+    "Alan kontrolü"
+   ],
+   "hp": 190,
+   "dmg": [
+    7,
+    11
+   ],
+   "rate": 1.35,
+   "armor": 0.1,
+   "speed": 90,
+   "regen": 5.0,
+   "respawn": 16.0,
+   "engage": 0,
+   "range": 160,
+   "air": true,
+   "proj": "hero_bolt",
+   "dtype": "magic",
+   "grow": {
+    "hp": 12,
+    "dmg": 0.8,
+    "armor": 0.01
+   },
+   "skills": {
+    "chain": {
+     "name": "Zincir Yıldırım",
+     "at": [
+      2,
+      5,
+      8
+     ],
+     "every": 9.0,
+     "jumps": [
+      3,
+      4,
+      5
+     ],
+     "dmg": [
+      22,
+      32,
+      45
+     ],
+     "desc": "Düşmandan düşmana **sıçrayan yıldırım** (büyü hasarı)."
+    },
+    "frost": {
+     "name": "Buz Halkası",
+     "at": [
+      4,
+      7,
+      10
+     ],
+     "every": 15.0,
+     "r": 100,
+     "dmg": [
+      12,
+      20,
+      30
+     ],
+     "stun": [
+      0.8,
+      1.2,
+      1.6
+     ],
+     "desc": "Çevresindeki düşmanları **dondurur** ve hasar verir."
+    }
+   },
+   "unlock": 4,
+   "xp_mul": 0.6
+  },
+  "ayla": {
+   "name": "Şifacı Elif",
+   "title": "Şifacı",
+   "role": "ranged",
+   "sprite": "hero_ayla",
+   "color": "#ffd778",
+   "story": "Tapınak şifacısı. Yaralı dost varsa önce onu iyileştirir, yoksa kutsal ışıkla saldırır.",
+   "tags": [
+    "Dostları iyileştirir",
+    "Askerleri diriltir",
+    "Uzak menzil"
+   ],
+   "hp": 240,
+   "dmg": [
+    7,
+    11
+   ],
+   "rate": 1.1,
+   "armor": 0.2,
+   "speed": 95,
+   "regen": 8.0,
+   "respawn": 14.0,
+   "engage": 0,
+   "range": 150,
+   "air": true,
+   "proj": "hero_holy",
+   "dtype": "magic",
+   "heal": {
+    "every": 1.6,
+    "amt": 24,
+    "grow": 3.0,
+    "r": 170,
+    "below": 0.92
+   },
+   "grow": {
+    "hp": 16,
+    "dmg": 0.8,
+    "armor": 0.012
+   },
+   "skills": {
+    "sanctuary": {
+     "name": "Şifa Halkası",
+     "at": [
+      2,
+      5,
+      8
+     ],
+     "every": 12.0,
+     "r": 140,
+     "heal": [
+      50,
+      80,
+      120
+     ],
+     "buff": 0.15,
+     "t": 5.0,
+     "desc": "Çevresindeki **bütün dostları iyileştirir** ve kısa süre **güçlendirir**."
+    },
+    "revive": {
+     "name": "Diriliş",
+     "at": [
+      4,
+      7,
+      10
+     ],
+     "every": 20.0,
+     "r": 230,
+     "hp": [
+      0.5,
+      0.75,
+      1.0
+     ],
+     "desc": "Yakında düşmüş askerleri **anında diriltir**."
+    }
+   },
+   "unlock": 6,
+   "xp_mul": 0.85
   }
  }
 }

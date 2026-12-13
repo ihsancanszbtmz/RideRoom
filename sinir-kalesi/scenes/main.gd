@@ -82,6 +82,7 @@ func show_menu() -> void:
 	Sfx.music("music_menu")
 	var root := _ui()
 	var v := _center_box(root)
+	v.add_theme_constant_override("separation", 10)
 	var t := UiTheme.outlined(UiTheme.title("SINIR KALESİ", 92), 12)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
@@ -89,19 +90,181 @@ func show_menu() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 24)
+	gap.custom_minimum_size = Vector2(0, 14)
 	v.add_child(gap)
 	var bb := VBoxContainer.new()
 	bb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bb.add_theme_constant_override("separation", 12)
 	v.add_child(bb)
 	var play := _button(bb, "Sefere Başla", show_campaign)
+	play.name = "PlayBtn"
 	play.add_theme_font_size_override("font_size", 34)
 	play.custom_minimum_size = Vector2(420, 80)
-	_button(bb, "Kale Geliştirmeleri", show_upgrades, 420)
+	_button(bb, "Komutanlar", func(): show_heroes("", show_menu), 420).name = "HeroesBtn"
+	_button(bb, "Kule Geliştirmeleri", func(): show_upgrades(show_menu), 420).name = "UpgradesBtn"
 	_button(bb, "Ayarlar", show_settings, 420)
 	for b in bb.get_children():
 		(b as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_adfree_button(root)
 	_fade_in(root)
+
+
+## Bottom-right: watch six ads in a row for an hour without level-end ads.
+func _adfree_button(root: Control) -> void:
+	var b := Button.new()
+	b.name = "AdFreeBtn"
+	b.add_theme_font_size_override("font_size", 20)
+	b.custom_minimum_size = Vector2(330, 74)
+	b.icon = Atlas.ui("ic_ad")
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", 40)
+	b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	b.offset_left = -350
+	b.offset_top = -92
+	b.offset_right = -20
+	b.offset_bottom = -18
+	root.add_child(b)
+	var upd := func():
+		if Profile.is_adfree():
+			b.text = "Reklamsız oyun açık\n%d dk kaldı" % ceili(Profile.adfree_left() / 60.0)
+			b.add_theme_color_override("font_color", UiTheme.GREEN)
+		else:
+			var prog := "" if Profile.adfree_progress == 0 else "  (%d/%d)" % [Profile.adfree_progress, Profile.ADFREE_ADS]
+			b.text = "Reklam izle\n1 saat reklamsız oyna" + prog
+		b.disabled = Profile.ads_left("adfree") <= 0
+	upd.call()
+	b.pressed.connect(func():
+		Sfx.play("click")
+		_adfree_chain(upd))
+
+
+## Plays the ad-free series: each ad starts by itself a few seconds after the
+## previous one closes; the reward comes on its own after the last. Progress is
+## kept if the player stops (or closes an ad early) and continues later.
+func _adfree_chain(on_change: Callable) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.theme = UiTheme.make_theme()
+	layer.add_child(dim)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.07, 0.05, 0.97), UiTheme.BRONZE_HI, 3, 10, 24))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	var t := UiTheme.title("1 SAAT REKLAMSIZ", 40)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	v.add_child(UiTheme.rich("Bir bölüm ortalama **5 dakika** sürer; yarım saatte yaklaşık 6 bölüm, yani 6 bölüm sonu reklamı demektir. "
+			+ "Şimdi **%d reklamı arka arkaya** izle, **1 saat boyunca bölüm sonu reklamı** görme. Reklamlar **kendiliğinden** sırayla başlar; ödül sonuncudan sonra **otomatik** verilir." % Profile.ADFREE_ADS, 22, 620.0))
+	var pips := HBoxContainer.new()
+	pips.alignment = BoxContainer.ALIGNMENT_CENTER
+	pips.add_theme_constant_override("separation", 10)
+	v.add_child(pips)
+	var marks: Array[ColorRect] = []
+	for i in Profile.ADFREE_ADS:
+		var m := ColorRect.new()
+		m.custom_minimum_size = Vector2(70, 14)
+		pips.add_child(m)
+		marks.append(m)
+	var status := UiTheme.label("", 24, UiTheme.GOLD, UiTheme.bold_font())
+	status.name = "AdFreeStatus"
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(status)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var stop := [false]
+	var btn := _button(row, "Durdur", func(): stop[0] = true, 300)
+	btn.name = "AdFreeStop"
+	var paint := func():
+		for i in marks.size():
+			marks[i].color = UiTheme.GOLD if i < Profile.adfree_progress else Color(0.3, 0.25, 0.2)
+	paint.call()
+	var done := false
+	while not stop[0] and not done:
+		# a short count-down before each ad; the first starts right away
+		var wait := 0.0 if Profile.adfree_progress == 0 else 3.0
+		while wait > 0.0 and not stop[0]:
+			status.text = "Reklam %d / %d  ·  %d sn içinde başlıyor" % [Profile.adfree_progress + 1, Profile.ADFREE_ADS, ceili(wait)]
+			await get_tree().create_timer(0.25, true, false, true).timeout
+			wait -= 0.25
+		if stop[0]:
+			break
+		if Profile.ads_left("adfree") <= 0:
+			status.text = "Bugünlük reklamsız saat sınırı doldu."
+			break
+		var tries := 0
+		while not AdService.can_show("adfree") and tries < 40 and not stop[0]:
+			status.text = "Reklam yükleniyor…"
+			await get_tree().create_timer(0.5, true, false, true).timeout
+			tries += 1
+		if not AdService.can_show("adfree"):
+			status.text = "Şu an reklam yok. İlerlemen kaydedildi, sonra devam edebilirsin."
+			break
+		status.text = "Reklam %d / %d oynatılıyor" % [Profile.adfree_progress + 1, Profile.ADFREE_ADS]
+		var got := [false]
+		AdService.show_rewarded("adfree", func(): got[0] = true)
+		await AdService.ad_closed
+		if not got[0]:
+			status.text = "Reklam yarıda kapandı. İlerlemen kaydedildi (%d / %d)." % [Profile.adfree_progress, Profile.ADFREE_ADS]
+			break
+		done = Profile.add_adfree_ad()
+		paint.call()
+		on_change.call()
+	if done:
+		Sfx.play("victory")
+		paint.call()
+		for m in marks:
+			m.color = UiTheme.GREEN
+		status.text = "Tamamlandı! 1 saat boyunca bölüm sonu reklamı yok."
+		status.add_theme_color_override("font_color", UiTheme.GREEN)
+	elif stop[0]:
+		layer.queue_free()
+		on_change.call()
+		return
+	btn.text = "Kapat"
+	for cn in btn.pressed.get_connections():
+		btn.pressed.disconnect(cn["callable"])
+	btn.pressed.connect(func():
+		Sfx.play("click")
+		layer.queue_free()
+		on_change.call())
+
+
+## Top row of a sub-screen: back medal, centred title and an optional right-side control.
+func _top_bar(root: Control, title_text: String, back: Callable, right: Control = null) -> HBoxContainer:
+	var top := HBoxContainer.new()
+	root.add_child(top)
+	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 24
+	top.offset_right = -24
+	top.offset_top = 14
+	top.offset_bottom = 82
+	var bk := MedalButton.new().setup("ic_back", 64.0)
+	bk.name = "BackBtn"
+	bk.tapped.connect(func(_b):
+		Sfx.play("click")
+		back.call())
+	top.add_child(bk)
+	var title := UiTheme.outlined(UiTheme.title(title_text, 46), 10)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_child(title)
+	if right != null:
+		top.add_child(right)
+	else:
+		var sp := Control.new()
+		sp.custom_minimum_size = Vector2(64, 0)
+		top.add_child(sp)
+	return top
 
 
 func _fade_in(root: Control) -> void:
@@ -172,9 +335,9 @@ func show_campaign() -> void:
 	bottom.offset_top = -84
 	bottom.offset_bottom = -12
 	root.add_child(bottom)
-	_button(bottom, "Kale Geliştirmeleri  (%d★ boşta)" % Profile.free_stars(), show_upgrades, 420)
-	var tmp := Battle.new(GameData.defs(), GameData.level(1), {}, 1, {"hero_xp": Profile.hero_xp})
-	_button(bottom, "Komutan Alp  ·  %d. seviye" % tmp.hero_level, show_hero, 360)
+	_button(bottom, "Kule Geliştirmeleri  (%d★ boşta)" % Profile.free_stars(), func(): show_upgrades(show_campaign), 420)
+	var tmp := Battle.new(GameData.defs(), GameData.level(1), {}, 1, {"hero_xp": Profile.hero_xp, "hero": Profile.hero})
+	_button(bottom, "%s  ·  %d. seviye" % [tmp.hd["name"], tmp.hero_level], func(): show_heroes(Profile.hero, show_campaign), 360)
 	var diff: Dictionary = GameData.defs()["rules"]["difficulty"]
 	_button(bottom, "Zorluk: %s" % diff[Profile.difficulty]["name"], func():
 		var order := ["easy", "normal", "hard"]
@@ -310,55 +473,253 @@ func show_level(n: int) -> void:
 
 
 func show_hero() -> void:
+	show_heroes()
+
+
+var hero_view := ""          # commander shown on the Komutanlar screen
+var _hero_back: Callable
+
+
+func show_heroes(id := "", back: Callable = Callable()) -> void:
+	if back.is_valid():
+		_hero_back = back
+	elif id == "":
+		_hero_back = show_menu
+	hero_view = id if id != "" else (hero_view if hero_view != "" else Profile.hero)
 	_clear()
+	Sfx.music("music_menu")
 	var root := _ui()
-	var v := _center_box(root, 820)
+	_bg.modulate = Color(0.32, 0.3, 0.3)
+	_top_bar(root, "KOMUTANLAR", _hero_back)
 	var defs: Dictionary = GameData.defs()
-	var hd: Dictionary = defs["hero"]
-	var tmp := Battle.new(defs, GameData.level(1), Profile.mods(), 1, {"hero_xp": Profile.hero_xp})
-	var t := UiTheme.outlined(UiTheme.title(String(hd["name"]).to_upper(), 46), 10)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var th: Array = hd["xp"]
-	var nxt := "en üst seviye" if tmp.hero_level > th.size() else "sonraki seviye: %d / %d" % [Profile.hero_xp, int(th[tmp.hero_level - 1])]
+	var heroes: Dictionary = defs["heroes"]
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body.offset_left = 24
+	body.offset_right = -24
+	body.offset_top = 92
+	body.offset_bottom = -16
+	root.add_child(body)
+	# ---- left: the four commanders
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 10)
+	body.add_child(list)
+	for hid in heroes:
+		list.add_child(_hero_tab(hid))
+	# ---- middle: big portrait on its pedestal, gently breathing
+	var hd: Dictionary = heroes[hero_view]
+	var col := Color(String(hd.get("color", "#e0bb57")))
+	var mid := Control.new()
+	mid.custom_minimum_size = Vector2(330, 0)
+	body.add_child(mid)
+	var glow := TextureRect.new()
+	glow.texture = Atlas.ui("glow")
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.size = Vector2(330, 330)
+	glow.position = Vector2(0, 100)
+	glow.modulate = Color(col, 0.45)
+	glow.pivot_offset = glow.size / 2
+	mid.add_child(glow)
+	var por := TextureRect.new()
+	por.name = "Portrait"
+	por.texture = load("res://assets/art/portrait_%s.png" % hero_view)
+	por.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	por.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	por.size = Vector2(330, 404)
+	por.position = Vector2(0, 80)
+	mid.add_child(por)
+	var unlocked := Profile.hero_unlocked(hero_view)
+	if not unlocked:
+		por.modulate = Color(0.25, 0.25, 0.28)
+	var bob := por.create_tween().set_loops()
+	bob.tween_property(por, "position:y", 72.0, 1.6).set_trans(Tween.TRANS_SINE)
+	bob.tween_property(por, "position:y", 80.0, 1.6).set_trans(Tween.TRANS_SINE)
+	var pulse := glow.create_tween().set_loops()
+	pulse.tween_property(glow, "scale", Vector2.ONE * 1.08, 1.6).set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(glow, "scale", Vector2.ONE * 0.95, 1.6).set_trans(Tween.TRANS_SINE)
+	por.modulate.a = 0.0
+	por.create_tween().tween_property(por, "modulate:a", 1.0, 0.3)
+	# ---- right: details
 	var p := PanelContainer.new()
-	v.add_child(p)
-	var pv := VBoxContainer.new()
-	p.add_child(pv)
-	pv.add_child(UiTheme.label("Seviye %d  ·  deneyim %s" % [tmp.hero_level, nxt], 24, UiTheme.GOLD, UiTheme.bold_font()))
-	pv.add_child(UiTheme.label("Can %d  ·  hasar %d-%d  ·  zırh %%%d" % [int(tmp.hero.max_hp), tmp.hero.dmg.x, tmp.hero.dmg.y,
-			int(tmp.hero.armor * 100)], 22))
-	for id in hd["skills"]:
-		var sk: Dictionary = hd["skills"][id]
-		var r := tmp.hero_skill_rank(id)
-		var l := UiTheme.label("%s  (%d/3, seviye %s'te gelişir)\n%s" % [sk["name"], r, "/".join(sk["at"].map(func(x): return str(int(x)))), sk["desc"]], 20)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.custom_minimum_size.x = 760
-		pv.add_child(l)
-	pv.add_child(UiTheme.label("Komutan savaşarak deneyim kazanır; deneyim savaşlar arasında kalır.", 18, UiTheme.MUTED))
-	_button(v, "Geri", show_campaign, 300)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 16))
+	body.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var tmp := Battle.new(defs, GameData.level(1), Profile.mods(), 1, {"hero": hero_view, "hero_xp": Profile.xp_of(hero_view)})
+	var nm := UiTheme.title(String(hd["name"]).to_upper(), 36, col.lerp(UiTheme.GOLD, 0.35))
+	v.add_child(nm)
+	v.add_child(UiTheme.label("%s  ·  %s" % [hd["title"], "  ·  ".join(hd.get("tags", []))], 19, UiTheme.MUTED, UiTheme.bold_font()))
+	var story := UiTheme.label(String(hd.get("story", "")), 19, UiTheme.TEXT)
+	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story.custom_minimum_size.x = 380
+	v.add_child(story)
+	# level and experience bar
+	var th: Array = defs["rules"]["hero_xp"]
+	var xp := Profile.xp_of(hero_view)
+	var lv := tmp.hero_level
+	var lo := 0 if lv <= 1 else int(th[lv - 2])
+	var hi := int(th[lv - 1]) if lv - 1 < th.size() else lo
+	var xl := UiTheme.label("Seviye %d / 10   ·   %s" % [lv, "en üst seviye" if hi == lo else "%d / %d deneyim" % [xp, hi]], 21,
+			UiTheme.GOLD, UiTheme.bold_font())
+	v.add_child(xl)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 14)
+	bar.value = 100.0 if hi == lo else 100.0 * float(xp - lo) / float(hi - lo)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = col.lerp(UiTheme.GOLD, 0.4)
+	fill.set_corner_radius_all(4)
+	var bgsb := StyleBoxFlat.new()
+	bgsb.bg_color = Color(0.2, 0.16, 0.12)
+	bgsb.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("fill", fill)
+	bar.add_theme_stylebox_override("background", bgsb)
+	v.add_child(bar)
+	var h := tmp.hero
+	var reach := "yakın dövüş" if String(hd["role"]) == "melee" else "menzil %d" % int(hd["range"])
+	var dtype: String = {"phys": "fiziksel", "magic": "büyü"}.get(String(hd.get("dtype", "phys")), "fiziksel")
+	v.add_child(UiTheme.rich("Can **%d**  ·  Hasar **%d-%d** (%s)  ·  Zırh **%%%d**  ·  %s" % [int(h.max_hp), h.dmg.x, h.dmg.y,
+			dtype, int(h.armor * 100), reach], 19, 470.0))
+	if hd.has("heal"):
+		var hl: Dictionary = hd["heal"]
+		v.add_child(UiTheme.rich("Yakındaki yaralı dosta her %.1f sn'de **%d can** basar; iyileştireceği kimse yoksa **saldırır**." % [
+				float(hl["every"]), int(float(hl["amt"]) + float(hl["grow"]) * (lv - 1))], 18, 470.0, UiTheme.MUTED))
+	for sid in hd["skills"]:
+		var sk: Dictionary = hd["skills"][sid]
+		var r := tmp.hero_skill_rank(sid)
+		var pips := "●".repeat(r) + "○".repeat(3 - r)
+		var at: Array = sk["at"]
+		var when := "seviye %s" % "/".join(at.map(func(x): return str(int(x))))
+		var line := "**%s**  %s   (%s, her %d sn)\n%s" % [sk["name"], pips, when, int(sk["every"]), sk["desc"]]
+		var rt := UiTheme.rich(line, 18, 470.0, UiTheme.TEXT if r > 0 else UiTheme.MUTED)
+		v.add_child(rt)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+	if not unlocked:
+		var need := int(hd.get("unlock", 0))
+		var lk := _button(row, "%d. bölümü kazan" % need, func(): pass, 245)
+		lk.disabled = true
+	elif Profile.hero == hero_view:
+		var sel := _button(row, "✓ Seçili komutan", func(): pass, 245)
+		sel.disabled = true
+		sel.add_theme_color_override("font_disabled_color", UiTheme.GREEN)
+	else:
+		var choose := _button(row, "Bu komutanı seç", func():
+			Profile.choose_hero(hero_view)
+			Sfx.play("upgrade")
+			show_heroes(hero_view), 245)
+		choose.name = "ChooseHero"
+		choose.add_theme_color_override("font_color", UiTheme.GOLD)
+	if unlocked and lv < 10:
+		var left := Profile.ads_left("train")
+		var tr := _button(row, "Reklamla eğit: +%d deneyim\n(bugün %d hak)" % [Profile.TRAIN_XP, left], func():
+			var who := hero_view
+			AdService.show_rewarded("train", func():
+				Profile.train_hero(who, Profile.TRAIN_XP)
+				Sfx.play("level_up")
+				show_heroes(who)), 245)
+		tr.name = "TrainHero"
+		tr.add_theme_font_size_override("font_size", 17)
+		tr.disabled = left <= 0 or not AdService.can_show("train")
 	_fade_in(root)
+
+
+func _hero_tab(hid: String) -> Control:
+	var hd: Dictionary = GameData.defs()["heroes"][hid]
+	var b := Button.new()
+	b.name = "Hero_" + hid
+	b.custom_minimum_size = Vector2(250, 128)
+	b.toggle_mode = true
+	b.button_pressed = hid == hero_view
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 8
+	h.add_theme_constant_override("separation", 8)
+	b.add_child(h)
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/art/portrait_%s.png" % hid)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(92, 112)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(pic)
+	var tv := VBoxContainer.new()
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(tv)
+	var col := Color(String(hd.get("color", "#e0bb57"))).lerp(UiTheme.GOLD, 0.35)
+	tv.add_child(UiTheme.label(String(hd["name"]), 22, col, UiTheme.bold_font()))
+	var tmp := Battle.new(GameData.defs(), GameData.level(1), {}, 1, {"hero": hid, "hero_xp": Profile.xp_of(hid)})
+	var sub := "%s  ·  Sv. %d" % [hd["title"], tmp.hero_level]
+	if not Profile.hero_unlocked(hid):
+		sub = "Kilitli: %d. bölüm" % int(hd.get("unlock", 0))
+		pic.modulate = Color(0.3, 0.3, 0.32)
+	elif Profile.hero == hid:
+		sub += "  ✓"
+	tv.add_child(UiTheme.label(sub, 18, UiTheme.MUTED))
+	for c in tv.get_children():
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.pressed.connect(func():
+		Sfx.play("click")
+		show_heroes(hid))
+	return b
 
 
 # ---------------------------------------------------------------- upgrades
 
-func show_upgrades() -> void:
+var _up_back: Callable
+
+
+func show_upgrades(back: Callable = Callable()) -> void:
+	if back.is_valid():
+		_up_back = back
+	elif not _up_back.is_valid():
+		_up_back = show_menu
 	_clear()
 	var root := _ui()
-	var v := _center_box(root, 1040)
-	v.add_theme_constant_override("separation", 8)
-	var t := UiTheme.outlined(UiTheme.title("KALE GELİŞTİRMELERİ", 44), 10)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var free := UiTheme.outlined(UiTheme.label("Boştaki yıldız: %d ★   ·   Kademeler sırayla açılır: 1★ → 2★ → 3★. Her bölümde geçerli." % Profile.free_stars(), 22,
-			UiTheme.GOLD), 6)
-	free.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(free)
+	var free := HBoxContainer.new()
+	var si := TextureRect.new()
+	si.texture = Atlas.ui("ic_star")
+	si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	si.custom_minimum_size = Vector2(40, 40)
+	free.add_child(si)
+	free.add_child(UiTheme.outlined(UiTheme.label("%d boşta" % Profile.free_stars(), 28, UiTheme.GOLD, UiTheme.bold_font()), 6))
+	_top_bar(root, "KULE GELİŞTİRMELERİ", func():
+		var b := _up_back
+		_up_back = Callable()
+		b.call(), free)
+	var hint := UiTheme.outlined(UiTheme.label("Yıldızlarını kulelerine harca. Kademeler sırayla açılır (1★ → 2★ → 3★); her bölümde geçerli.", 20, UiTheme.TEXT), 5)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	hint.offset_top = 84
+	hint.offset_bottom = 112
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(hint)
+	var sc := ScrollContainer.new()
+	sc.name = "UpgradeScroll"
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sc.offset_left = 24
+	sc.offset_right = -24
+	sc.offset_top = 118
+	sc.offset_bottom = -86
+	root.add_child(sc)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 6)
+	sc.add_child(v)
 	var ups: Dictionary = GameData.defs()["upgrades"]
 	for line in ups:
 		var u: Dictionary = ups[line]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 8))
+		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 6))
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
 		p.add_child(h)
@@ -366,19 +727,28 @@ func show_upgrades() -> void:
 		ic.texture = Atlas.ui(u.get("icon", "ic_star"))
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(52, 52)
+		ic.custom_minimum_size = Vector2(46, 46)
 		h.add_child(ic)
-		var nm := UiTheme.label(u["name"], 24, UiTheme.GOLD, UiTheme.bold_font())
-		nm.custom_minimum_size = Vector2(130, 0)
+		var nm := UiTheme.label(u["name"], 22, UiTheme.GOLD, UiTheme.bold_font())
+		nm.custom_minimum_size = Vector2(150, 0)
 		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		h.add_child(nm)
 		for tier in u["tiers"]:
-			h.add_child(_tier_card(tier))
+			var tc := _tier_card(tier)
+			tc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(tc)
 		v.add_child(p)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(row)
-	_button(row, "Geri", show_campaign, 240)
+	row.add_theme_constant_override("separation", 16)
+	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	row.offset_top = -78
+	row.offset_bottom = -12
+	root.add_child(row)
+	_button(row, "Kapat", func():
+		var b := _up_back
+		_up_back = Callable()
+		b.call(), 240).name = "UpgradesClose"
 	_button(row, "Sıfırla (yıldızları geri al)", func():
 		Profile.reset_upgrades()
 		show_upgrades(), 380)
@@ -388,9 +758,9 @@ func _tier_card(tier: Dictionary) -> Control:
 	var id: String = tier["id"]
 	var have: bool = Profile.owned.get(id, false)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(272, 54)
+	b.custom_minimum_size = Vector2(250, 52)
 	b.clip_text = true
-	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_font_size_override("font_size", 17)
 	var stars := "★".repeat(int(tier["cost"]))
 	if have:
 		b.text = "✓ %s\n%s" % [tier["name"], tier["desc"]]
@@ -476,6 +846,8 @@ func _on_battle_exit(to: String) -> void:
 	match to:
 		"retry":
 			start_battle(current_level, current_heroic)
+		"home":
+			show_menu()
 		_:
 			show_campaign()
 

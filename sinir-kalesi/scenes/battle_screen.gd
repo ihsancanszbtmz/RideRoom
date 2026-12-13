@@ -70,7 +70,7 @@ func setup(n: int, p_heroic := false) -> void:
 	level_n = n
 	heroic = p_heroic
 	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi(),
-			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp})
+			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp, "hero": Profile.hero})
 	Atlas.ensure()
 	world = Node2D.new()
 	add_child(world)
@@ -95,6 +95,7 @@ func setup(n: int, p_heroic := false) -> void:
 	Sfx.ambience(String(battle.level.get("theme", "")))
 	Analytics.log_event("battle_start", {"level": n})
 	_refresh_hud()
+	_start_tutorial.call_deferred()
 
 
 func _layout() -> void:
@@ -344,18 +345,126 @@ func _show_enemy(kind: String, e: Battle.Enemy = null) -> void:
 	Sfx.play("click")
 
 
-## First meeting with an enemy kind: a short field note.
+## First meeting with an enemy kind: the battle stops and a card explains it.
 func _introduce(kind: String) -> void:
 	if Profile.seen.get(kind, false) or bot != null:
 		return
 	Profile.seen[kind] = true
 	Profile.save()
 	var d: Dictionary = battle.defs["enemies"][kind]
-	var nm := String(d["name"])
-	_show_info(("YENİ DÜŞMAN: " if not d.get("boss", false) else "BOSS: ") + nm, _enemy_text(kind))
-	get_tree().create_timer(7.0).timeout.connect(func():
-		if is_instance_valid(info_title) and info_title.text.ends_with(nm) and _sel_spot < 0 and _aim == "":
-			_hide_info())
+	var hp := int(round(float(d["hp"]) * battle.hp_mul))
+	var stats := "Can **%d**  ·  Zırh **%s**  ·  Büyü direnci **%s**  ·  Kapıda **%d** can" % [hp,
+			armor_word(float(d["armor"])), armor_word(float(d["mres"])), int(d["lives"])]
+	if d.get("flying", false):
+		stats += "  ·  **Uçan**"
+	var boss: bool = d.get("boss", false)
+	_queue_card({"kicker": "BOSS GELİYOR" if boss else "YENİ DÜŞMAN", "title": d["name"], "sprite": kind + "_w0",
+			"body": String(d.get("tip", d.get("desc", ""))), "stats": stats, "button": "Tamam",
+			"color": Color("#e0554a") if boss else UiTheme.GOLD})
+
+
+const TUTORIAL := [
+	["ic_lives", "SINIR KALESİ'NE HOŞ GELDİN", "Düşmanlar **yol boyunca** kalene yürür. Kapıdan geçen her düşman **can** götürür; canların biterse **kale düşer**. Görevin onları yolda durdurmak."],
+	["ic_archer", "KULE KUR", "Yol kenarındaki **boş kule yerlerine** dokun ve bir kule seç (seçtiğin kuleye **bir kez daha dokununca** kurulur).\n**Okçu** uçanları da vurur · **Kışla** asker çıkarıp **yolu keser** · **Büyücü** zırhı deler · **Mancınık** kalabalığa **alan hasarı** verir."],
+	["ic_gold", "ALTIN VE YÜKSELTME", "Kule kurmak **altın** ister; her düşman öldükçe altın kazanırsın. Kurduğun kuleye dokunarak onu **yükseltebilir**, III. seviyede **iki evrimden birini** seçebilirsin."],
+	["hero_w0", "KOMUTANIN", "Komutanına dokun, sonra **gitmesini istediğin yere** dokun. Komutan **kendiliğinden savaşır**, deneyim kazanıp **seviye atlar** ve yeteneklerini **kendiliğinden** kullanır. Ana sayfadaki **Komutanlar** bölümünden başka komutan seçebilirsin."],
+	["ic_rain", "BÜYÜLER", "Alttaki **Ok Yağmuru** ve **Takviye** düğmelerine dokun, sonra haritada **hedefe** dokun. Kullandıktan sonra **dolmalarını** beklersin."],
+	["ic_wave", "SAVAŞ BAŞLASIN", "Hazır olunca yolun başındaki **boru simgesine** dokun. Dalgayı **erken çağırırsan** fazladan altın kazanırsın.\nİlk kez gördüğün her düşman için **bilgi kartı** çıkar. İyi savaşlar, komutan!"],
+]
+
+
+func _start_tutorial() -> void:
+	if bot != null or Profile.tutorial_done or level_n != 1 or heroic:
+		return
+	for i in TUTORIAL.size():
+		var st: Array = TUTORIAL[i]
+		_queue_card({"kicker": "EĞİTİM  %d / %d" % [i + 1, TUTORIAL.size()], "title": st[1], "sprite": st[0],
+				"body": st[2], "button": "Başla" if i == TUTORIAL.size() - 1 else "İleri",
+				"skip": i < TUTORIAL.size() - 1, "tutorial": true})
+
+
+var _cards: Array = []
+var card_open := false
+
+
+func _queue_card(c: Dictionary) -> void:
+	_cards.append(c)
+	if not card_open:
+		_next_card()
+
+
+func _next_card() -> void:
+	for ch in overlay.get_children():
+		ch.queue_free()
+	if _cards.is_empty() or finished:
+		_cards.clear()
+		card_open = false
+		get_tree().paused = false
+		return
+	card_open = true
+	get_tree().paused = true
+	_close_menus()
+	var c: Dictionary = _cards.pop_front()
+	var d := ColorRect.new()
+	d.color = Color(0, 0, 0, 0.6)
+	d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	d.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(d)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.07, 0.05, 0.97), UiTheme.BRONZE_HI, 3, 10, 22))
+	d.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var col: Color = c.get("color", UiTheme.GOLD)
+	v.add_child(UiTheme.label(c["kicker"], 20, col, UiTheme.bold_font()))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 22)
+	v.add_child(h)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(0.16, 0.13, 0.1), col.darkened(0.3), 2, 8, 6))
+	frame.custom_minimum_size = Vector2(190, 190)
+	h.add_child(frame)
+	var pic := TextureRect.new()
+	pic.texture = Atlas.ui(c["sprite"])
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(176, 176)
+	frame.add_child(pic)
+	var r := VBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
+	h.add_child(r)
+	r.add_child(UiTheme.title(String(c["title"]), 36, col))
+	r.add_child(UiTheme.rich(c["body"], 23, 500.0))
+	if c.has("stats"):
+		r.add_child(UiTheme.rich(c["stats"], 19, 500.0, UiTheme.MUTED))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(row)
+	if c.get("skip", false):
+		var sk := _btn(row, "Eğitimi geç", func():
+			_cards = _cards.filter(func(x): return not x.get("tutorial", false))
+			_finish_card(c, true))
+		sk.custom_minimum_size = Vector2(220, 58)
+	var ok := _btn(row, c["button"], func(): _finish_card(c))
+	ok.name = "CardOk"
+	ok.custom_minimum_size = Vector2(220, 58)
+	ok.add_theme_color_override("font_color", UiTheme.GOLD)
+	p.resized.connect(func(): p.position = (get_viewport_rect().size - p.size) / 2)
+	p.pivot_offset = Vector2(380, 160)
+	p.scale = Vector2.ONE * 0.92
+	p.modulate.a = 0.0
+	var tw := p.create_tween().set_parallel()
+	tw.tween_property(p, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(p, "modulate:a", 1.0, 0.18)
+	Sfx.play("horn" if c.get("kicker", "") == "BOSS GELİYOR" else "click")
+
+
+func _finish_card(c: Dictionary, skipped := false) -> void:
+	if c.get("tutorial", false) and (skipped or c.get("button", "") == "Başla"):
+		Profile.tutorial_done = true
+		Profile.save()
+	_next_card()
 
 
 func _spot_at(p: Vector2) -> int:
@@ -638,7 +747,7 @@ func _select_hero(on: bool) -> void:
 	if _hero_sel:
 		_close_menus()
 		Sfx.play("click")
-		var hd: Dictionary = battle.defs["hero"]
+		var hd: Dictionary = battle.hd
 		var txt := "Seviye %d  ·  can %d  ·  hasar %d-%d. Gitmesini istediğin yere dokun." % [battle.hero_level,
 				int(battle.hero.max_hp), battle.hero.dmg.x, battle.hero.dmg.y]
 		for id in hd["skills"]:
@@ -810,7 +919,7 @@ func _refresh_hud() -> void:
 		btn_hero.cooldown.value = 0.0
 		btn_hero.caption.text = "Sv. %d" % battle.hero_level
 	else:
-		btn_hero.cooldown.value = h.respawn_t / float(battle.defs["hero"]["respawn"])
+		btn_hero.cooldown.value = h.respawn_t / float(battle.hd["respawn"])
 		btn_hero.caption.text = str(ceili(h.respawn_t))
 	btn_hero.set_selected(_hero_sel)
 	var can := battle.can_call_wave() and not finished
@@ -1007,7 +1116,7 @@ func _btn(v: Container, text: String, cb: Callable) -> Button:
 
 
 func _open_pause() -> void:
-	if finished:
+	if finished or card_open:
 		return
 	Sfx.play("click")
 	get_tree().paused = true
@@ -1070,11 +1179,10 @@ func _on_won() -> void:
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(info)
 	v.add_child(_xp_line())
-	if level_n < GameData.LEVEL_COUNT:
-		_btn(v, "Sefere Devam", func(): exit_requested.emit("map"))
-	else:
-		_btn(v, "Haritaya Dön", func(): exit_requested.emit("map"))
-	_btn(v, "Tekrar Oyna", func(): exit_requested.emit("retry"))
+	_adfree_note(v)
+	var home := _btn(v, "Ana Sayfa", func(): _leave("home"))
+	home.name = "HomeBtn"
+	home.add_theme_color_override("font_color", UiTheme.GOLD)
 	for i in s:
 		await get_tree().create_timer(0.35).timeout
 		if not is_instance_valid(stars_ui[i]):
@@ -1104,12 +1212,32 @@ func _on_lost() -> void:
 		var b := _btn(v, "İkinci Şans: +%d can  (reklam)" % int(battle.defs["rules"]["second_chance_lives"]),
 				_second_chance)
 		b.add_theme_color_override("font_color", UiTheme.GOLD)
-	_btn(v, "Tekrar Dene", func(): exit_requested.emit("retry"))
-	_btn(v, "Haritaya Dön", func(): exit_requested.emit("map"))
+	_adfree_note(v)
+	var home := _btn(v, "Ana Sayfa", func(): _leave("home"))
+	home.name = "HomeBtn"
+	_btn(v, "Tekrar Dene", func(): _leave("retry"))
+
+
+## Leaving a finished battle: the level-end ad first (skipped in an ad-free hour).
+func _leave(to: String) -> void:
+	if _leaving:
+		return
+	_leaving = true
+	AdService.show_interstitial(func(): exit_requested.emit(to))
+
+
+var _leaving := false
+
+
+func _adfree_note(v: Container) -> void:
+	if Profile.is_adfree():
+		var l := UiTheme.label("Reklamsız oyun: %d dk kaldı" % ceili(Profile.adfree_left() / 60.0), 18, UiTheme.GREEN)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
 
 
 func _xp_line() -> Label:
-	var l := UiTheme.label("Komutan Alp: %d. seviye  ·  +%d deneyim" % [battle.hero_level, Profile.hero_xp - int(battle.opts.get("hero_xp", 0))],
+	var l := UiTheme.label(String(battle.hd["name"]) + ": %d. seviye  ·  +%d deneyim" % [battle.hero_level, Profile.hero_xp - int(battle.opts.get("hero_xp", 0))],
 			22, Color("#c9a0ff"))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l

@@ -4,11 +4,24 @@ extends Node
 signal changed
 
 const VERSION := 2
-const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15}
+const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15, "train": 8, "adfree": 12}
+const ADFREE_ADS := 6          # rewarded ads in a row for an hour without level-end ads
+const ADFREE_SECS := 3600.0
+const TRAIN_XP := 600          # experience one training ad gives the chosen commander
 
 var stars := {}            # "1" -> 0..3
 var heroic := {}           # "1" -> true once the heroic challenge is won (+1 star)
-var hero_xp := 0           # the commander's experience, kept between battles
+var hero := "alp"          # the commander taken into battle
+var hero_xps := {}         # commander id -> experience, kept between battles
+## Experience of the chosen commander.
+var hero_xp: int:
+	get:
+		return int(hero_xps.get(hero, 0))
+	set(v):
+		hero_xps[hero] = maxi(0, v)
+var adfree_until := 0.0    # unix time: no level-end ads until then
+var adfree_progress := 0   # ads watched toward the next ad-free hour
+var tutorial_done := false
 var difficulty := "normal" # easy | normal | hard
 var seen := {}             # enemy kinds already introduced
 var owned := {}            # upgrade id -> true
@@ -29,8 +42,9 @@ func _ready() -> void:
 
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
-		"ads": ads, "battles": battles, "heroic": heroic, "hero_xp": hero_xp, "difficulty": difficulty,
-		"seen": seen}
+		"ads": ads, "battles": battles, "heroic": heroic, "hero": hero, "hero_xps": hero_xps,
+		"difficulty": difficulty, "seen": seen, "adfree_until": adfree_until, "adfree_progress": adfree_progress,
+		"tutorial_done": tutorial_done}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -43,7 +57,14 @@ func from_dict(d: Dictionary) -> void:
 			stars[{"1": "1", "2": "4", "3": "10"}.get(str(k), str(k))] = old[k]
 	owned = d.get("owned", {})
 	heroic = d.get("heroic", {})
-	hero_xp = int(d.get("hero_xp", 0))
+	hero_xps = d.get("hero_xps", {}).duplicate()
+	if d.has("hero_xp") and not hero_xps.has("alp"):
+		hero_xps["alp"] = int(d["hero_xp"])   # one-commander saves: that was Alp
+	hero = String(d.get("hero", "alp"))
+	adfree_until = float(d.get("adfree_until", 0.0))
+	adfree_progress = int(d.get("adfree_progress", 0))
+	# an existing save has seen the first battle already
+	tutorial_done = bool(d.get("tutorial_done", not d.get("stars", {}).is_empty()))
 	difficulty = String(d.get("difficulty", "normal"))
 	seen = d.get("seen", {})
 	# saves from before the tiered upgrades: map the old single upgrades over
@@ -102,6 +123,47 @@ func record_result(n: int, s: int, was_heroic := false) -> void:
 func add_hero_xp(xp: int) -> void:
 	hero_xp += maxi(0, xp)
 	save()
+
+
+func xp_of(id: String) -> int:
+	return int(hero_xps.get(id, 0))
+
+
+## A commander joins once the level named by its "unlock" is won.
+func hero_unlocked(id: String) -> bool:
+	var need := int(GameData.defs()["heroes"][id].get("unlock", 0))
+	return need <= 0 or level_stars(need) > 0
+
+
+func choose_hero(id: String) -> void:
+	if hero_unlocked(id):
+		hero = id
+		save()
+
+
+func train_hero(id: String, xp: int) -> void:
+	hero_xps[id] = xp_of(id) + xp
+	save()
+
+
+func adfree_left() -> float:
+	return maxf(0.0, adfree_until - Time.get_unix_time_from_system())
+
+
+func is_adfree() -> bool:
+	return adfree_left() > 0.0
+
+
+## One ad of the ad-free series watched; true when it completed the hour.
+func add_adfree_ad() -> bool:
+	adfree_progress += 1
+	if adfree_progress >= ADFREE_ADS:
+		adfree_progress = 0
+		adfree_until = maxf(adfree_until, Time.get_unix_time_from_system()) + ADFREE_SECS
+		save()
+		return true
+	save()
+	return false
 
 
 func total_stars() -> int:

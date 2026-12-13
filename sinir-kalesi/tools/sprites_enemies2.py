@@ -114,6 +114,39 @@ def w_lantern_staff(c, hand, a, S):
                    (lt[0] - 1.3 * S, lt[1] + 2.0 * S)], rgb("#a4f59a"), dark=0.6, light=1.3, ew=0.3)
 
 
+def w_hero_staff(c, hand, a, S, kind, charged=False):
+    dx, dy = _dir(a)
+    hx, hy = hand
+    a0 = (hx - dx * 9 * S, hy - dy * 9 * S)
+    b = (hx + dx * 13 * S, hy + dy * 13 * S)
+    wood = rgb("#3b2a1e") if kind == "orbstaff" else rgb("#e8d9b0")
+    c.line([a0, b], shade(wood, 0.6), 1.9 * S)
+    c.line([a0, b], wood, 1.25 * S)
+    for k in (0.35, 0.62):
+        p = (a0[0] + (b[0] - a0[0]) * k, a0[1] + (b[1] - a0[1]) * k)
+        c.line([(p[0] - dx * 0.6 * S, p[1] - dy * 0.6 * S), (p[0] + dx * 0.6 * S, p[1] + dy * 0.6 * S)],
+               rgb("#d9b75a"), 2.2 * S)
+    top = (b[0] + dx * 2.6 * S, b[1] + dy * 2.6 * S)
+    if kind == "orbstaff":
+        col = (110, 170, 255)
+        glow(c, top[0], top[1], (9 if charged else 6) * S, col, 210 if charged else 150)
+        for sgn in (-1, 1):   # silver claws around the orb
+            nx, ny = -dy * sgn, dx * sgn
+            c.line([b, (b[0] + nx * 2.6 * S + dx * 1.5 * S, b[1] + ny * 2.6 * S + dy * 1.5 * S),
+                    (top[0] + nx * 1.6 * S + dx * 1.6 * S, top[1] + ny * 1.6 * S + dy * 1.6 * S)], rgb("#c9d0d8"), 0.6 * S)
+        c.shaded_ellipse(top[0], top[1], 2.4 * S, 2.4 * S, rgb("#7fb4ff"), dark=0.5, light=1.7, ew=0.3)
+        c.ellipse(top[0] - 0.7 * S, top[1] - 0.7 * S, 0.8 * S, 0.8 * S, rgb("#eef6ff"))
+    else:
+        col = (255, 220, 120)
+        glow(c, top[0], top[1], (10 if charged else 7) * S, col, 220 if charged else 160)
+        for k in range(8):   # sun rays
+            ang = k * math.pi / 4
+            c.line([(top[0] + math.cos(ang) * 2.2 * S, top[1] + math.sin(ang) * 2.2 * S),
+                    (top[0] + math.cos(ang) * 3.8 * S, top[1] + math.sin(ang) * 3.8 * S)], rgb("#f0c75a"), 0.6 * S)
+        c.shaded_ellipse(top[0], top[1], 2.2 * S, 2.2 * S, rgb("#f6d36a"), dark=0.55, light=1.5, ew=0.3)
+        c.ellipse(top[0], top[1], 1.0 * S, 1.0 * S, rgb("#fff6d8"))
+
+
 # ---------------------------------------------------------------- heads
 def head(c, kind, hc, S, r, o):
     hx, hy = hc
@@ -220,6 +253,44 @@ def head(c, kind, hc, S, r, o):
         for k in range(3):
             c.line([(hx - r * 0.9 + k * 0.5 * r, hy - r * 1.05), (hx - r * 0.7 + k * 0.5 * r, hy - r * 1.45)],
                    rgb("#2c2622"), 0.6 * S)
+    elif kind == "ranger":     # hood up, face in shadow but visible
+        hood = o.get("hood", rgb("#3d5a2e"))
+        c.shaded_poly([(hx - r * 1.35, hy + r * 1.3), (hx - r * 1.45, hy - r * 0.3), (hx - r * 0.6, hy - r * 1.45),
+                       (hx + r * 0.55, hy - r * 1.4), (hx + r * 1.2, hy - r * 0.6), (hx + r * 0.6, hy - r * 0.2),
+                       (hx - r * 0.2, hy + r * 0.2), (hx - r * 0.3, hy + r * 1.3)], hood, dark=0.42, light=1.3)
+        c.shaded_ellipse(hx + r * 0.35, hy + r * 0.15, r * 0.78, r * 0.9, sk, dark=0.55, ew=0.3)
+        c.shaded_poly([(hx - r * 0.5, hy - r * 0.9), (hx + r * 0.9, hy - r * 0.75), (hx + r * 1.15, hy - r * 0.35),
+                       (hx + r * 0.2, hy - r * 0.5)], hood, dark=0.45, ew=0.3)
+        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.08)], rgb("#2a1d16"), 0.45 * S)
+        c.line([(hx + r * 0.55, hy + r * 0.55), (hx + r * 0.9, hy + r * 0.5)], rgb("#8a4a3a"), 0.35 * S)
+        c.line([(hx - r * 0.9, hy + r * 0.8), (hx - r * 1.5, hy + r * 2.4), (hx - r * 1.2, hy + r * 3.2)],
+               rgb("#7a3e1e"), 1.0 * S)   # red braid
+    elif kind == "sage":       # tall pointed hat, long white beard
+        hat = o.get("hat", rgb("#22356e"))
+        c.shaded_ellipse(hx, hy, r * 0.95, r * 1.0, sk, dark=0.55)
+        c.shaded_poly([(hx - r * 0.3, hy + r * 0.3), (hx + r * 1.0, hy + r * 0.25), (hx + r * 0.8, hy + r * 2.4),
+                       (hx + r * 0.2, hy + r * 3.2), (hx - r * 0.5, hy + r * 1.6)], rgb("#e6e2d8"), dark=0.6, ew=0.3)
+        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.05)], rgb("#2a1d16"), 0.45 * S)
+        c.line([(hx + r * 0.2, hy - r * 0.35), (hx + r * 1.0, hy - r * 0.45)], rgb("#dcd8ce"), 0.6 * S)
+        c.shaded_ellipse(hx + r * 0.1, hy - r * 0.75, r * 2.0, r * 0.45, hat, dark=0.45, light=1.3)
+        c.shaded_poly([(hx - r * 1.1, hy - r * 0.8), (hx + r * 1.2, hy - r * 0.85), (hx + r * 0.4, hy - r * 2.6),
+                       (hx - r * 0.9, hy - r * 4.0), (hx - r * 0.5, hy - r * 2.4)], hat, dark=0.42, light=1.35)
+        c.line([(hx - r * 1.0, hy - r * 0.95), (hx + r * 1.15, hy - r * 1.0)], rgb("#c9d0d8"), 0.6 * S)
+        for k in range(3):
+            sx, sy = hx - r * (0.2 + k * 0.25), hy - r * (1.6 + k * 0.7)
+            c.ellipse(sx, sy, 0.35 * S, 0.35 * S, rgb("#f0e6b0"))
+    elif kind == "healer":     # dark hair, golden circlet, calm face
+        hair = o.get("hair", rgb("#3a2418"))
+        c.shaded_poly([(hx - r * 1.1, hy - r * 0.6), (hx + r * 0.2, hy - r * 1.25), (hx + r * 1.0, hy - r * 0.6),
+                       (hx - r * 0.2, hy + r * 0.6), (hx - r * 1.4, hy + r * 3.2), (hx - r * 2.0, hy + r * 2.6),
+                       (hx - r * 1.6, hy + r * 0.6)], hair, dark=0.45, light=1.3)
+        c.shaded_ellipse(hx + r * 0.2, hy + r * 0.05, r * 0.88, r * 0.98, sk, dark=0.6, ew=0.3)
+        c.shaded_poly([(hx - r * 0.7, hy - r * 0.9), (hx + r * 0.9, hy - r * 0.95), (hx + r * 1.05, hy - r * 0.4),
+                       (hx + r * 0.1, hy - r * 0.6), (hx - r * 0.7, hy - r * 0.2)], hair, dark=0.45, ew=0.3)
+        c.line([(hx - r * 0.8, hy - r * 0.7), (hx + r * 1.0, hy - r * 0.75)], rgb("#e8c25a"), 0.7 * S)
+        c.ellipse(hx + r * 0.95, hy - r * 0.75, 0.6 * S, 0.6 * S, rgb("#7fd0ff"))
+        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.08)], rgb("#2a1d16"), 0.45 * S)
+        c.line([(hx + r * 0.55, hy + r * 0.55), (hx + r * 0.85, hy + r * 0.5)], rgb("#a0504a"), 0.35 * S)
     elif kind == "hag":
         c.shaded_poly([(hx - r * 0.9, hy + r * 0.6), (hx - r * 0.8, hy - r * 0.8), (hx + r * 0.4, hy - r * 1.1),
                        (hx + r * 1.1, hy - r * 0.4), (hx + r * 1.7, hy + r * 0.5), (hx + r * 0.9, hy + r * 0.8),
@@ -277,7 +348,7 @@ def _arm_angles(P, kind):
         if P["hurt"]:
             return 2.2, 2.6, -0.4
         return 0.5 + P["arms"] * 0.5, 1.2, 0.55
-    if kind in ("staff", "bonestaff", "lantern"):
+    if kind in ("staff", "bonestaff", "lantern", "orbstaff", "sunstaff"):
         if P["atk"] == 0:
             return 2.5, 2.6, 0.2
         if P["atk"] == 1:
@@ -314,6 +385,10 @@ def _weapon(c, kind, hand, a, S, P):
         w_lantern_staff(c, hand, a, S)
     elif kind == "dagger":
         w_dagger(c, hand, a, S, curved=True)
+    elif kind == "longsword":
+        w_sabre(c, hand, a, S, L=14.0)
+    elif kind in ("orbstaff", "sunstaff"):
+        w_hero_staff(c, hand, a, S, kind, charged=P["atk"] >= 0)
 
 
 def hum(frame, o):
@@ -334,7 +409,9 @@ def hum(frame, o):
     # back arm
     bk = o.get("bw", "")
     bsh = (sh[0] - 2.2 * S, sh[1] + 1.1 * S)
-    if bk:
+    if o.get("bw_angles"):
+        ua, fa, wa = o["bw_angles"](P)
+    elif bk:
         ua, fa, wa = _arm_angles(P, bk)
         if bk == "axe" and P["atk"] >= 0:   # dual wielders alternate
             ua, fa, wa = (1.4, 1.6, 1.9) if P["atk"] == 0 else (2.6, 2.9, -0.5)
@@ -343,6 +420,7 @@ def hum(frame, o):
     _, hand = arm(c, bsh, ua, fa, S, shade(sleeve, 0.7), shade(o.get("fore", sleeve), 0.7), shade(skin, 0.7),
                   w=3.8 * lw, bracer=shade(o["bracer"], 0.7) if o.get("bracer") else None,
                   pauldron=shade(o["pauldron"], 0.7) if o.get("pauldron") else None)
+    o["_bhand"] = hand
     if bk:
         _weapon(c, bk, hand, wa, S, P)
     kc = o.get("knee")
@@ -373,7 +451,7 @@ def hum(frame, o):
     # front arm
     fk = o.get("fw", "")
     fsh = (sh[0] + 1.8 * S, sh[1] + 1.0 * S)
-    ua, fa, wa = _arm_angles(P, fk)
+    ua, fa, wa = o["fw_angles"](P) if o.get("fw_angles") else _arm_angles(P, fk)
     _, hand = arm(c, fsh, ua, fa, S, sleeve, o.get("fore", sleeve), skin, w=3.8 * lw,
                   bracer=o.get("bracer"), pauldron=o.get("pauldron"))
     if fk:

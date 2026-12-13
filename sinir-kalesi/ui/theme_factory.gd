@@ -118,3 +118,31 @@ static func outlined(l: Label, size := 6) -> Label:
 	l.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.03, 0.95))
 	l.add_theme_constant_override("outline_size", size)
 	return l
+
+
+## **kalın** işaretli metni BBCode'a çevirir: kalın ve altın renkli.
+static func md(text: String, accent := GOLD) -> String:
+	var out := ""
+	var parts := text.split("**")
+	for i in parts.size():
+		var seg := parts[i].replace("[", "[lb]")
+		out += ("[b][color=#%s]%s[/color][/b]" % [accent.to_html(false), seg]) if i % 2 == 1 else seg
+	return out
+
+
+## Kalın kısımları vurgulu, satır kaydıran zengin metin.
+static func rich(text: String, size := 22, width := 520.0, color := TEXT) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.custom_minimum_size.x = width
+	r.add_theme_font_override("normal_font", body_font())
+	r.add_theme_font_override("bold_font", bold_font())
+	for k in ["normal_font_size", "bold_font_size"]:
+		r.add_theme_font_size_override(k, size)
+	r.add_theme_color_override("default_color", color)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.text = md(text)
+	return r

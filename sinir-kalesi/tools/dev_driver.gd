@@ -99,9 +99,38 @@ func _capture(dir: String) -> void:
 	main.show_level(3)
 	await _wait(0.5)
 	await _shot(dir, "02b_level")
-	main.show_hero()
+	Profile.tutorial_done = true
+	for k in GameData.defs()["enemies"]:
+		Profile.seen[k] = true
+	Profile.stars["4"] = 2
+	Profile.stars["6"] = 1
+	Profile.hero_xps = {"alp": 4200, "sena": 2600, "kerem": 900, "ayla": 2100}
+	main.show_heroes("sena", main.show_menu)
+	await _wait(0.6)
+	await _shot(dir, "02c_heroes_sena")
+	main.show_heroes("kerem")
+	await _wait(0.6)
+	await _shot(dir, "02d_heroes_kerem")
+	main.show_heroes("ayla")
+	await _wait(0.6)
+	await _shot(dir, "02e_heroes_ayla")
+	main.show_upgrades(main.show_menu)
 	await _wait(0.5)
-	await _shot(dir, "02c_hero")
+	await _shot(dir, "02f_upgrades")
+	# the first battle's tutorial and an enemy card
+	Profile.tutorial_done = false
+	main.start_battle(1)
+	await _wait(0.6)
+	await _shot(dir, "02g_tutorial")
+	var tb: BattleScreen = main.battle()
+	tb._cards.clear()
+	tb._next_card()
+	Profile.seen.erase("crow")
+	tb._introduce("crow")
+	await _wait(0.5)
+	await _shot(dir, "02h_enemy_card")
+	tb._next_card()
+	Profile.tutorial_done = true
 	main.start_battle(2)
 	await _wait(0.4)
 	var bs: BattleScreen = main.battle()
@@ -218,6 +247,7 @@ func _capture(dir: String) -> void:
 
 ## Close-up frames of projectiles, archers and order flags (art review).
 func _capture_fx(dir: String) -> void:
+	await _hero_fx(dir)
 	main.start_battle(1)
 	await _wait(0.3)
 	var bs: BattleScreen = main.battle()
@@ -275,6 +305,61 @@ func _capture_fx(dir: String) -> void:
 	await _shot(dir, "fx_freeze")
 
 
+## Each commander at level 10 next to a soldier post, enemies walking in:
+## basic attacks, heals and both skills, caught over a few frames.
+func _hero_fx(dir: String) -> void:
+	Profile.tutorial_done = true
+	for k in GameData.defs()["enemies"]:
+		Profile.seen[k] = true
+	for id in ["sena", "kerem", "ayla", "alp"]:
+		Profile.hero = id
+		Profile.hero_xps[id] = 30000
+		main.start_battle(1)
+		await _wait(0.3)
+		var bs: BattleScreen = main.battle()
+		var b := bs.battle
+		b.gold = 99999
+		var tw := b.build(5, "barracks")
+		b.upgrade(tw)
+		var post: Vector2 = tw.rally
+		b.hero.pos = post + Vector2(-40, -50)
+		b.move_hero(post + Vector2(-40, -50))
+		b.call_wave()
+		b.enemies.clear()
+		var near := 0.0
+		var bd := 1e9
+		var d := 0.0
+		while d < b.paths[0].length:
+			if b.paths[0].point_at(d).distance_to(post) < bd:
+				bd = b.paths[0].point_at(d).distance_to(post)
+				near = d
+			d += 5.0
+		for i in 9:
+			var e := b._spawn(["bandit", "shield", "crow"][i % 3], 0)
+			e.dist = near - 60.0 - i * 22.0
+			b._place_enemy(e)
+		for u in b.units:
+			if u.tower == tw:
+				u.hp = u.max_hp * 0.35
+		bs._zoom_at(post + bs._offset, 2.0)
+		var ids: Array = b.hd["skills"].keys()
+		for k in 8:
+			if k == 2:
+				b.skill_cd[ids[0]] = 0.0
+			if k == 5:
+				if id == "ayla":
+					for u in b.units:
+						if u.tower == tw:
+							u.alive = false
+							u.respawn_t = 30.0
+				b.skill_cd[ids[1]] = 0.0
+				if id == "alp":
+					b.hero.hp = b.hero.max_hp * 0.4
+			await _wait(0.2)
+			await _shot(dir, "hero_%s_%d" % [id, k])
+	Profile.hero = "alp"
+
+
 func _hide_tutorial(bs: BattleScreen) -> void:
 	bs._hide_info()
 
@@ -283,6 +368,7 @@ func _selftest() -> void:
 	print("SELFTEST")
 	Profile.wipe()
 	AdService.mock_seconds = 0.3
+	AdService.interstitial_mock_seconds = 0.3
 	await _wait(0.3)
 	var play: Button = main.find_child("*", true, false) as Button
 	# menu -> campaign
@@ -303,6 +389,29 @@ func _selftest() -> void:
 	await _wait(0.3)
 	var bs: BattleScreen = main.battle()
 	check(bs != null, "battle started")
+	await _wait(0.3)
+	# first battle: the tutorial stops the game until it is read
+	check(bs.card_open and get_tree().paused, "tutorial card pauses the first battle")
+	var steps := 0
+	while bs.card_open and steps < 10:
+		var ok: Button = bs.find_child("CardOk", true, false)
+		if ok == null:
+			break
+		await _press(ok)
+		await _wait(0.15)
+		steps += 1
+	check(steps == bs.TUTORIAL.size() and Profile.tutorial_done and not get_tree().paused, "tutorial steps read (%d)" % steps)
+	# a first-time enemy gets a card with its weakness
+	Profile.seen.erase("crow")
+	bs._introduce("crow")
+	await _wait(0.2)
+	check(bs.card_open and get_tree().paused, "new enemy card pauses")
+	var okc: Button = bs.find_child("CardOk", true, false)
+	await _press(okc)
+	await _wait(0.15)
+	check(not bs.card_open and not get_tree().paused, "enemy card closes and the battle resumes")
+	for k in GameData.defs()["enemies"]:
+		Profile.seen[k] = true   # the rest of the test drives the battle without cards
 	var b := bs.battle
 	var g0 := b.gold
 	# tap spot -> ring -> tap archer twice
@@ -432,6 +541,58 @@ func _selftest() -> void:
 	check(Profile.level_stars(1) > 0, "stars saved")
 	check(Profile.level_unlocked(2), "level 2 unlocked")
 	check(Profile.hero_xp > 0, "hero gained experience (%d xp)" % Profile.hero_xp)
+	var home: Button = bs.find_child("HomeBtn", true, false)
+	check(home != null, "result screen offers Ana Sayfa")
+	if home != null:
+		await _press(home)
+		await _wait(0.1)
+		check(AdService.showing, "level-end ad shows")
+		await _wait(0.8)
+		check(main.find_child("PlayBtn", true, false) != null, "Ana Sayfa returns to the title menu")
+	# commanders: unlock, choose, train with an ad, take into battle
+	Profile.stars["2"] = 1
+	await _press(main.find_child("HeroesBtn", true, false))
+	await _wait(0.3)
+	check(main.find_child("Hero_ayla", true, false) != null, "four commanders listed")
+	await _press(main.find_child("Hero_sena", true, false))
+	await _wait(0.3)
+	await _press(main.find_child("ChooseHero", true, false))
+	await _wait(0.3)
+	check(Profile.hero == "sena", "archer commander chosen")
+	var sx := Profile.xp_of("sena")
+	await _press(main.find_child("TrainHero", true, false))
+	await _wait(0.8)
+	check(Profile.xp_of("sena") == sx + Profile.TRAIN_XP, "training ad gives experience")
+	await _press(main.find_child("BackBtn", true, false))
+	await _wait(0.2)
+	main.start_battle(1)
+	await _wait(0.2)
+	bs = main.battle()
+	check(bs.battle.hero_id == "sena" and bs.battle.hero.skin == "hero_sena", "chosen commander goes to battle")
+	await _ff(bs, 60.0)
+	check(bs.battle.xp_gained > 0, "archer commander fights (%d xp)" % bs.battle.xp_gained)
+	Profile.hero = "alp"
+	# ad-free hour: six ads play one after another by themselves
+	main.show_menu()
+	await _wait(0.2)
+	await _press(main.find_child("AdFreeBtn", true, false))
+	var tw := 0.0
+	while not Profile.is_adfree() and tw < 30.0:
+		await _wait(0.5)
+		tw += 0.5
+	check(Profile.is_adfree() and Profile.adfree_progress == 0, "six chained ads give an ad-free hour (%.0fs)" % tw)
+	var st: Label = main.find_child("AdFreeStatus", true, false)
+	check(st != null and st.text.begins_with("Tamamlandı"), "ad-free reward shown")
+	await _press(main.find_child("AdFreeStop", true, false))
+	await _wait(0.2)
+	# no level-end ad while ad-free
+	main.start_battle(1)
+	await _wait(0.2)
+	bs = main.battle()
+	bs._leave("home")
+	await _wait(0.1)
+	check(not AdService.showing and main.find_child("PlayBtn", true, false) != null, "no level-end ad in the ad-free hour")
+	Profile.adfree_until = 0.0
 	# heroic mode: one life, the last six waves, more gold
 	Profile.stars["1"] = 3
 	check(Profile.heroic_unlocked(1), "heroic opens at 3 stars")
@@ -458,15 +619,22 @@ func _selftest() -> void:
 	bs._second_chance()
 	await _wait(1.0)
 	check(bs.battle.state == Battle.State.RUNNING and bs.battle.lives == 10, "second chance via rewarded ad")
-	main.show_upgrades()
+	main.show_upgrades(main.show_menu)
 	await _wait(0.3)
 	check(Profile.free_stars() == Profile.total_stars(), "upgrade screen")
+	var sc: ScrollContainer = main.find_child("UpgradeScroll", true, false)
+	var cl: Button = main.find_child("UpgradesClose", true, false)
+	check(sc != null and cl != null and cl.get_global_rect().end.y <= 720.0 and main.find_child("BackBtn", true, false) != null,
+			"upgrade screen fits with back and close buttons")
 	check(not Profile.can_buy_upgrade("archer_rate"), "tier 2 locked before tier 1")
 	check(Profile.buy_upgrade("archer_dmg") and Profile.free_stars() == Profile.total_stars() - 1, "tier 1 costs one star")
 	check(Profile.can_buy_upgrade("archer_rate") == (Profile.free_stars() >= 2), "tier 2 opens after tier 1")
 	Profile.reset_upgrades()
 	main.show_upgrades()
 	await _wait(0.2)
+	await _press(main.find_child("UpgradesClose", true, false))
+	await _wait(0.2)
+	check(main.find_child("PlayBtn", true, false) != null, "close returns to the menu")
 	print("SELFTEST %d checks, %d failed" % [checks, fails])
 
 

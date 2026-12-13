@@ -21,7 +21,9 @@ const DMG_TIME := 0.85
 const DMG_COLORS := {"phys": Color(1.0, 0.95, 0.84), "melee": Color(0.93, 0.88, 0.78),
 	"magic": Color(0.86, 0.62, 1.0), "storm": Color(0.62, 0.86, 1.0), "fire": Color(1.0, 0.62, 0.2),
 	"burn": Color(1.0, 0.48, 0.14), "frost": Color(0.62, 0.9, 1.0), "poison": Color(0.62, 1.0, 0.34),
-	"bleed": Color(1.0, 0.34, 0.28)}
+	"bleed": Color(1.0, 0.34, 0.28), "holy": Color(1.0, 0.88, 0.42), "true": Color(1.0, 1.0, 1.0)}
+const HEAL := Color(0.55, 1.0, 0.5)
+const HOLY := Color(1.0, 0.86, 0.45)
 const STUCK_TIME := 3.0
 const FALL_TIME := 0.34
 const BUILD_TIME := 0.55
@@ -62,6 +64,8 @@ var _flag_t := {}               # flag key -> [planted time, position]
 var _texts: Array = []          # per-frame text draw list, grouped by size
 var _dmg_slot := {}             # enemy id -> [last time, slot] so rapid hits fan out
 var _chains: Array = []         # [points, t]
+var _beams: Array = []          # [from, to, t, colour, life, width]
+var _pillars: Array = []        # [pos, t, colour]  rising light columns
 var _builds := {}               # tower id -> [t, evolve branch]
 var _steps := {}                # enemy id -> last walk frame (heavy footsteps)
 var _font: Font
@@ -167,7 +171,23 @@ func on_event(e: Dictionary) -> void:
 		"hit":
 			_on_hit(e)
 		"chain":
-			_chains.append([e["pts"], 0.0])
+			_chains.append([e["pts"], -0.25 if e.get("big", false) else 0.0])   # the hero's bolt lingers
+			if e.get("big", false):
+				shake_request = maxf(shake_request, 3.0)
+				for cp in e["pts"]:
+					_burst("p_spark", cp, 4, 150.0, 0.25, 0.8, 0.2, Color(0.8, 0.9, 1.0), 0.0)
+		"heal_beam":
+			_beams.append([e["from"], e["to"], 0.0, HEAL, 0.4, 7.0])
+			var hp2: Vector2 = e["to"]
+			_burst("p_glint", hp2, 5, 50.0, 0.7, 0.9, 0.2, HEAL, -50.0, 0.0, 30.0)
+			_burst("p_glint", e["from"], 3, 30.0, 0.4, 0.7, 0.2, HOLY, -30.0)
+			if int(e.get("a", 0)) > 0:
+				_pops.append(["+%d" % int(e["a"]), hp2 + Vector2(randf_range(-6, 6), -20), 0.0, HEAL])
+		"hero_skill":
+			var sp: Vector2 = e["p"]
+			_pops.append([String(e["name"]).to_upper() + "!", sp + Vector2(0, -78), 0.0, GOLDEN, 24])
+			_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.5, 0.2, 1.1, Color(1, 0.85, 0.4, 0.85), 0.0, 0.0, false)
+			_burst("p_glint", sp + Vector2(0, -34), 10, 90.0, 0.7, 1.0, 0.2, GOLDEN, -40.0, 0.0, 40.0)
 		"freeze":
 			shake_request = maxf(shake_request, 4.0)
 			freeze_flash = 1.0
@@ -212,6 +232,38 @@ func _on_fx(n: String, e: Dictionary) -> void:
 			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.75, 0.1, r / 80.0, Color(col, 0.5), 0.0, 0.0, false)
 			_burst("p_dot", p + Vector2(0, -30), 10, 80.0, 0.6, 0.7, 0.2, col, -40.0)
 			shake_request = maxf(shake_request, 2.0)
+		"pierce":
+			_burst("p_glint", p, 12, 80.0, 0.5, 1.2, 0.2, Color(1.0, 0.95, 0.7), 0.0, 0.0, 20.0)
+			_part("glow", p, Vector2.ZERO, 0.35, 1.4, 0.4, Color(1.0, 0.9, 0.5, 0.9), 0.0, 0.0, true)
+		"volley":
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.9, 0.3, 1.3, Color(0.85, 1.0, 0.6, 0.7), 0.0, 0.0, false)
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.6, 1.3, 1.0, Color(0.85, 1.0, 0.6, 0.5), 0.0, 0.0, false)
+		"icering":
+			var r3 := float(e.get("r", 100.0))
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, r3 / 60.0, Color(0.75, 0.92, 1.0, 0.95), 0.0, 0.0, false)
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.8, 0.1, r3 / 75.0, Color(1, 1, 1, 0.6), 0.0, 0.0, false)
+			for i in 16:
+				var ang := TAU * i / 16.0
+				var q := p + Vector2(cos(ang), sin(ang) * 0.55) * r3 * 0.8
+				_burst("p_shard", q, 2, 90.0, 0.7, 1.1, 0.5, Color.WHITE, 300.0, 10.0, 50.0)
+			_burst("p_glint", p, 20, r3 * 1.6, 0.9, 1.0, 0.2, ICE, 0.0, 0.0, 10.0)
+			_decal("d_frost", p + Vector2(0, 6), 1.8, Color(1, 1, 1, 0.7), r3 / 40.0)
+			freeze_flash = maxf(freeze_flash, 0.35)
+			shake_request = maxf(shake_request, 3.0)
+		"sanctuary":
+			var r4 := float(e.get("r", 140.0))
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.7, 0.2, r4 / 62.0, Color(HEAL, 0.9), 0.0, 0.0, false)
+			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 1.0, r4 / 62.0, r4 / 70.0, Color(HOLY, 0.6), 0.0, 0.0, false)
+			_part("glow", p + Vector2(0, -10), Vector2.ZERO, 0.9, 0.5, r4 / 30.0, Color(0.7, 1.0, 0.55, 0.35), 0.0, 0.0, false)
+			_pillars.append([p, 0.0, HOLY])
+			for u in battle.units:
+				if u.alive and u.pos.distance_to(p) <= r4:
+					_fx_anim("heal", u.pos + Vector2(0, -16), 1.0)
+					_burst("p_glint", u.pos + Vector2(0, -20), 4, 40.0, 0.9, 0.9, 0.2, HEAL, -60.0)
+		"revive":
+			_pillars.append([p, 0.0, Color(1.0, 0.95, 0.75)])
+			_burst("p_glint", p + Vector2(0, -20), 14, 70.0, 1.0, 1.1, 0.2, HOLY, -80.0, 0.0, 30.0)
+			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.7, Color(HOLY, 0.9), 0.0, 0.0, false)
 		"bulwark":
 			_burst("p_glint", p + Vector2(0, -24), 14, 70.0, 0.8, 1.1, 0.2, Color(0.7, 0.85, 1.0), -30.0)
 			_part("ring", p + Vector2(0, -18), Vector2.ZERO, 0.5, 0.2, 0.6, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, true)
@@ -289,8 +341,20 @@ func _on_hit(e: Dictionary) -> void:
 	var mat: String = e.get("m", "flesh")
 	var dir := Vector2.from_angle(float(e.get("a", 0.0)))
 	match e["n"]:
-		"arrow", "sling":
+		"arrow", "sling", "hero_arrow":
 			_impact_by_material(mat, p, dir)
+		"hero_bolt":
+			_fx_anim("spark", p, 1.1, Color(0.6, 0.85, 1.0))
+			_burst("p_glint", p, 5, 70.0, 0.4, 0.8, 0.1, Color(0.6, 0.85, 1.0), 0.0)
+		"hero_holy":
+			_fx_anim("spark", p, 1.0, HOLY)
+			_burst("p_glint", p, 4, 60.0, 0.5, 0.8, 0.1, HOLY, -30.0)
+		"hero_pierce":
+			_fx_anim("spark", p, 1.6, Color(1.0, 0.95, 0.7))
+			_burst("p_spark", p, 10, 200.0, 0.3, 0.9, 0.2, Color(1.0, 0.9, 0.6), 0.0)
+			_part("ring", p, Vector2.ZERO, 0.35, 0.2, 0.9, Color(1, 0.95, 0.75, 0.9), 0.0, 0.0, true)
+			_impact_by_material(mat, p, dir, 1.6)
+			shake_request = maxf(shake_request, 3.0)
 		"fire_arrow":
 			_fx_anim("fburst", p, 0.55)
 			_burst("p_dot", p, 6, 80.0, 0.5, 0.45, 0.1, EMBER, -40.0)
@@ -396,6 +460,12 @@ func _step_visuals(dt: float) -> void:
 	for c in _chains:
 		c[1] += dt
 	_chains = _chains.filter(func(c): return c[1] < 0.24)
+	for bm in _beams:
+		bm[2] += dt
+	_beams = _beams.filter(func(bm): return bm[2] < bm[4])
+	for pl in _pillars:
+		pl[1] += dt
+	_pillars = _pillars.filter(func(pl): return pl[1] < 0.9)
 	for d in _decals:
 		d[2] += dt
 	_decals = _decals.filter(func(d): return d[2] < d[3])
@@ -537,6 +607,8 @@ func clear_visuals() -> void:
 	_parts.clear()
 	_decals.clear()
 	_chains.clear()
+	_beams.clear()
+	_pillars.clear()
 	_builds.clear()
 
 
@@ -640,6 +712,20 @@ func _draw_all() -> void:
 		Atlas.draw(self, "%s_%d" % [prefix, fi], f[1], false, f[4], f[3])
 	for c in _chains:
 		_draw_chain(c[0], c[1])
+	for bm in _beams:
+		var ba: float = clampf(1.0 - bm[2] / bm[4], 0.0, 1.0)
+		var bc: Color = bm[3]
+		Atlas.draw_seg(self, "beam", bm[0], bm[1], bm[5] * 2.2, Color(bc, 0.35 * ba))
+		Atlas.draw_seg(self, "beam", bm[0], bm[1], bm[5], Color(Color.WHITE.lerp(bc, 0.4), 0.9 * ba))
+		Atlas.draw(self, "glow", bm[1], false, Color(bc, 0.6 * ba), 0.6)
+	for pl in _pillars:
+		var pk: float = pl[1] / 0.9
+		var pa := sin(pk * PI)
+		var pc: Color = pl[2]
+		var base: Vector2 = pl[0]
+		Atlas.draw_seg(self, "beam", base + Vector2(0, 6), base + Vector2(0, -150 - 60 * pk), 46.0, Color(pc, 0.3 * pa))
+		Atlas.draw_seg(self, "beam", base + Vector2(0, 6), base + Vector2(0, -140 - 60 * pk), 16.0, Color(1, 1, 1, 0.75 * pa))
+		Atlas.draw(self, "glow", base, false, Color(pc, 0.55 * pa), 1.4)
 	if aim_mode != "" and aim_pos.x > -900:
 		var r := 72.0 if aim_mode == "rain" else 40.0
 		Atlas.draw(self, "ring", aim_pos, false, Color(1, 0.85, 0.5, 0.85), r / 64.0)
@@ -673,7 +759,8 @@ func _draw_all() -> void:
 		_texts.append([fs, d[1] + Vector2(d[5] * k - 40.0, -30.0 * rise), d[0], d[3], a4, 80])
 	for p in _pops:
 		var a3: float = clampf(1.0 - (p[2] - 0.6) / 0.5, 0.0, 1.0)
-		_texts.append([20, p[1] + Vector2(0, -24 * p[2]), p[0], p[3], a3, 60])
+		var ps: int = p[4] if p.size() > 4 else 20
+		_texts.append([ps, p[1] + Vector2(0, -24 * p[2]), p[0], p[3], a3, 60 if ps <= 20 else 320])
 	if _texts.is_empty():
 		return
 	_texts.sort_custom(func(x, y): return x[0] < y[0])
@@ -741,6 +828,23 @@ func _draw_shot(s: Battle.Shot) -> void:
 			Atlas.draw(self, "bolt", s.pos, false, Color.WHITE, 1.2)
 		"sling":
 			Atlas.draw_rot(self, "stone", s.pos, s.t * 14.0, Color(0.9, 0.85, 0.8), 0.6)
+		"hero_arrow":
+			Atlas.draw_seg(self, "beam", s.pos - dir * 22.0, s.pos, 3.0, Color(0.8, 1.0, 0.6, 0.35))
+			Atlas.draw_rot(self, "arrow", s.pos, s.angle, Color(1.0, 1.0, 0.9), 1.1)
+		"hero_pierce":
+			Atlas.draw_seg(self, "beam", s.pos - dir * 60.0, s.pos, 14.0, Color(1.0, 0.85, 0.4, 0.4))
+			Atlas.draw_seg(self, "beam", s.pos - dir * 40.0, s.pos, 5.0, Color(1.0, 1.0, 0.9, 0.95))
+			Atlas.draw(self, "glow", s.pos, false, Color(1.0, 0.85, 0.45, 0.85), 0.9)
+			Atlas.draw_rot(self, "arrow", s.pos, s.angle, Color(1.0, 0.95, 0.75), 1.5)
+		"hero_bolt":
+			Atlas.draw_seg(self, "beam", s.pos - dir * 30.0, s.pos, 12.0, Color(0.4, 0.7, 1.0, 0.45))
+			Atlas.draw_seg(self, "beam", s.pos - dir * 16.0, s.pos, 5.0, Color(0.9, 0.97, 1.0, 0.95))
+			Atlas.draw(self, "glow", s.pos, false, Color(0.45, 0.75, 1.0, 0.85), 0.95)
+			Atlas.draw(self, "bolt", s.pos, false, Color(0.75, 0.9, 1.0), 1.1)
+		"hero_holy":
+			Atlas.draw_seg(self, "beam", s.pos - dir * 24.0, s.pos, 10.0, Color(1.0, 0.85, 0.4, 0.4))
+			Atlas.draw(self, "glow", s.pos, false, Color(1.0, 0.85, 0.45, 0.9), 0.8)
+			Atlas.draw(self, "p_glint", s.pos, false, Color(1, 1, 0.9), 1.2)
 		"stone", "boulder", "firepot", "flask", "giant_rock":
 			var k := clampf(s.t / s.dur, 0.0, 1.0)
 			var big: float = {"stone": 1.7, "boulder": 2.0, "firepot": 1.45, "flask": 1.3, "giant_rock": 2.6}[s.kind]
@@ -920,7 +1024,7 @@ func _unit_frame(base: String, moving: bool, anim: float, attacking: float) -> S
 
 
 func _draw_unit(u: Battle.Unit) -> void:
-	var base := u.kind
+	var base := u.skin if u.kind == "hero" and u.skin != "" else u.kind
 	if u.kind == "soldier":
 		base = u.tower.branch if u.tower.level >= 3 else "soldier%d" % (u.tower.level + 1)
 	var moving := u.target == null and u.pos.distance_to(u.home) > 3.0 or (u.target != null and u.attacking <= 0.0 and u.pos.distance_to(u.target.pos) > 30.0)
