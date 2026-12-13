@@ -16,18 +16,18 @@
      6
     ],
     [
-     7,
-     11
+     4,
+     7
     ],
     [
-     12,
-     18
+     5,
+     8
     ]
    ],
    "rate": [
     0.8,
-    0.7,
-    0.6
+    0.75,
+    0.7
    ],
    "range": [
     140,
@@ -38,37 +38,49 @@
    "branches": {
     "fire": {
      "name": "Alev Okçuları",
-     "desc": "Neftli oklar. Vurduğu düşman 3 sn yanar (zırh işlemez).",
+     "desc": "Üç alevli okçu. Vurduğu düşman 3 sn yanar (zırh işlemez).",
      "cost": 220,
      "dmg": [
-      15,
-      22
+      6,
+      9
      ],
-     "rate": 0.6,
+     "rate": 0.65,
      "range": 178,
      "burn": [
       8,
       3.0
      ],
-     "proj": "fire_arrow"
+     "proj": "fire_arrow",
+     "muzzle": -112
     },
     "frost": {
      "name": "Ayaz Okçuları",
-     "desc": "Buz uçlu oklar. Düşmanı 2 sn %45 yavaşlatır.",
+     "desc": "Üç buz okçusu. Düşmanı 2 sn %45 yavaşlatır.",
      "cost": 200,
      "dmg": [
-      13,
-      19
+      5,
+      8
      ],
-     "rate": 0.55,
+     "rate": 0.62,
      "range": 186,
      "slow": [
       0.45,
       2.0
      ],
-     "proj": "ice_arrow"
+     "proj": "ice_arrow",
+     "muzzle": -112
     }
-   }
+   },
+   "archers": [
+    1,
+    2,
+    3
+   ],
+   "muzzle": [
+    -82,
+    -90,
+    -104
+   ]
   },
   "barracks": {
    "name": "Kışla",
@@ -85,11 +97,15 @@
     128,
     140
    ],
-   "soldiers": 3,
+   "soldiers": [
+    3,
+    4,
+    5
+   ],
    "soldier_hp": [
     50,
-    90,
-    150
+    70,
+    95
    ],
    "soldier_dmg": [
     [
@@ -97,44 +113,44 @@
      3
     ],
     [
-     3,
-     5
+     2,
+     4
     ],
     [
-     6,
-     9
+     3,
+     6
     ]
    ],
    "soldier_armor": [
     0.0,
-    0.15,
-    0.3
+    0.1,
+    0.2
    ],
    "soldier_rate": 1.0,
    "respawn": 10.0,
    "branches": {
     "guard": {
      "name": "Demir Muhafızlar",
-     "desc": "Ağır zırhlı kalkanlılar. Yolu taş duvar gibi tutar.",
+     "desc": "Beş ağır zırhlı kalkanlı. Yolu taş duvar gibi tutar.",
      "cost": 220,
-     "soldier_hp": 300,
+     "soldier_hp": 190,
      "soldier_dmg": [
-      8,
-      12
+      5,
+      8
      ],
-     "soldier_armor": 0.55,
+     "soldier_armor": 0.5,
      "soldier_rate": 1.0
     },
     "blade": {
      "name": "Pala Ustaları",
-     "desc": "Hızlı ve ölümcül. Her vuruş 3 sn kanatır.",
+     "desc": "Beş hızlı palacı. Her vuruş 3 sn kanatır.",
      "cost": 230,
-     "soldier_hp": 190,
+     "soldier_hp": 125,
      "soldier_dmg": [
-      15,
-      22
+      9,
+      14
      ],
-     "soldier_armor": 0.3,
+     "soldier_armor": 0.25,
      "soldier_rate": 0.7,
      "bleed": [
       5,
@@ -194,7 +210,8 @@
       0.7,
       100
      ],
-     "proj": "storm"
+     "proj": "storm",
+     "muzzle": -148
     },
     "venom": {
      "name": "Zehir Simyacısı",
@@ -212,9 +229,15 @@
       4.0,
       0.35
      ],
-     "proj": "flask"
+     "proj": "flask",
+     "muzzle": -112
     }
-   }
+   },
+   "muzzle": [
+    -72,
+    -66,
+    -118
+   ]
   },
   "catapult": {
    "name": "Mancınık",
@@ -232,12 +255,12 @@
      15
     ],
     [
-     17,
-     29
+     9,
+     15
     ],
     [
-     30,
-     48
+     10,
+     17
     ]
    ],
    "rate": [
@@ -259,37 +282,49 @@
    "branches": {
     "naphtha": {
      "name": "Neft Mancınığı",
-     "desc": "Yanan neft küpü. Düştüğü yer 4 sn alev alır.",
+     "desc": "Üç yanan neft küpü. Düştüğü yer 3,5 sn alev alır.",
      "cost": 300,
      "dmg": [
-      30,
-      45
+      10,
+      15
      ],
      "rate": 3.0,
      "range": 186,
      "splash": 60,
      "zone": [
-      26,
-      4.0,
-      52
+      12,
+      3.5,
+      44
      ],
-     "proj": "firepot"
+     "proj": "firepot",
+     "muzzle": -44
     },
     "crusher": {
      "name": "Gürz Mancınığı",
-     "desc": "Dev kaya. Ağır hasar ve 1,5 sn sersemletme.",
+     "desc": "Üç dev kaya. Ağır hasar ve 1,2 sn sersemletme.",
      "cost": 300,
      "dmg": [
-      75,
-      115
+      26,
+      38
      ],
      "rate": 3.4,
      "range": 192,
      "splash": 50,
-     "stun": 1.5,
-     "proj": "boulder"
+     "stun": 1.2,
+     "proj": "boulder",
+     "muzzle": -44
     }
-   }
+   },
+   "shots": [
+    1,
+    2,
+    3
+   ],
+   "muzzle": [
+    -34,
+    -38,
+    -42
+   ]
   }
  },
  "enemies": {
@@ -436,7 +471,11 @@
     12,
     22
    ],
-   "hit_radius": 24
+   "hit_radius": 30,
+   "boost_burn": [
+    10,
+    3.0
+   ]
   },
   "reinforce": {
    "name": "Takviye",
@@ -449,7 +488,13 @@
     5
    ],
    "armor": 0.1,
-   "life": 18.0
+   "life": 18.0,
+   "boost_count": 4
+  },
+  "freeze": {
+   "name": "Buz Nefesi",
+   "time": 6.0,
+   "boss_time": 3.0
   }
  },
  "rules": {
@@ -459,33 +504,130 @@
    18,
    8
   ],
-  "second_chance_lives": 10
+  "second_chance_lives": 10,
+  "boosts_per_battle": 3,
+  "freezes_per_battle": 1
  },
  "upgrades": {
-  "sharp_arrows": {
-   "name": "Keskin Oklar",
-   "desc": "Okçu hasarı +%15",
-   "cost": 2
+  "archer": {
+   "name": "Okçular",
+   "icon": "ic_archer",
+   "tiers": [
+    {
+     "id": "archer_dmg",
+     "name": "Keskin Oklar",
+     "desc": "Okçu hasarı +%15",
+     "cost": 1
+    },
+    {
+     "id": "archer_rate",
+     "name": "Seri Yay",
+     "desc": "Okçu atış hızı +%15",
+     "cost": 2
+    },
+    {
+     "id": "archer_range",
+     "name": "Kartal Gözü",
+     "desc": "Okçu menzili +%12",
+     "cost": 3
+    }
+   ]
   },
-  "iron_mail": {
-   "name": "Demir Zırh",
-   "desc": "Asker canı +%25",
-   "cost": 2
+  "barracks": {
+   "name": "Kışla",
+   "icon": "ic_barracks",
+   "tiers": [
+    {
+     "id": "barracks_hp",
+     "name": "Demir Zırh",
+     "desc": "Asker canı +%25",
+     "cost": 1
+    },
+    {
+     "id": "barracks_dmg",
+     "name": "Usta Kılıç",
+     "desc": "Asker hasarı +%20",
+     "cost": 2
+    },
+    {
+     "id": "barracks_respawn",
+     "name": "Seri Toplanma",
+     "desc": "Ölen asker %35 daha hızlı döner",
+     "cost": 3
+    }
+   ]
   },
-  "fire_stone": {
-   "name": "Ateş Taşı",
-   "desc": "Mancınık alanı +%20",
-   "cost": 2
+  "mage": {
+   "name": "Büyücüler",
+   "icon": "ic_mage",
+   "tiers": [
+    {
+     "id": "mage_dmg",
+     "name": "Bilge Mühür",
+     "desc": "Büyücü hasarı +%15",
+     "cost": 1
+    },
+    {
+     "id": "mage_rate",
+     "name": "Akan Güç",
+     "desc": "Büyücü atış hızı +%12",
+     "cost": 2
+    },
+    {
+     "id": "mage_range",
+     "name": "Geniş Görüş",
+     "desc": "Büyücü menzili +%12",
+     "cost": 3
+    }
+   ]
   },
-  "wise_seal": {
-   "name": "Bilge Mühür",
-   "desc": "Büyücü hasarı +%15",
-   "cost": 2
+  "catapult": {
+   "name": "Mancınıklar",
+   "icon": "ic_catapult",
+   "tiers": [
+    {
+     "id": "catapult_splash",
+     "name": "Ateş Taşı",
+     "desc": "Mancınık patlama alanı +%20",
+     "cost": 1
+    },
+    {
+     "id": "catapult_dmg",
+     "name": "Ağır Gülle",
+     "desc": "Mancınık hasarı +%15",
+     "cost": 2
+    },
+    {
+     "id": "catapult_range",
+     "name": "Uzun Kol",
+     "desc": "Mancınık menzili +%10",
+     "cost": 3
+    }
+   ]
   },
-  "war_chest": {
-   "name": "Savaş Sandığı",
-   "desc": "Her savaşa +50 altın",
-   "cost": 1
+  "fort": {
+   "name": "Kale",
+   "icon": "ic_lives",
+   "tiers": [
+    {
+     "id": "fort_gold",
+     "name": "Savaş Sandığı",
+     "desc": "Her savaşa +50 altın",
+     "cost": 1
+    },
+    {
+     "id": "fort_cd",
+     "name": "Hızlı Ulaklar",
+     "desc": "Yetenek bekleme süresi -%20",
+     "cost": 2
+    },
+    {
+     "id": "fort_hero",
+     "name": "Komutan Eğitimi",
+     "desc": "Komutan canı ve hasarı +%20",
+     "cost": 3
+    }
+   ]
   }
  }
 }

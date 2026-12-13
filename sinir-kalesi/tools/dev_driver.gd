@@ -15,6 +15,8 @@ func _ready() -> void:
 		if a.begins_with("--capture"):
 			var dir := a.get_slice("=", 1) if a.contains("=") else "user://shots"
 			await _capture(dir)
+		elif a.begins_with("--fxshots="):
+			await _capture_fx(a.get_slice("=", 1))
 		elif a == "--selftest":
 			await _selftest()
 		elif a == "--perf":
@@ -138,6 +140,27 @@ func _capture(dir: String) -> void:
 	await _shot(dir, "06b_evolved")
 	await _wait(1.3)
 	await _shot(dir, "06c_evolved")
+	# orders: purple flag where the hero goes, blue flag where the guards rally
+	b1.move_hero(b1.hero.pos + Vector2(-260, 120))
+	for t in b1.towers:
+		if t.kind == "barracks":
+			b1.set_rally(t, t.pos + Vector2(-400, 300))   # far tap: clamped onto the road in range
+			break
+	await _wait(0.25)
+	await _shot(dir, "06e_flags")
+	# zoomed in on the catapults, stones in the air
+	for t in b1.towers:
+		if t.kind == "catapult":
+			bs._zoom_at(t.pos + bs._offset, 1.8)
+			break
+	for k in 4:
+		await _wait(0.45)
+		await _shot(dir, "06f_zoom_%d" % k)
+	bs._zoom_at(Vector2(640, 360), 1.0)
+	bs._layout()
+	b1.cast_freeze()
+	await _wait(0.3)
+	await _shot(dir, "06g_freeze")
 	# level III archer tower offering its two specialisations
 	for i in b1.spots.size():
 		if b1.spot_tower[i] == null:
@@ -161,6 +184,69 @@ func _capture(dir: String) -> void:
 	await _ff(bs, 400.0)
 	await _wait(3.0)
 	await _shot(dir, "08_result")
+
+
+## Close-up frames of projectiles, archers and order flags (art review).
+func _capture_fx(dir: String) -> void:
+	main.start_battle(1)
+	await _wait(0.3)
+	var bs: BattleScreen = main.battle()
+	var b := bs.battle
+	b.gold = 99999
+	var cat := b.build(8, "catapult")
+	b.upgrade(cat)
+	b.upgrade(cat)
+	var arc := b.build(9, "archer")
+	b.upgrade(arc)
+	b.upgrade(arc)
+	var mg := b.build(10, "mage")
+	b.upgrade(mg)
+	await _wait(1.0)
+	b.call_wave()
+	for i in 14:
+		var e := b._spawn(["ogre", "bandit", "shield", "crow"][i % 4], 0)
+		e.dist = 1500.0 + i * 26.0
+		b._place_enemy(e)
+	b.move_hero(Vector2(900, 330))
+	bs._zoom_at(Vector2(640, 300), 1.8)
+	bs._offset += Vector2(-700, 120)
+	bs._clamp_camera()
+	_hide_tutorial(bs)
+	for k in 6:
+		await _wait(0.22)
+		_hide_tutorial(bs)
+		await _shot(dir, "fx_%d" % k)
+	# mages: poison flask and lightning leave from the tower top
+	b.upgrade(mg)
+	b.evolve(mg, "venom")
+	var st := b.build(7, "mage")
+	b.upgrade(st)
+	b.upgrade(st)
+	b.evolve(st, "storm")
+	for i in 10:
+		var e := b._spawn(["ogre", "bandit"][i % 2], 0)
+		e.dist = 1350.0 + i * 30.0
+		b._place_enemy(e)
+	bs._zoom_at(Vector2(640, 360), 1.0)
+	bs._layout()
+	bs._zoom_at((mg.pos + st.pos) / 2.0 + bs._offset, 1.6)
+	for k in 4:
+		await _wait(0.3)
+		_hide_tutorial(bs)
+		await _shot(dir, "fx_mage_%d" % k)
+	# boosted (flaming) arrow rain, then the freeze
+	b.boosts = 1
+	b.rain_cd = 0.0
+	b.cast_rain(b.enemies[b.enemies.size() - 1].pos)
+	await _wait(0.5)
+	await _shot(dir, "fx_firerain")
+	b.cast_freeze()
+	await _wait(0.35)
+	await _shot(dir, "fx_freeze")
+
+
+func _hide_tutorial(bs: BattleScreen) -> void:
+	bs._hide_info()
 
 
 func _selftest() -> void:
@@ -234,12 +320,39 @@ func _selftest() -> void:
 	var dest := Vector2(400, 300)
 	await _click(dest + bs._offset)
 	check(b.hero.home.distance_to(dest) < 1.0, "hero ordered to move")
+	# a selected hero walks onto a tower plot instead of opening its menu
+	await _click(b.hero.pos + bs._offset + Vector2(0, -20))
+	var plot := b.spots[b.spots.size() - 1]
+	await _click(plot + bs._offset)
+	check(b.hero.home.distance_to(plot) < 1.0 and bs._sel_spot < 0, "hero walks onto a plot when ordered")
+	# zoom in on a point, it stays under the cursor; zoom back out
+	var focus := Vector2(640, 360)
+	var before := bs.to_world(focus)
+	bs._zoom_at(focus, 1.6)
+	check(absf(bs._zoom - 1.6) < 0.01 and bs.to_world(focus).distance_to(before) < 1.0, "zoom keeps focus point")
+	bs._offset += Vector2(5000, 5000)
+	bs._clamp_camera()
+	check(bs.to_world(Vector2.ZERO).x >= -160.0 - 0.5 and bs.to_world(Vector2.ZERO).y >= -0.5, "pan clamped to map")
+	bs._zoom_at(focus, 1.0)
+	bs._layout()
 	# ability needs running battle
 	await _ff(bs, 12.0, false)
 	await _press(bs.btn_rain)
 	check(bs._aim == "rain", "rain aiming")
 	await _click(Vector2(500, 300) + bs._offset)
 	check(b.rain_cd > 0.0, "rain cast")
+	# rewarded-ad boost -> next reinforcements bring four men
+	await _press(bs.btn_boost)
+	await _wait(0.8)
+	check(b.boosts == 1, "boost bought with rewarded ad")
+	var units0 := b.units.size()
+	b.reinforce_cd = 0.0
+	b.cast_reinforce(b.paths[0].pts[3])
+	check(b.units.size() - units0 == 4 and b.boosts == 0, "boosted reinforcements: 4 men")
+	# rewarded-ad freeze
+	await _press(bs.btn_freeze)
+	await _wait(0.8)
+	check(b.freezes_used == 1, "freeze via rewarded ad")
 	# play out with bot
 	var played0 := Sfx.played
 	await _ff(bs, 900.0)
@@ -263,6 +376,12 @@ func _selftest() -> void:
 	main.show_upgrades()
 	await _wait(0.3)
 	check(Profile.free_stars() == Profile.total_stars(), "upgrade screen")
+	check(not Profile.can_buy_upgrade("archer_rate"), "tier 2 locked before tier 1")
+	check(Profile.buy_upgrade("archer_dmg") and Profile.free_stars() == Profile.total_stars() - 1, "tier 1 costs one star")
+	check(Profile.can_buy_upgrade("archer_rate") == (Profile.free_stars() >= 2), "tier 2 opens after tier 1")
+	Profile.reset_upgrades()
+	main.show_upgrades()
+	await _wait(0.2)
 	print("SELFTEST %d checks, %d failed" % [checks, fails])
 
 

@@ -4,7 +4,7 @@ extends Node
 signal changed
 
 const VERSION := 1
-const AD_CAPS := {"second_chance": 6, "war_funds": 12}
+const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15}
 
 var stars := {}            # "1" -> 0..3
 var owned := {}            # upgrade id -> true
@@ -31,6 +31,14 @@ func to_dict() -> Dictionary:
 func from_dict(d: Dictionary) -> void:
 	stars = d.get("stars", {})
 	owned = d.get("owned", {})
+	# saves from before the tiered upgrades: map the old single upgrades over
+	var old := {"sharp_arrows": "archer_dmg", "iron_mail": "barracks_hp", "fire_stone": "catapult_splash",
+			"wise_seal": "mage_dmg", "war_chest": "fort_gold"}
+	for k in old:
+		if owned.has(k):
+			if owned[k]:
+				owned[old[k]] = true
+			owned.erase(k)
 	music_on = d.get("music_on", true)
 	sfx_on = d.get("sfx_on", true)
 	ads = d.get("ads", {"day": "", "counts": {}})
@@ -70,12 +78,23 @@ func total_stars() -> int:
 	return t
 
 
+## Upgrade tiers by id: {"line": line id, "i": tier index, "cost": stars}.
+func upgrade_tiers() -> Dictionary:
+	var out := {}
+	var ups: Dictionary = GameData.defs()["upgrades"]
+	for line in ups:
+		var tiers: Array = ups[line]["tiers"]
+		for i in tiers.size():
+			out[tiers[i]["id"]] = {"line": line, "i": i, "cost": int(tiers[i]["cost"])}
+	return out
+
+
 func spent_stars() -> int:
 	var t := 0
-	var ups: Dictionary = GameData.defs()["upgrades"]
+	var tiers := upgrade_tiers()
 	for k in owned:
-		if owned[k] and ups.has(k):
-			t += int(ups[k]["cost"])
+		if owned[k] and tiers.has(k):
+			t += int(tiers[k]["cost"])
 	return t
 
 
@@ -83,9 +102,20 @@ func free_stars() -> int:
 	return total_stars() - spent_stars()
 
 
+## Tiers are bought in order: the second needs the first, the third the second.
+func can_buy_upgrade(id: String) -> bool:
+	var tiers := upgrade_tiers()
+	if owned.get(id, false) or not tiers.has(id) or free_stars() < int(tiers[id]["cost"]):
+		return false
+	var i: int = tiers[id]["i"]
+	if i > 0:
+		var prev: String = GameData.defs()["upgrades"][tiers[id]["line"]]["tiers"][i - 1]["id"]
+		return owned.get(prev, false)
+	return true
+
+
 func buy_upgrade(id: String) -> bool:
-	var ups: Dictionary = GameData.defs()["upgrades"]
-	if owned.get(id, false) or not ups.has(id) or free_stars() < int(ups[id]["cost"]):
+	if not can_buy_upgrade(id):
 		return false
 	owned[id] = true
 	save()

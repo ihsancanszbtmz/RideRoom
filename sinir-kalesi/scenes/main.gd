@@ -12,7 +12,7 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color("#120e0a"))
 	var args := OS.get_cmdline_user_args()
 	for a in args:
-		if a.begins_with("--capture") or a == "--selftest" or a == "--perf":
+		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf":
 			var drv: Node = load("res://tools/dev_driver.gd").new()
 			drv.name = "DevDriver"
 			add_child(drv)
@@ -208,49 +208,65 @@ func _level_card(n: int) -> Control:
 func show_upgrades() -> void:
 	_clear()
 	var root := _ui()
-	var v := _center_box(root, 760)
-	var t := UiTheme.outlined(UiTheme.title("KALE GELİŞTİRMELERİ", 48), 10)
+	var v := _center_box(root, 1040)
+	v.add_theme_constant_override("separation", 8)
+	var t := UiTheme.outlined(UiTheme.title("KALE GELİŞTİRMELERİ", 44), 10)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var free := UiTheme.outlined(UiTheme.label("Boştaki yıldız: %d  (savaşlarda yıldız kazan)" % Profile.free_stars(), 24,
+	var free := UiTheme.outlined(UiTheme.label("Boştaki yıldız: %d ★   ·   Kademeler sırayla açılır: 1★ → 2★ → 3★. Her bölümde geçerli." % Profile.free_stars(), 22,
 			UiTheme.GOLD), 6)
 	free.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(free)
 	var ups: Dictionary = GameData.defs()["upgrades"]
-	for id in ups:
-		var u: Dictionary = ups[id]
+	for line in ups:
+		var u: Dictionary = ups[line]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 10))
+		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 8))
 		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
 		p.add_child(h)
-		var tv := VBoxContainer.new()
-		tv.add_theme_constant_override("separation", 0)
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_child(UiTheme.label(u["name"], 26, UiTheme.GOLD, UiTheme.bold_font()))
-		tv.add_child(UiTheme.label(u["desc"], 20, UiTheme.TEXT))
-		h.add_child(tv)
-		var owned: bool = Profile.owned.get(id, false)
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(190, 56)
-		if owned:
-			b.text = "Alındı"
-			b.disabled = true
-		else:
-			b.text = "%d★ ile al" % int(u["cost"])
-			b.disabled = Profile.free_stars() < int(u["cost"])
-			b.pressed.connect(func():
-				if Profile.buy_upgrade(id):
-					Sfx.play("upgrade")
-					show_upgrades())
-		h.add_child(b)
+		var ic := TextureRect.new()
+		ic.texture = Atlas.ui(u.get("icon", "ic_star"))
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.custom_minimum_size = Vector2(52, 52)
+		h.add_child(ic)
+		var nm := UiTheme.label(u["name"], 24, UiTheme.GOLD, UiTheme.bold_font())
+		nm.custom_minimum_size = Vector2(130, 0)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		h.add_child(nm)
+		for tier in u["tiers"]:
+			h.add_child(_tier_card(tier))
 		v.add_child(p)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
 	_button(row, "Geri", show_campaign, 240)
-	_button(row, "Sıfırla", func():
+	_button(row, "Sıfırla (yıldızları geri al)", func():
 		Profile.reset_upgrades()
-		show_upgrades(), 240)
+		show_upgrades(), 380)
+
+
+func _tier_card(tier: Dictionary) -> Control:
+	var id: String = tier["id"]
+	var have: bool = Profile.owned.get(id, false)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(272, 66)
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size", 18)
+	var stars := "★".repeat(int(tier["cost"]))
+	if have:
+		b.text = "✓ %s\n%s" % [tier["name"], tier["desc"]]
+		b.disabled = true
+		b.add_theme_color_override("font_disabled_color", Color("#9be07a"))
+	else:
+		b.text = "%s %s\n%s" % [stars, tier["name"], tier["desc"]]
+		b.disabled = not Profile.can_buy_upgrade(id)
+		b.pressed.connect(func():
+			if Profile.buy_upgrade(id):
+				Sfx.play("upgrade")
+				show_upgrades())
+	return b
 
 
 # ---------------------------------------------------------------- settings

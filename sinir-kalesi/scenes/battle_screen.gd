@@ -31,7 +31,22 @@ var _aim := ""
 var _rally_tower: Battle.Tower = null
 var _wave_btns: Array[MedalButton] = []
 var _shake := 0.0
-var _offset := Vector2.ZERO
+var _offset := Vector2.ZERO      # camera: world origin on screen (pan)
+var _zoom := 1.0
+var _touches := {}                 # finger index -> screen position
+var _pinch_d := 0.0
+var _pinch_c := Vector2.ZERO
+var _press_pos := Vector2.ZERO
+var _pressing := false
+var _dragged := false
+var _pinched := false
+var _frost: ColorRect
+var btn_boost: MedalButton
+var btn_freeze: MedalButton
+const ZOOM_MIN := 1.0
+const ZOOM_MAX := 2.0
+const MAP_RECT := Rect2(-160, 0, 1600, 720)   # what the painted map covers, in world units
+const DRAG_START := 14.0
 var _hint_step := 0
 
 var lbl_lives: Label
@@ -81,8 +96,31 @@ func setup(n: int) -> void:
 
 func _layout() -> void:
 	var vs := get_viewport_rect().size
-	_offset = ((vs - WORLD) / 2.0).floor()
+	_offset = ((vs - WORLD * _zoom) / 2.0).floor()
+	_clamp_camera()
+
+
+## Keep the painted map covering the whole screen at any zoom/pan.
+func _clamp_camera() -> void:
+	var vs := get_viewport_rect().size
+	var lo := vs - MAP_RECT.end * _zoom
+	var hi := -MAP_RECT.position * _zoom
+	_offset.x = (lo.x + hi.x) / 2.0 if lo.x > hi.x else clampf(_offset.x, lo.x, hi.x)
+	_offset.y = (lo.y + hi.y) / 2.0 if lo.y > hi.y else clampf(_offset.y, lo.y, hi.y)
 	world.position = _offset
+	world.scale = Vector2.ONE * _zoom
+
+
+func _zoom_at(screen_p: Vector2, z: float) -> void:
+	var nz := clampf(z, ZOOM_MIN, ZOOM_MAX)
+	var wp := to_world(screen_p)
+	_zoom = nz
+	_offset = screen_p - wp * _zoom
+	_clamp_camera()
+
+
+func to_world(screen_p: Vector2) -> Vector2:
+	return (screen_p - _offset) / _zoom
 
 
 # ---------------------------------------------------------------- loop
@@ -90,6 +128,8 @@ func _layout() -> void:
 func _process(delta: float) -> void:
 	if battle == null:
 		return
+	if AdService.showing:
+		return   # the world holds still while a rewarded ad is on screen
 	if not finished:
 		_acc += minf(delta, 0.1) * speed
 		var steps := 0
@@ -111,6 +151,10 @@ func _process(delta: float) -> void:
 		world.position = _offset + Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
 	else:
 		world.position = _offset
+	if view.freeze_flash > 0.0:
+		view.freeze_flash = maxf(0.0, view.freeze_flash - delta * 0.9)
+	_frost.color.a = 0.32 * view.freeze_flash
+	_frost.visible = _frost.color.a > 0.005
 	_refresh_hud()
 
 
@@ -138,14 +182,68 @@ func _handle_events() -> void:
 
 # ---------------------------------------------------------------- input
 
+## One finger: tap (on release) or drag to pan. Two fingers: pinch to zoom.
+## Mouse: wheel zooms, left-drag pans. Taps are converted to world space.
 func _unhandled_input(ev: InputEvent) -> void:
 	if finished or get_tree().paused:
 		return
-	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-		_tap(ev.position - _offset)
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			_touches[ev.index] = ev.position
+		else:
+			_touches.erase(ev.index)
+		if _touches.size() >= 2:
+			_pinched = true
+			_pinch_start()
+		return
+	if ev is InputEventScreenDrag:
+		_touches[ev.index] = ev.position
+		if _touches.size() >= 2:
+			var ps: Array = _touches.values()
+			var c: Vector2 = (ps[0] + ps[1]) / 2.0
+			var d: float = (ps[0] as Vector2).distance_to(ps[1])
+			if _pinch_d > 1.0:
+				_zoom_at(_pinch_c, _zoom * d / _pinch_d)
+				_offset += c - _pinch_c
+				_clamp_camera()
+			_pinch_d = d
+			_pinch_c = c
+			get_viewport().set_input_as_handled()
+		return
+	if ev is InputEventMouseButton:
+		match ev.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if ev.pressed:
+					_zoom_at(ev.position, _zoom * 1.12)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if ev.pressed:
+					_zoom_at(ev.position, _zoom / 1.12)
+			MOUSE_BUTTON_LEFT:
+				if ev.pressed:
+					_pressing = true
+					_dragged = false
+					_pinched = _touches.size() >= 2
+					_press_pos = ev.position
+				elif _pressing:
+					_pressing = false
+					if not _dragged and not _pinched:
+						_tap(to_world(ev.position))
 		get_viewport().set_input_as_handled()
-	elif ev is InputEventMouseMotion and _aim != "":
-		view.aim_pos = ev.position - _offset
+	elif ev is InputEventMouseMotion:
+		if _pressing and not _pinched and _touches.size() < 2:
+			if not _dragged and ev.position.distance_to(_press_pos) > DRAG_START:
+				_dragged = true
+			if _dragged:
+				_offset += ev.relative
+				_clamp_camera()
+		if _aim != "":
+			view.aim_pos = to_world(ev.position)
+
+
+func _pinch_start() -> void:
+	var ps: Array = _touches.values()
+	_pinch_c = (ps[0] + ps[1]) / 2.0
+	_pinch_d = (ps[0] as Vector2).distance_to(ps[1])
 
 
 func tap_world(p: Vector2) -> void:
@@ -173,8 +271,17 @@ func _tap(p: Vector2) -> void:
 				_close_menus()
 			else:
 				Sfx.play("deny")
-				_show_info("Toplanma yeri", "Yol üzerinde, kışlanın menzili içinde bir yer seç.")
+				_show_info("Toplanma yeri", "Bu kışlanın menzilinde yol yok.")
 			return
+	# a selected hero goes wherever you tap: road, grass, a tower or an empty plot
+	if _hero_sel:
+		if battle.hero.alive and p.distance_to(battle.hero.pos + Vector2(0, -20)) < 30.0:
+			_select_hero(false)
+			return
+		var dest := Vector2(clampf(p.x, 20, WORLD.x - 20), clampf(p.y, 90, WORLD.y - 20))
+		battle.move_hero(dest)
+		_select_hero(false)
+		return
 	var si := _spot_at(p)
 	if si >= 0:
 		if si == _sel_spot:
@@ -183,12 +290,7 @@ func _tap(p: Vector2) -> void:
 			_open_spot(si)
 		return
 	if battle.hero.alive and p.distance_to(battle.hero.pos + Vector2(0, -20)) < 30.0:
-		_select_hero(not _hero_sel)
-		return
-	if _hero_sel:
-		var dest := Vector2(clampf(p.x, 20, WORLD.x - 20), clampf(p.y, 90, WORLD.y - 20))
-		battle.move_hero(dest)
-		_select_hero(false)
+		_select_hero(true)
 		return
 	_close_menus()
 
@@ -495,6 +597,23 @@ func _build_hud() -> void:
 	btn_reinf = MedalButton.new().setup("ic_reinforce", 76.0, "")
 	btn_reinf.tapped.connect(func(_b): _ability("reinforce"))
 	bl.add_child(btn_reinf)
+	# rewarded-ad powers, set apart with a gap
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(6, 0)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bl.add_child(gap)
+	btn_boost = MedalButton.new().setup("ic_ad", 66.0, "GÜÇ")
+	btn_boost.tapped.connect(func(_b): _on_boost())
+	bl.add_child(btn_boost)
+	btn_freeze = MedalButton.new().setup("ic_frost", 66.0, "DONDUR")
+	btn_freeze.tapped.connect(func(_b): _on_freeze())
+	bl.add_child(btn_freeze)
+	_frost = ColorRect.new()
+	_frost.color = Color(0.6, 0.85, 1.0, 0.0)
+	_frost.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_frost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frost.visible = false
+	root.add_child(_frost)
 	# info panel
 	info_panel = PanelContainer.new()
 	info_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.9), UiTheme.BRONZE, 2, 8, 12))
@@ -561,8 +680,15 @@ func _refresh_hud() -> void:
 	var ab: Dictionary = battle.defs["abilities"]
 	btn_rain.cooldown.value = battle.rain_cd / float(ab["rain"]["cooldown"]) if battle.rain_cd > 0 else 0.0
 	btn_reinf.cooldown.value = battle.reinforce_cd / float(ab["reinforce"]["cooldown"]) if battle.reinforce_cd > 0 else 0.0
-	btn_rain.caption.text = "" if battle.rain_cd <= 0 else str(ceili(battle.rain_cd))
-	btn_reinf.caption.text = "" if battle.reinforce_cd <= 0 else str(ceili(battle.reinforce_cd))
+	var boosted := battle.boosts > 0
+	btn_rain.caption.text = str(ceili(battle.rain_cd)) if battle.rain_cd > 0 else ("ALEV" if boosted else "")
+	btn_reinf.caption.text = str(ceili(battle.reinforce_cd)) if battle.reinforce_cd > 0 else ("×4" if boosted else "")
+	var glow := Color(1.35, 0.95, 0.6) if boosted and fmod(view.time, 1.0) < 0.6 else Color.WHITE
+	btn_rain.icon_rect.self_modulate = glow
+	btn_reinf.icon_rect.self_modulate = glow
+	btn_boost.set_usable(battle.can_add_boost() and AdService.can_show("boost"))
+	btn_boost.caption.text = "HAZIR" if boosted else "GÜÇ"
+	btn_freeze.set_usable(battle.can_freeze() and AdService.can_show("freeze"))
 	var h := battle.hero
 	if h.alive:
 		btn_hero.cooldown.value = 0.0
@@ -641,6 +767,48 @@ func _ability(id: String) -> void:
 	Sfx.play("click")
 	var ab: Dictionary = battle.defs["abilities"][id]
 	_show_info(ab["name"], "Hedef bölgeye dokun." if id == "rain" else "Askerlerin ineceği yere dokun.")
+
+
+## Rewarded ad: the next Arrow Rain falls burning, or the next Reinforcements
+## bring four men instead of two. The player picks by using one of them; the
+## other needs another ad.
+func _on_boost() -> void:
+	_close_menus()
+	_select_hero(false)
+	if battle.boosts > 0:
+		_show_info("Güçlendirme hazır", "Sıradaki Ok Yağmuru alevli yağar YA DA sıradaki Destek 4 asker getirir. Hangisini önce kullanırsan.")
+		return
+	if not battle.can_add_boost():
+		Sfx.play("deny")
+		_show_info("Güçlendir", "Savaş başlayınca kullanılabilir." if battle.state == Battle.State.PREP else "Bu savaştaki güçlendirmeler bitti.")
+		return
+	if not AdService.can_show("boost"):
+		Sfx.play("deny")
+		_show_info("Güçlendir", "Şu an reklam yok, biraz sonra tekrar dene.")
+		return
+	AdService.show_rewarded("boost", func():
+		if battle.add_boost():
+			_handle_events()
+			_show_info("Güçlendirme hazır", "Sıradaki Ok Yağmuru alevli yağar YA DA sıradaki Destek 4 asker getirir. Hangisini önce kullanırsan."))
+
+
+## Rewarded ad: every enemy on the field freezes for a few seconds while the
+## towers keep shooting.
+func _on_freeze() -> void:
+	_close_menus()
+	_select_hero(false)
+	if not battle.can_freeze():
+		Sfx.play("deny")
+		_show_info("Buz Nefesi", "Savaş başlayınca kullanılabilir." if battle.state == Battle.State.PREP else "Bu savaşta kullanıldı.")
+		return
+	if not AdService.can_show("freeze"):
+		Sfx.play("deny")
+		_show_info("Buz Nefesi", "Şu an reklam yok, biraz sonra tekrar dene.")
+		return
+	AdService.show_rewarded("freeze", func():
+		if battle.cast_freeze():
+			Analytics.log_event("ability", {"id": "freeze"})
+			_handle_events())
 
 
 func _toggle_speed() -> void:

@@ -37,7 +37,8 @@ static func draw(ci: CanvasItem, name: String, pos: Vector2, flip := false, mod 
 	var ay := d[5] * k
 	var src := Rect2(d[0], d[1], d[2], d[3])
 	if flip:
-		ci.draw_texture_rect_region(tex, Rect2(pos.x + ax, pos.y - ay, -w, h), src, mod)
+		# Godot draws a negative-width rect from pos.x to the RIGHT, so start one width earlier
+		ci.draw_texture_rect_region(tex, Rect2(pos.x + ax - w, pos.y - ay, -w, h), src, mod)
 	else:
 		ci.draw_texture_rect_region(tex, Rect2(pos.x - ax, pos.y - ay, w, h), src, mod)
 
@@ -59,7 +60,8 @@ static func draw_ex(ci: CanvasItem, name: String, pos: Vector2, flip: bool, mod:
 	var ay := d[5] * SCALE * sy
 	var src := Rect2(d[0], d[1], d[2], d[3])
 	if flip:
-		ci.draw_texture_rect_region(tex, Rect2(pos.x + ax, pos.y - ay, -w, h), src, mod)
+		# Godot draws a negative-width rect from pos.x to the RIGHT, so start one width earlier
+		ci.draw_texture_rect_region(tex, Rect2(pos.x + ax - w, pos.y - ay, -w, h), src, mod)
 	else:
 		ci.draw_texture_rect_region(tex, Rect2(pos.x - ax, pos.y - ay, w, h), src, mod)
 

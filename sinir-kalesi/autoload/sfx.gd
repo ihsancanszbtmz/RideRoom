@@ -18,7 +18,7 @@ const VOL := {
 	"crow_die": -15.0, "step_heavy": -14.0, "unit_die": -11.0, "boss": -3.0, "boss_die": -3.0, "build": -7.0,
 	"upgrade": -7.0, "evolve": -4.0, "sell": -9.0, "coin": -21.0, "horn": -6.0, "leak": -7.0, "rain": -6.0,
 	"reinforce": -6.0, "rally": -10.0, "hero_move": -10.0, "heal": -15.0, "click": -11.0, "open": -13.0,
-	"deny": -9.0, "star": -5.0, "victory": -4.0, "defeat": -4.0,
+	"deny": -9.0, "star": -5.0, "freeze": -6.0, "victory": -4.0, "defeat": -4.0,
 }
 const VARIANTS := {"bow": 3, "arrow_hit": 2, "clash": 3, "hurt": 3, "die": 3}
 const MIN_GAP := {"bow": 0.06, "bow_draw": 0.2, "arrow_hit": 0.05, "arrow_armor": 0.08, "clash": 0.08, "die": 0.09,

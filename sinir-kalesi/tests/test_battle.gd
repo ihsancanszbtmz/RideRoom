@@ -36,7 +36,9 @@ func test_barracks_soldiers_and_rally() -> void:
 	var tw := b.build(2, "barracks")
 	t.eq(tw.units.size(), 3, "three soldiers")
 	t.check(b.road_distance(tw.rally) < 1.0, "default rally on road")
-	t.check(not b.set_rally(tw, tw.pos + Vector2(500, 0)), "rally out of range rejected")
+	t.check(b.set_rally(tw, tw.pos + Vector2(500, 0)), "far tap still moves the rally point")
+	t.check(tw.pos.distance_to(tw.rally) <= b.tower_range(tw), "far tap clamped into range")
+	t.check(b.road_distance(tw.rally) < 1.0, "far tap clamped onto the road")
 	var r := b.default_rally(tw.pos)
 	t.check(b.set_rally(tw, r + Vector2(5, 0)), "rally near road")
 
@@ -190,9 +192,9 @@ func test_naphtha_zone_and_blade_bleed() -> void:
 	t.check(zoned, "fire zone created")
 	var b2 := _b()
 	var bl := _evolved(b2, "barracks", "blade", 2)
-	t.eq(int(bl.units[0].max_hp), 190, "blade soldier hp")
+	t.eq(int(bl.units[0].max_hp), 125, "blade soldier hp")
 	var g := _evolved(_b(), "barracks", "guard", 2)
-	t.near(g.units[0].armor, 0.55, 0.001, "guard armor")
+	t.near(g.units[0].armor, 0.5, 0.001, "guard armor")
 
 
 func test_damage_numbers_match_hp_loss() -> void:
@@ -221,3 +223,106 @@ func test_damage_numbers_match_hp_loss() -> void:
 	for x in dots:
 		total += int(x["a"])
 	t.near(total + e.dot_acc, 10.0, 0.6, "shown + pending burn equals the burn damage")
+
+
+func test_level_adds_archers_soldiers_and_stones() -> void:
+	var b := _b()
+	b.gold = 5000
+	var a := b.build(0, "archer")
+	t.eq(b.tower_count(a), 1, "one archer at level I")
+	b.upgrade(a)
+	t.eq(b.tower_count(a), 2, "two archers at level II")
+	b.upgrade(a)
+	t.eq(b.tower_count(a), 3, "three archers at level III")
+	var dr: Array = b.tval(a, "dmg")
+	t.check(int(dr[1]) <= 8, "per-arrow damage grows only a little")
+	var k := b.build(2, "barracks")
+	t.eq(k.units.size(), 3, "three soldiers")
+	b.upgrade(k)
+	t.eq(k.units.size(), 4, "four soldiers")
+	b.upgrade(k)
+	t.eq(k.units.size(), 5, "five soldiers")
+	var c := b.build(4, "catapult")
+	b.upgrade(c)
+	b.upgrade(c)
+	t.eq(b.tower_count(c), 3, "three stones per volley")
+	# three archers really shoot three arrows
+	var e := _enemy_near(b, a, "ogre")
+	b.shots.clear()
+	var seen := {}
+	for i in 120:
+		b.step()
+		for s in b.shots:
+			if s.kind == "arrow":
+				seen[s] = true
+	var origins := {}
+	for s in seen:
+		origins[int(s.from.x)] = true
+	t.check(seen.size() >= 3, "all archers fire (%d arrows)" % seen.size())
+	t.eq(origins.size(), 3, "arrows leave from three archers")
+	t.check(e.hp < e.max_hp, "arrows land")
+
+
+func test_arrow_rain_hits_crowd_and_birds() -> void:
+	var b := _b()
+	b.state = Battle.State.RUNNING
+	b.rain_cd = 0.0
+	var p := b.paths[0].point_at(400.0)
+	var hit := []
+	for i in 8:
+		var e := b._spawn("crow" if i % 2 else "bandit", 0)
+		e.dist = 390.0 + i * 3.0
+		b._place_enemy(e)
+		e.def = e.def.duplicate()
+		e.def["speed"] = 0.0
+		hit.append(e)
+	t.check(b.cast_rain(p), "rain cast")
+	for i in 120:
+		b.step()
+	var damaged := 0
+	for e in hit:
+		if not e.alive or e.hp < e.max_hp:
+			damaged += 1
+	t.check(damaged >= 7, "rain hits nearly everything in the circle (%d/8)" % damaged)
+
+
+func test_ad_boosts_and_freeze() -> void:
+	var b := _b()
+	b.state = Battle.State.RUNNING
+	b.reinforce_cd = 0.0
+	t.check(b.add_boost(), "ad grants a boost")
+	t.check(not b.add_boost(), "one boost waits at a time")
+	var before := b.units.size()
+	b.cast_reinforce(b.paths[0].point_at(300.0))
+	t.eq(b.units.size() - before, 4, "boosted reinforcement brings four")
+	t.eq(b.boosts, 0, "boost consumed by the ability the player chose")
+	b.reinforce_cd = 0.0
+	before = b.units.size()
+	b.cast_reinforce(b.paths[0].point_at(300.0))
+	t.eq(b.units.size() - before, 2, "unboosted brings two")
+	var e := b._spawn("bandit", 0)
+	e.dist = 200.0
+	b._place_enemy(e)
+	var d0 := e.dist
+	t.check(b.cast_freeze(), "freeze cast")
+	t.check(not b.cast_freeze(), "freeze once per battle")
+	for i in 120:
+		b.step()
+	t.near(e.dist, d0, 0.01, "frozen enemy does not move")
+	t.check(e.frozen_t > 0.0, "still frozen after 2 s")
+
+
+func test_star_upgrades_apply() -> void:
+	var plain := _b()
+	var up := Battle.new(GameData.defs(), GameData.level(1), {"archer_dmg": true, "archer_rate": true,
+			"archer_range": true, "fort_gold": true, "fort_hero": true}, 1)
+	plain.gold = 999
+	up.gold = 999
+	var a := plain.build(0, "archer")
+	var b2 := up.build(0, "archer")
+	t.check(up.tower_range(b2) > plain.tower_range(a), "range upgrade")
+	t.check(up.tower_rate(b2) < plain.tower_rate(a), "attack speed upgrade")
+	t.check(up.tower_dmg_mul(b2) > 1.0, "damage upgrade")
+	t.check(up.hero.max_hp > plain.hero.max_hp, "hero upgrade")
+	var u2 := Battle.new(GameData.defs(), GameData.level(1), {"fort_gold": true}, 1)
+	t.eq(u2.gold, int(GameData.level(1)["start_gold"]) + 50, "war chest gold")

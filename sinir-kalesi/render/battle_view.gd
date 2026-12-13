@@ -44,6 +44,7 @@ var aim_mode := ""              # "rain" | "reinforce" | "rally" while choosing 
 var aim_pos := Vector2(-999, -999)
 var quality := 1.0              # 1 = full effects, 0.5 when the frame rate drops
 var shake_request := 0.0        # read and cleared by the battle screen
+var freeze_flash := 0.0         # read by the battle screen (screen-wide frost flash)
 
 # particle: [sprite, pos, vel, t, life, s0, s1, color, grav, rot, spin, air]
 var _parts: Array = []
@@ -53,6 +54,7 @@ var _falls: Array = []          # [sprite, pos, flip, t, kind, dir, fly, tint, s
 var _stuck: Array = []          # [pos, angle, t]
 var _pops: Array = []           # [text, pos, t, color]
 var _dmgs: Array = []           # [text, pos, t, color, size, drift, value, enemy id, pop t]
+var _flag_t := {}               # flag key -> [planted time, position]
 var _texts: Array = []          # per-frame text draw list, grouped by size
 var _dmg_slot := {}             # enemy id -> [last time, slot] so rapid hits fan out
 var _chains: Array = []         # [points, t]
@@ -150,6 +152,14 @@ func on_event(e: Dictionary) -> void:
 			_on_hit(e)
 		"chain":
 			_chains.append([e["pts"], 0.0])
+		"freeze":
+			shake_request = maxf(shake_request, 4.0)
+			freeze_flash = 1.0
+			for en in battle.enemies:
+				if en.alive:
+					var ep := en.pos + (Vector2(0, -26) if en.flying else Vector2(0, -14))
+					_burst("p_shard", ep, 6, 90.0, 0.6, 0.8, 0.3, ICE, 260.0, 10.0, 60.0)
+					_burst("p_glint", ep, 4, 50.0, 0.8, 1.0, 0.2, ICE, -20.0, 0.0, 20.0)
 		"die":
 			_on_die(e)
 		"gold":
@@ -388,13 +398,23 @@ func _emit(dt: float) -> void:
 					_part("p_dot", s.pos, Vector2(randf_range(-12, 12), randf_range(-12, 12)), 0.3, 0.7, 0.1,
 							Color(0.7, 0.5, 1.0, 0.8))
 			"firepot":
-				if randf() < 0.9 * q:
-					_part("flame", s.pos + Vector2(0, -4), Vector2(0, -10), 0.25, 0.5, 0.2, Color.WHITE)
+				if randf() < 0.95 * q:
+					_part("flame", s.pos + Vector2(randf_range(-3, 3), -2), Vector2(0, -14), 0.3, 0.8, 0.25, Color.WHITE)
+				if randf() < 0.6 * q:
+					_part("p_dot", s.pos, Vector2(randf_range(-20, 20), randf_range(-20, 5)), 0.4, 0.5, 0.1, EMBER, 60.0)
 				if tick:
-					_part("p_puff0", s.pos, Vector2(0, -10), 0.6, 0.3, 0.8, SMOKE)
+					_part("p_puff0", s.pos, Vector2(0, -10), 0.8, 0.45, 1.1, SMOKE)
+			"stone", "boulder":
+				if tick and randf() < 0.8 * q:
+					_part("p_puff0", s.pos, Vector2(0, -4), 0.45, 0.25, 0.7, Color(0.75, 0.7, 0.62, 0.35))
+			"fire_rain":
+				if randf() < 0.7 * q:
+					_part("p_dot", s.pos, Vector2(randf_range(-10, 10), -10), 0.3, 0.5, 0.1, EMBER, -30.0)
 			"flask":
-				if tick and randf() < 0.6 * q:
-					_part("p_drop", s.pos, Vector2(0, 10), 0.4, 0.5, 0.3, Color(0.55, 0.9, 0.35), 200.0)
+				if randf() < 0.6 * q:
+					_part("p_drop", s.pos, Vector2(randf_range(-8, 8), 10), 0.4, 0.55, 0.3, Color(0.55, 0.95, 0.35), 200.0)
+				if tick:
+					_part("p_puff0", s.pos, Vector2(0, -6), 0.6, 0.3, 0.8, GAS)
 	for z in b.zones:
 		if tick and randf() < 0.95 * q:
 			var a := randf() * TAU
@@ -627,22 +647,33 @@ func _draw_fall(f: Array) -> void:
 func _draw_shot(s: Battle.Shot) -> void:
 	var dir := Vector2.from_angle(s.angle)
 	match s.kind:
-		"arrow", "rain", "fire_arrow", "ice_arrow":
-			var spr := "arrow" if s.kind == "rain" else s.kind
-			Atlas.draw_rot(self, spr, s.pos - dir * 7.0, s.angle, Color(1, 1, 1, 0.22))
+		"arrow", "rain", "fire_arrow", "ice_arrow", "fire_rain":
+			var spr: String = {"rain": "arrow", "fire_rain": "fire_arrow"}.get(s.kind, s.kind)
+			Atlas.draw_rot(self, spr, s.pos - dir * 8.0, s.angle, Color(1, 1, 1, 0.22))
 			Atlas.draw_rot(self, spr, s.pos, s.angle)
-			if s.kind == "fire_arrow":
-				Atlas.draw(self, "glow", s.pos + dir * 8.0, false, Color(1, 0.5, 0.15, 0.55), 0.35)
+			if s.kind == "fire_arrow" or s.kind == "fire_rain":
+				Atlas.draw(self, "glow", s.pos + dir * 8.0, false, Color(1, 0.5, 0.15, 0.6), 0.4)
 		"bolt":
-			Atlas.draw(self, "glow", s.pos, false, Color(0.75, 0.55, 1.0, 0.7), 0.7)
-			Atlas.draw(self, "bolt", s.pos)
+			# arcane bolt: bright core with a fading streak behind it
+			Atlas.draw_seg(self, "beam", s.pos - dir * 26.0, s.pos, 10.0, Color(0.65, 0.45, 1.0, 0.45))
+			Atlas.draw_seg(self, "beam", s.pos - dir * 14.0, s.pos, 4.0, Color(0.95, 0.9, 1.0, 0.9))
+			Atlas.draw(self, "glow", s.pos, false, Color(0.75, 0.55, 1.0, 0.8), 0.85)
+			Atlas.draw(self, "bolt", s.pos, false, Color.WHITE, 1.2)
 		"stone", "boulder", "firepot", "flask":
 			var k := clampf(s.t / s.dur, 0.0, 1.0)
+			var big: float = {"stone": 1.7, "boulder": 2.0, "firepot": 1.45, "flask": 1.3}[s.kind]
+			# ground shadow tracks the flight so the arc reads clearly
 			Atlas.draw(self, "shadow", s.from.lerp(s.to, k) + Vector2(0, 40 * (1.0 - k)), false,
-					Color(1, 1, 1, 0.35 + 0.3 * k), 0.4 if s.kind == "boulder" else 0.3)
+					Color(1, 1, 1, 0.3 + 0.35 * k), 0.3 * big)
+			match s.kind:
+				"firepot":
+					Atlas.draw(self, "glow", s.pos, false, Color(1, 0.45, 0.1, 0.65), 1.1)
+				"flask":
+					Atlas.draw(self, "glow", s.pos, false, Color(0.45, 1.0, 0.3, 0.55), 0.9)
+			Atlas.draw_rot(self, s.kind, s.pos, s.t * (5.0 if s.kind == "boulder" else 8.0), Color.WHITE, big)
 			if s.kind == "firepot":
-				Atlas.draw(self, "glow", s.pos, false, Color(1, 0.5, 0.15, 0.5), 0.6)
-			Atlas.draw_rot(self, s.kind, s.pos, s.t * (5.0 if s.kind == "boulder" else 8.0))
+				Atlas.draw(self, "flame_%d" % (int(time * 14.0 + s.from.x) % 6), s.pos + Vector2(0, -6), false,
+						Color.WHITE, 0.9)
 
 
 func _draw_chain(pts: Array, t: float) -> void:
@@ -681,8 +712,30 @@ func _draw_rings() -> void:
 		var tr := b.tower_range(show_rally_for)
 		Atlas.draw(self, "ring", show_rally_for.pos, false, Color(0.6, 0.85, 1.0, 0.9), tr / 64.0)
 	for t in b.towers:
-		if t.kind == "barracks" and (selected_spot == t.spot or aim_mode == "rally"):
-			Atlas.draw(self, "flag", t.rally)
+		if t.kind != "barracks":
+			continue
+		var walking := false
+		for u in t.units:
+			walking = walking or (u.alive and u.moving_order)
+		if walking or selected_spot == t.spot or aim_mode == "rally":
+			_draw_flag("flag", t.rally, t.id)
+		else:
+			_flag_t.erase(t.id)
+	if b.hero.alive and b.hero.moving_order:
+		_draw_flag("flag_hero", b.hero.home, -1)
+	else:
+		_flag_t.erase(-1)
+
+
+## A flag planted where units were ordered to go; it drops in, then waves.
+func _draw_flag(spr: String, p: Vector2, key: int) -> void:
+	if not _flag_t.has(key) or _flag_t[key][1] != p:
+		_flag_t[key] = [time, p]
+	var age: float = time - float(_flag_t[key][0])
+	var drop := clampf(age / 0.18, 0.0, 1.0)
+	Atlas.draw(self, "shadow", p + Vector2(4, 1), false, Color(1, 1, 1, 0.5 * drop), 0.35)
+	var sy := 1.0 + 0.04 * sin(time * 6.0)
+	Atlas.draw_ex(self, spr, p + Vector2(0, -26.0 * (1.0 - drop)), false, Color(1, 1, 1, drop), 1.0, sy)
 
 
 func is_instance_valid_tower(t: Battle.Tower) -> bool:
@@ -725,18 +778,26 @@ func _draw_tower(t: Battle.Tower) -> void:
 			_draw_mage_top(t, m)
 
 
+const ARCHER_X := {1: [0.0], 2: [-9.0, 9.0], 3: [-13.0, 13.0, 0.0]}
+
+
+## 1, 2 or 3 archers on the roof, centred; each turns to its own target,
+## draws and looses on its own rhythm. The middle one stands a step forward.
 func _draw_archers(t: Battle.Tower, top: float) -> void:
 	var kind := "base" if t.level < 3 else t.branch
-	var flip := t.aim.x < 0.0
-	var offs: Array = [Vector2(0, 0)] if t.level < 2 else [Vector2(-9, 1), Vector2(9, -1)]
-	for i in offs.size():
+	var n := clampi(battle.tower_count(t), 1, 3)
+	var xs: Array = ARCHER_X[n]
+	for i in n:
+		var aim: Vector2 = t.sub_aim[i] if i < t.sub_aim.size() else t.aim
+		var shot: float = t.sub_shot[i] if i < t.sub_shot.size() else 0.0
+		var cd: float = t.sub_cd[i] if i < t.sub_cd.size() else 1.0
 		var st := "idle"
-		var shot := t.shot_t - (0.06 * i)
 		if shot > 0.16:
 			st = "loose"
-		elif t.has_target and (t.cd < 0.32 + 0.05 * i or shot > 0.0):
+		elif t.has_target and (cd < 0.32 or shot > 0.0):
 			st = "draw"
-		Atlas.draw(self, "archer_%s_%s" % [kind, st], t.pos + Vector2(0, top) + offs[i], flip)
+		var off := Vector2(xs[i], 2.0 if (n == 3 and i == 2) else -1.0)
+		Atlas.draw(self, "archer_%s_%s" % [kind, st], t.pos + Vector2(0, top) + off, aim.x < 0.0)
 
 
 func _draw_mage_top(t: Battle.Tower, m: Dictionary) -> void:
@@ -795,7 +856,9 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 	else:
 		fr = e.kind + "_w%d" % (int(e.anim) % 4)
 	var mod := Color.WHITE
-	if e.burn_t > 0.0:
+	if e.frozen_t > 0.0:
+		mod = Color(0.62, 0.86, 1.45)
+	elif e.burn_t > 0.0:
 		mod = Color(1.25, 0.82 + 0.1 * sin(time * 20.0 + e.id), 0.62)
 	elif e.poison_t > 0.0:
 		mod = Color(0.78, 1.12, 0.68)

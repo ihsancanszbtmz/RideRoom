@@ -389,6 +389,14 @@ def build_map(n):
                 return False
         return True
 
+    def canopy_clear(x, y):
+        """A tree standing below the road must not cover it with its crown."""
+        for k in (25, 50, 75, 100):
+            yi = int(y - k * MS)
+            if 0 <= yi < H and 0 <= int(x) < W and road_d[yi, int(x)] < 30 * MS:
+                return False
+        return True
+
     sprites = []
     trees = [make_tree(seed + i, theme) for i in range(18)]
     rocks = [make_rock(seed + 50 + i, theme) for i in range(8)]
@@ -414,7 +422,7 @@ def build_map(n):
         edge = min(x, W - x, y, H - y) / MS
         if r.random() > (1.15 - edge / 160):
             continue
-        if free(x, min(y, H - 1), 66, 64, 18):
+        if free(x, min(y, H - 1), 66, 64, 18) and canopy_clear(x, y):
             taken.append((x, y, 18))
             sprites.append((y, r.choice(trees), x, y))
             count += 1

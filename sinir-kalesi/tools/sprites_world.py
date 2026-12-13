@@ -315,10 +315,11 @@ def build_spot():
     return c.result(), (40 * 2 * TK, 30 * 2 * TK)
 
 
-def rally_flag():
+def rally_flag(cloth=BANNER):
     c = Canvas(30, 40, (8, 34), out_scale=2, ss=4)
     c.line([(0, 0), (0, -28)], DWOOD, 1.4)
-    tex_poly(c, [(0.6, -28), (16, -24), (13, -20.5), (16, -17), (0.6, -18)], "cloth", BANNER, 2, dark=0.5)
+    c.ellipse(0, -28.6, 1.3, 1.3, GOLD)
+    tex_poly(c, [(0.6, -28), (16, -24), (13, -20.5), (16, -17), (0.6, -18)], "cloth", cloth, 2, dark=0.5)
     c.ellipse(6, -23, 1.6, 1.6, GOLD)
     return c.result(), (8 * 2, 34 * 2)
 
@@ -686,6 +687,7 @@ def all_world():
     out.update(sprites_fx.all_fx())
     out["crystal"] = crystal()
     out["flag"] = rally_flag()
+    out["flag_hero"] = rally_flag(rgb("#7a2fa8"))
     out["ring"] = ring()
     out["sel"] = sel_ring()
     out["shadow"] = shadow()
