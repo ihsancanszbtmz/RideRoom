@@ -23,15 +23,15 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Reklamlı güçler (isteğe bağlı): **Güçlendir** — sıradaki Ok Yağmuru alevli yağar ya da sıradaki Destek 4 asker getirir (hangisi önce kullanılırsa; diğeri için yeni reklam). **Buz Nefesi** — bütün düşmanlar birkaç saniye donar, kuleler vurmaya devam eder.
 - Kule halkası: boş alanda sol üstte kırmızı X menüyü kapatır; bir seçim onay bekliyorken (yeşil tik) yanındaki kırmızı X seçimi geri alır.
 - Boşta yıldız varken savaşa başlanırsa uyarı çıkar (Yıldızları Harca / Yine de Başla); Kule Geliştirmeleri düğmesi boşta yıldız varken parlar.
-- Kule geliştirmeleri: 8 dal (4 kule, Keskin Göz, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★). Kademeler sefer ilerledikçe açılır (1. kademe kulesi/büyüsü gelince, 2. kademe 4. bölümde, 3. kademe 7. bölümde) ve **istenen sırayla** alınır; her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
+- Kule geliştirmeleri: 9 dal (4 kule, Sur Okçuları, Keskin Göz, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★). Kademeler sefer ilerledikçe açılır (1. kademe kulesi/büyüsü gelince, 2. kademe 4. bölümde, 3. kademe 7. bölümde) ve **istenen sırayla** alınır; her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
 - Bölüm bölüm açılanlar (`data/defs.json` → `rules.unlocks`; seferde geçerli, Kahramanlık ve testlerde de):
 
   | Bölüm | Kışla | Okçu | Mancınık | Büyücü | Diğer |
   |---|---|---|---|---|---|
   | 1 | I | – | – | – | Destek |
-  | 2 | II | I | – | – | Ok Yağmuru |
-  | 3 | III | II | I | – | |
-  | 4 | III | III | II | I | zırhlı mızrakçılar gelir |
+  | 2 | II | I | – | – | Ok Yağmuru, Sur Okçuları I |
+  | 3 | III | II | I | – | Sur Okçuları II |
+  | 4 | III | III | II | I | Sur Okçuları III, zırhlı mızrakçılar gelir |
   | 5 | III | III | III | II | uzmanlaşma |
   | 6 | III | III | III | III | |
   | 7+ | III | III | III | III | uzman yetenekleri |
@@ -40,6 +40,8 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Can ve hasar sayıları ekranda 10 katı gösterilir (`Battle.SHOW`): okçu 40-60 vurur, haydudun canı 340. Oranlar ve denge aynıdır.
 - Kritik vuruş: her kule, asker ve komutan %10 ihtimalle ×2 vurur; büyük, kırmızı, ünlemli sayı ve kısa kırmızı parlama. Keskin Göz dalı: şans %15, kritik hasarı ×2,5, ustalıkta +%5 / +×0,25. Büyüler ve diken hasarı kritik atmaz.
 - Savaş kaydı: her kule (ve komutan) verdiği hasarı, öldürmeyi, kritiği, yakma / zehir / kanama / yanan zemin hasarını, sekme hasarını, yavaşlattığı ve sersemlettiği düşman sayısını (her düşman bir kez sayılır), kışlanın askerlerinin aldığı hasarı tutar. Kuleye dokununca bilgi kutusunda canlı görünür; duraklatma ve sonuç ekranındaki **Savaş Raporu** hepsini tablo olarak gösterir (`tests/test_record.gd`).
+- **Sur Okçuları:** kale kapısının iki kulesine yalnızca sur okçusu kurulur (okçu kulesiyle aynı fiyat; 2. bölümde açılır, 3. bölümde II, 4. bölümde III). Her seviye bir okçu ekler (1-2-3), uzmanlaşmaz. Başta normal okçu kulesinin **⅓** gücüyle vurur; Kule Geliştirmeleri → Sur Okçuları: Sur Talimi (1★) ve Sur Ustaları (2★) birer ⅓ ekler (⅓ → ⅔ → tam, hangisi önce alınırsa), Gözcü Kuleleri (3★) menzil ve atış hızı +%15 (`tests/test_gate.gd`).
+- **Kale içindeki köy** (`render/village.gd`): kapının arkasındaki avluda evler, kuyu, saman yığınları ve gezip dolaşan köylüler; yerleşim her haritada farklıdır (bölüm numarasıyla tohumlanır). Kaybedilen her can köyün aynı payını yakar: 20 candan 6'sı giderse (%30) evlerin ve köylülerin ~%30'u, 10'u giderse yarısı. Kapıya en yakın evler önce tutuşur: alev, kıvılcım, sonra yanık ev ve tüten duman; ölen köylüler yere düşer, diğerleri birkaç saniye panikle kaçar. Can geri gelse bile yıkım geri gelmez. Görseldir, oyunu etkilemez.
 - Durum etkileri: yanma, yavaşlama, zehir (zırh aşındırır), kanama, sersemletme, yanan zemin.
 - Her vuruşun gerçek hasarı düşmanın üstünde, kaynağının renginde sayı olarak çıkar; süreli hasar yarım saniyede bir toplanır, yoğun ateşte bir düşmandaki sayılar birleşir.
 - Tüm görseller tek atlas'tan çizilir (kare başına ~30-35 çizim çağrısı). Parçacık, iz, çarpma, ölüm ve inşa animasyonları `render/battle_view.gd` içinde; FPS 45'in altına inerse efekt yoğunluğu otomatik yarıya iner.

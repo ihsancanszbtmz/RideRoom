@@ -836,12 +836,12 @@ func show_upgrades(back: Callable = Callable()) -> void:
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sc.offset_left = 24
 	sc.offset_right = -24
-	sc.offset_top = 118
-	sc.offset_bottom = -86
+	sc.offset_top = 112
+	sc.offset_bottom = -80
 	root.add_child(sc)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 3)
 	sc.add_child(v)
 	var ups: Dictionary = GameData.defs()["upgrades"]
 	for line in ups:
@@ -856,7 +856,7 @@ func show_upgrades(back: Callable = Callable()) -> void:
 		ic.texture = Atlas.ui(u.get("icon", "ic_star"))
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(42, 42)
+		ic.custom_minimum_size = Vector2(38, 38)
 		h.add_child(ic)
 		var nm := UiTheme.label(u["name"], 22, UiTheme.GOLD, UiTheme.bold_font())
 		nm.custom_minimum_size = Vector2(150, 0)
@@ -871,8 +871,8 @@ func show_upgrades(back: Callable = Callable()) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
 	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -78
-	row.offset_bottom = -12
+	row.offset_top = -74
+	row.offset_bottom = -10
 	root.add_child(row)
 	_button(row, "Kapat", func():
 		var b := _up_back
@@ -890,17 +890,17 @@ func _tier_card(tier: Dictionary) -> Control:
 	var id: String = tier["id"]
 	var have: bool = Profile.owned.get(id, false)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(250, 46)
+	b.custom_minimum_size = Vector2(250, 42)
 	b.clip_text = true
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_size_override("font_size", 16)
 	b.add_theme_constant_override("line_spacing", -3)
 	b.mouse_filter = Control.MOUSE_FILTER_PASS   # a drag on a card scrolls the list
 	if _card_styles.is_empty():
 		var th := UiTheme.make_theme()
 		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 			var sb := (th.get_stylebox(st, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
-			sb.content_margin_top = 3
-			sb.content_margin_bottom = 3
+			sb.content_margin_top = 2
+			sb.content_margin_bottom = 2
 			sb.content_margin_left = 10
 			sb.content_margin_right = 10
 			_card_styles[st] = sb

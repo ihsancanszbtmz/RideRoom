@@ -78,6 +78,8 @@ var _font: Font
 var _items: Array = []
 var _emit_acc := 0.0
 var _fps_low := 0.0
+var village: Village            # the settlement inside the walls (built per battle)
+var _village_for: Battle = null
 var prof_draw_us := 0       # perf instrumentation (dev driver)
 var prof_step_us := 0
 
@@ -222,6 +224,11 @@ func on_event(e: Dictionary) -> void:
 			_on_dmg(e)
 		"leak":
 			_pops.append(["-%d" % e["a"], e["p"] + Vector2(-20, -30), 0.0, Color("#ff6b5a")])
+			_ensure_village()
+			village.on_leak()
+			var gp: Vector2 = village.gate + Vector2(30, 0)
+			_burst("p_puff2", gp, int(8 * quality) + 2, 50.0, 1.4, 0.6, 1.6, SMOKE, -60.0, 0.5, 40.0)
+			_burst("p_dot", gp, int(10 * quality) + 2, 120.0, 0.7, 0.7, 0.2, Color(1.0, 0.55, 0.15), -30.0, 0.0, 80.0)
 
 
 func _on_fx(n: String, e: Dictionary) -> void:
@@ -466,7 +473,28 @@ func step_visuals(dt: float) -> void:
 	prof_step_us += Time.get_ticks_usec() - t0
 
 
+func _ensure_village() -> void:
+	if _village_for != battle:
+		_village_for = battle
+		village = Village.new(battle)
+
+
+## Smoke from a burning (hot) or smouldering house.
+func village_smoke(p: Vector2, hot: bool) -> void:
+	if not hot and quality < 1.0 and randf() < 0.5:
+		return
+	var c := Color(0.22, 0.2, 0.19, 0.6) if hot else Color(0.35, 0.33, 0.32, 0.4)
+	_part("p_puff2", p, Vector2(randf_range(-6, 10), randf_range(-38, -26)), randf_range(2.0, 3.0),
+		0.5, 1.8 if hot else 1.3, c, -4.0, randf_range(-0.6, 0.6))
+	if hot and randf() < 0.5:
+		_part("p_dot", p + Vector2(0, 8), Vector2(randf_range(-20, 20), randf_range(-70, -40)), 0.8,
+			0.5, 0.1, Color(1.0, 0.6, 0.2), -20.0)
+
+
 func _step_visuals(dt: float) -> void:
+	if battle != null:
+		_ensure_village()
+		village.step(dt, self)
 	# quality scaling from the real frame rate
 	var fps := Engine.get_frames_per_second()
 	_fps_low = _fps_low + dt if fps > 0 and fps < 45 else maxf(0.0, _fps_low - dt * 0.5)
@@ -668,6 +696,7 @@ func clear_visuals() -> void:
 	_pillars.clear()
 	_slashes.clear()
 	_builds.clear()
+	_village_for = null
 
 
 # ---------------------------------------------------------------- drawing
@@ -686,11 +715,19 @@ func _draw_all() -> void:
 	for i in b.spots.size():
 		if b.spot_tower[i] == null:
 			var hl := i == selected_spot
+			if b.is_gate_spot(i):
+				# an empty gatehouse tower: a soft gold marker on its roof
+				var pa := 0.35 + 0.2 * sin(time * 2.5 + i) + (0.3 if hl else 0.0)
+				Atlas.draw(self, "ring", b.spots[i] + Vector2(0, -2), false, Color(1.0, 0.85, 0.45, pa), 0.34)
+				Atlas.draw(self, "ic_archer", b.spots[i] + Vector2(0, -4), false, Color(1, 1, 1, 0.45 + (0.4 if hl else 0.0)), 0.28)
+				continue
 			Atlas.draw(self, "spot", b.spots[i], false, Color(1.3, 1.2, 0.95) if hl else Color.WHITE)
 	for d in _decals:
 		var a: float = clampf((d[3] - d[2]) / 1.0, 0.0, 1.0) * clampf(d[2] / 0.08, 0.0, 1.0)
 		var dc: Color = d[4]
 		Atlas.draw(self, d[0], d[1], false, Color(dc, dc.a * a), d[5])
+	if village != null and _village_for == b:
+		village.draw(self, time)
 	for z in b.zones:
 		var za := clampf(z.t / 0.6, 0.0, 1.0)
 		if z.kind == "poison":
@@ -1063,6 +1100,9 @@ func _tower_sprite(t: Battle.Tower) -> String:
 
 
 func _draw_tower(t: Battle.Tower) -> void:
+	if t.kind == "wall":
+		_draw_wall(t)
+		return
 	var name := _tower_sprite(t)
 	var flip := t.kind == "catapult" and t.aim.x < 0.0
 	var hl := t.spot == selected_spot
@@ -1095,6 +1135,22 @@ func _draw_tower(t: Battle.Tower) -> void:
 			_draw_archers(t, float(m.get("top", -60.0)))
 		"mage":
 			_draw_mage_top(t, m)
+
+
+## Wall archers stand on the painted gatehouse tower: no tower sprite, a
+## brazier for each level above I and a flash of light when they arrive.
+func _draw_wall(t: Battle.Tower) -> void:
+	var bt: Array = _builds.get(t.id, [])
+	if not bt.is_empty():
+		var k := clampf(float(bt[0]) / 0.8, 0.0, 1.0)
+		Atlas.draw(self, "glow", t.pos + Vector2(0, -14), false, Color(1.0, 0.85, 0.5, 0.8 * (1.0 - k)), 1.2)
+	for i in t.level:
+		var bp := t.pos + Vector2(-20.0 + 40.0 * i, 6.0)
+		Atlas.draw(self, "glow", bp + Vector2(0, -6), false, Color(1.0, 0.6, 0.2, 0.45 + 0.15 * sin(time * 9.0 + i)), 0.45)
+		Atlas.draw(self, "flame_%d" % (int(time * 12.0 + i * 3) % 6), bp, false, Color(1, 1, 1, 0.9), 0.32)
+	if t.spot == selected_spot:
+		Atlas.draw(self, "ring", t.pos + Vector2(0, -2), false, Color(1.0, 0.92, 0.6, 0.8), 0.4)
+	_draw_archers(t, -4.0)
 
 
 const ARCHER_X := {1: [0.0], 2: [-9.0, 9.0], 3: [-13.0, 13.0, 0.0]}

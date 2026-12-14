@@ -710,6 +710,83 @@ ICONS = {
 }
 
 
+# ---------------------------------------------------------------- village inside the walls
+
+HOUSE_ROOFS = [rgb("#b8432e"), rgb("#c99a46"), rgb("#7f5a3a")]
+
+
+def village_house(v, burnt=False):
+    """A cottage of the castle village (v = 0..2), whole or burnt out."""
+    r = random.Random(40 + v)
+    c = Canvas(90, 84, (45, 70), out_scale=2, ss=4)
+    w2 = [20, 23, 17][v]
+    wall_h = [15, 17, 14][v]
+    depth = [19, 21, 17][v]
+    wall = rgb("#e1cfa8") if v != 2 else rgb("#cbb48c")
+    if burnt:
+        wall = shade(wall, 0.38)
+    c.ellipse(2, 1, w2 + 8, 6, (0, 0, 0, 70))
+    c.shaded_poly([(-w2, 0), (w2, 0), (w2, -wall_h), (-w2, -wall_h)], wall, dark=0.7)
+    # timber frame
+    beam = rgb("#5b3b22") if not burnt else rgb("#1c1410")
+    for x in (-w2 + 1, w2 - 1, 0):
+        c.line([(x, 0), (x, -wall_h)], beam, 1.1)
+    c.line([(-w2, -wall_h * 0.55), (w2, -wall_h * 0.55)], beam, 0.9)
+    door = rgb("#3e2c1e") if not burnt else rgb("#0e0a08")
+    c.shaded_poly([(-w2 * 0.5 - 3, 0), (-w2 * 0.5 + 3, 0), (-w2 * 0.5 + 3, -10), (-w2 * 0.5 - 3, -10)], door)
+    win = rgb("#ffd98a") if not burnt else rgb("#120c08")
+    c.shaded_poly([(w2 * 0.45 - 3, -6), (w2 * 0.45 + 3, -6), (w2 * 0.45 + 3, -11), (w2 * 0.45 - 3, -11)], win, dark=0.85)
+    top = -wall_h - depth
+    roof = HOUSE_ROOFS[v]
+    if not burnt:
+        c.shaded_poly([(-w2 - 4, -wall_h + 1), (w2 + 4, -wall_h + 1), (w2 + 2, top), (-w2 - 2, top)], roof,
+                      dark=0.6, light=1.1)
+        for i in range(6):
+            y = -wall_h - 2 - i * (depth / 6)
+            c.line([(-w2 - 3, y), (w2 + 3, y)], rgba(shade(roof, 0.62), 150), 0.5)
+        c.line([(-w2 - 2, top), (w2 + 2, top)], shade(roof, 0.5), 1.2)
+        c.shaded_poly([(w2 - 9, top + 4), (w2 - 4, top + 4), (w2 - 4, top - 5), (w2 - 9, top - 5)], rgb("#6f6458"))
+    else:
+        # roof gone: charred rafters over a black hole, ash on the edges
+        c.shaded_poly([(-w2 - 2, -wall_h + 1), (w2 + 2, -wall_h + 1), (w2, top + 4), (-w2, top + 4)], rgb("#1a1310"),
+                      dark=0.8, light=1.05)
+        for i in range(5):
+            x = -w2 + 4 + i * (2 * w2 - 8) / 4 + r.uniform(-2, 2)
+            c.line([(x, -wall_h + 1), (x + r.uniform(-4, 4), top + 4 + r.uniform(0, 6))], rgb("#2c1e16"), 1.4)
+        c.line([(-w2, top + 6), (w2 * 0.3, top + 9)], rgb("#33241a"), 1.6)
+        for i in range(10):
+            c.ellipse(r.uniform(-w2, w2), r.uniform(top + 6, -wall_h), r.uniform(1, 2.5), r.uniform(0.6, 1.4),
+                      rgba(rgb("#ff7a2a"), r.randint(60, 150)))
+        for i in range(6):
+            c.ellipse(r.uniform(-w2 - 4, w2 + 4), r.uniform(-3, 2), r.uniform(2, 4), r.uniform(0.8, 1.6),
+                      rgba(rgb("#4a443e"), 200))
+    return c.result(), (45 * 2, 70 * 2)
+
+
+def village_well():
+    c = Canvas(50, 50, (25, 38), out_scale=2, ss=4)
+    c.ellipse(1, 1, 13, 5, (0, 0, 0, 70))
+    c.shaded_ellipse(0, -3, 11, 5, rgb("#a9a091"), dark=0.6)
+    c.shaded_poly([(-11, -3), (11, -3), (11, -10), (-11, -10)], rgb("#9b9284"), dark=0.65)
+    c.ellipse(0, -10, 9, 3.6, rgb("#1f2a33"))
+    for x in (-9, 9):
+        c.line([(x, -10), (x, -26)], DWOOD, 1.4)
+    c.shaded_poly([(-13, -25), (13, -25), (10, -31), (-10, -31)], rgb("#7f5a3a"), dark=0.6)
+    c.line([(0, -25), (0, -15)], rgb("#c9b48c"), 0.5)
+    c.shaded_poly([(-2, -15), (2, -15), (2, -12), (-2, -12)], WOOD)
+    return c.result(), (25 * 2, 38 * 2)
+
+
+def village_hay():
+    c = Canvas(40, 34, (20, 26), out_scale=2, ss=4)
+    c.ellipse(1, 1, 12, 4, (0, 0, 0, 70))
+    c.shaded_ellipse(0, -7, 11, 8, THATCH, dark=0.55, light=1.2)
+    for i in range(9):
+        a = -2.6 + i * 0.32
+        c.line([(math.cos(a) * 5, -7 + math.sin(a) * 4), (math.cos(a) * 10, -7 + math.sin(a) * 7)], shade(THATCH, 0.7), 0.4)
+    return c.result(), (20 * 2, 26 * 2)
+
+
 def all_world():
     import sprites_towers
     import sprites_fx
@@ -727,6 +804,12 @@ def all_world():
     out["bolt"] = bolt()
     out["stuck"] = stuck_arrow()
     out["coin"] = coin()
+    for v in range(3):
+        out["vhouse_%d" % v] = village_house(v)
+        out["vhouse_%d_burnt" % v] = village_house(v, True)
+    out["vwell"] = village_well()
+    out["vhay"] = village_hay()
+    out.update(su.all_villagers())
     for k, fn in ICONS.items():
         out[k] = _ico(fn)
     out["medal"] = medallion(False)

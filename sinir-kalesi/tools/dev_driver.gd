@@ -344,6 +344,36 @@ func _capture(dir: String) -> void:
 		await _wait(0.35)
 		await _shot(dir, "09e_starred_battle_%d" % k)
 	Profile.set_sub(0)
+	# gatehouse archers and the village behind the walls: whole, then burning
+	for lv in [3, 8]:
+		main.start_battle(lv)
+		await _wait(0.3)
+		var vbs: BattleScreen = main.battle()
+		vbs._cards.clear()
+		vbs._next_card()
+		var vb := vbs.battle
+		vb.gold = 99999
+		vb.mods["wall_drill"] = true
+		for gi in [vb.gate_spot0, vb.gate_spot0 + 1]:
+			var w := vb.build(gi, "wall")
+			if w != null and lv == 8:
+				vb.upgrade(w)
+				vb.upgrade(w)
+		var gpos := Vector2(vb.level["gate"][0], vb.level["gate"][1])
+		vbs._zoom_at(Vector2(640, 360), 1.7)
+		vbs._offset = Vector2(640, 360) - Vector2(1300, gpos.y) * vbs._zoom
+		vbs._clamp_camera()
+		await _wait(2.5)
+		await _shot(dir, "10a_village_%d" % lv)
+		vb.call_wave()
+		await _ff(vbs, 8.0)
+		vb.lives = vb.max_lives - int(round(vb.max_lives * (0.3 if lv == 3 else 0.55)))
+		vbs.view.on_event({"t": "leak", "a": 3, "p": gpos})
+		await _wait(1.6)
+		await _shot(dir, "10b_village_burning_%d" % lv)
+		await _wait(3.0)
+		await _shot(dir, "10c_village_ruin_%d" % lv)
+		vbs._zoom_at(Vector2(640, 360), 1.0)
 
 
 ## Close-up frames of projectiles, archers and order flags (art review).
@@ -901,11 +931,16 @@ func _perf() -> void:
 	var b := bs.battle
 	b.gold = 99999
 	for i in b.spots.size():
-		var t := b.build(i, ["archer", "barracks", "mage", "catapult"][i % 4])
+		var t := b.build(i, "wall" if b.is_gate_spot(i) else ["archer", "barracks", "mage", "catapult"][i % 4])
+		if t == null:
+			continue
 		b.upgrade(t)
 		b.upgrade(t)
-		var names: Array = b.defs["towers"][t.kind]["branches"].keys()
-		b.evolve(t, names[(i / 4) % 2])
+		if t.kind != "wall":
+			var names: Array = b.defs["towers"][t.kind]["branches"].keys()
+			b.evolve(t, names[(i / 4) % 2])
+	b.lives = 14
+	bs.view.on_event({"t": "leak", "a": 6, "p": b.gate_pos()})   # a burning village too
 	b.call_wave()
 	for i in 140:
 		var e := b._spawn(["bandit", "wolf", "pikeman", "necro", "crow", "troll", "raider", "wyvern", "beetle", "berserker"][i % 10], 0)

@@ -167,6 +167,10 @@ var paths: Array[PathLine] = []
 var exit_dist: Array[float] = []
 var spots: Array[Vector2] = []
 var spot_tower: Array = []      # Tower or null per spot
+var gate_spot0 := -1             # spots from here on are the two gatehouse towers (wall archers only)
+
+## Gatehouse towers, painted on the map at the gate (tools/make_maps.py draw_gate).
+const GATE_TOWERS := [Vector2(-7, -56), Vector2(-7, 44)]
 
 var enemies: Array[Enemy] = []
 var units: Array[Unit] = []
@@ -317,6 +321,11 @@ func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 
 	for s in level["spots"]:
 		spots.append(Vector2(s[0], s[1]))
 		spot_tower.append(null)
+	if level.has("gate"):
+		gate_spot0 = spots.size()
+		for o in GATE_TOWERS:
+			spots.append(Vector2(level["gate"][0], level["gate"][1]) + o)
+			spot_tower.append(null)
 	gold = int(level["start_gold"]) + (50 if has_mod("fort_gold") else 0)
 	lives = int(level.get("lives", 20))
 	max_lives = lives
@@ -370,7 +379,13 @@ func spell_allowed(id: String) -> bool:
 
 
 func can_build(spot_i: int, kind: String) -> bool:
-	return state <= State.RUNNING and spot_tower[spot_i] == null and gold >= tower_cost(kind, 0) and tower_allowed(kind)
+	return state <= State.RUNNING and spot_tower[spot_i] == null and gold >= tower_cost(kind, 0) and tower_allowed(kind) \
+			and is_gate_spot(spot_i) == (kind == "wall")
+
+
+## The two gatehouse towers take wall archers only; every other spot any tower but those.
+func is_gate_spot(spot_i: int) -> bool:
+	return gate_spot0 >= 0 and spot_i >= gate_spot0
 
 
 func build(spot_i: int, kind: String) -> Tower:
@@ -398,7 +413,7 @@ func upgrade_cost(t: Tower) -> int:
 
 
 func can_upgrade(t: Tower) -> bool:
-	return t.level < level_cap(t.kind) and gold >= upgrade_cost(t) and state <= State.RUNNING
+	return t.level < level_cap(t.kind) and t.level < 2 and gold >= upgrade_cost(t) and state <= State.RUNNING
 
 
 func upgrade(t: Tower) -> bool:
@@ -434,9 +449,9 @@ func sell(t: Tower) -> void:
 
 func tower_range(t: Tower) -> float:
 	var r := float(tval(t, "range"))
-	var up: String = {"archer": "archer_range", "mage": "mage_range", "catapult": "catapult_range"}.get(t.kind, "")
+	var up: String = {"archer": "archer_range", "mage": "mage_range", "catapult": "catapult_range", "wall": "wall_watch"}.get(t.kind, "")
 	if up != "" and has_mod(up):
-		r *= 1.1 if t.kind == "catapult" else 1.12
+		r *= {"catapult": 1.1, "wall": 1.15}.get(t.kind, 1.12)
 	return r
 
 
@@ -462,6 +477,8 @@ func tower_rate(t: Tower) -> float:
 		r /= 1.15
 	elif t.kind == "mage" and has_mod("mage_rate"):
 		r /= 1.12
+	elif t.kind == "wall" and has_mod("wall_watch"):
+		r /= 1.15
 	return r
 
 
@@ -470,13 +487,20 @@ func tower_dmg_mul(t: Tower) -> float:
 		"archer": return 1.15 if has_mod("archer_dmg") else 1.0
 		"mage": return 1.15 if has_mod("mage_dmg") else 1.0
 		"catapult": return 1.15 if has_mod("catapult_dmg") else 1.0
+		"wall": return wall_power()
 	return 1.0
+
+
+## Wall archers start at a third of an archer tower's strength; each of the
+## two drill upgrades adds another third (bought in any order).
+func wall_power() -> float:
+	return (1.0 + (1.0 if has_mod("wall_drill") else 0.0) + (1.0 if has_mod("wall_veteran") else 0.0)) / 3.0
 
 
 ## Archers on the roof / soldiers / stones per volley for this tower level.
 func tower_count(t: Tower) -> int:
 	match t.kind:
-		"archer": return int(tval(t, "archers"))
+		"archer", "wall": return int(tval(t, "archers"))
 		"barracks": return int(tval(t, "soldiers"))
 		"catapult": return int(tval(t, "shots"))
 	return 1
@@ -579,7 +603,8 @@ func evolve_cost(kind: String, branch: String) -> int:
 
 
 func can_evolve(t: Tower, branch: String) -> bool:
-	return t.level == 2 and gold >= evolve_cost(t.kind, branch) and state <= State.RUNNING and evolve_allowed()
+	return t.level == 2 and defs["towers"][t.kind].has("branches") and gold >= evolve_cost(t.kind, branch) \
+			and state <= State.RUNNING and evolve_allowed()
 
 
 func evolve(t: Tower, branch: String) -> bool:
@@ -1805,7 +1830,7 @@ func _step_tower(t: Tower, dt: float) -> void:
 	if t.kind == "barracks":
 		return
 	var td: Dictionary = defs["towers"][t.kind]
-	if t.kind == "archer":
+	if t.kind == "archer" or t.kind == "wall":
 		_step_archers(t, td, dt)
 		return
 	t.cd -= dt

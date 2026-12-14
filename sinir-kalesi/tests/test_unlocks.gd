@@ -37,7 +37,7 @@ func test_unlock_schedule() -> void:
 	t.eq(int(u1["caps"]["barracks"]), 1, "level 1: barracks stays at I")
 	t.check(not bool(u1["evolve"]) and not bool(u1["skills"]), "level 1: no evolutions or skills")
 	var u12 := Battle.unlocks_for(d, 12)
-	t.eq((u12["towers"] as Array).size(), 4, "level 12: every tower")
+	t.eq((u12["towers"] as Array).size(), 5, "level 12: every tower (with the gatehouse archers)")
 	t.check(bool(u12["evolve"]) and bool(u12["skills"]) and (u12["caps"] as Dictionary).values().all(func(c): return int(c) == 3), "level 12: everything open")
 
 

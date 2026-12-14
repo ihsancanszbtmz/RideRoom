@@ -26,8 +26,18 @@ func _init(battle: Battle, p_use_abilities := true) -> void:
 	var usable: Array = kinds.filter(func(k): return b.tower_allowed(k))
 	if usable.is_empty():
 		usable = ["barracks"]
+	var n := 0
+	var gate_orders: Array = []
 	for k in scored.size():
-		order.append([scored[k][1], usable[k % usable.size()]])
+		var si: int = scored[k][1]
+		if b.is_gate_spot(si):
+			if b.tower_allowed("wall"):
+				gate_orders.append([si, "wall"])
+			continue
+		order.append([si, usable[n % usable.size()]])
+		n += 1
+	# the gatehouse archers are a last line: the real towers come first
+	order.append_array(gate_orders)
 
 
 func update(dt: float) -> void:
@@ -59,9 +69,14 @@ func _spend() -> void:
 			next_build = o
 			break
 	var cheapest: Battle.Tower = null
-	for t in b.towers:
-		if _next_cost(t) > 0 and (cheapest == null or _next_cost(t) < _next_cost(cheapest)):
-			cheapest = t
+	for pass_i in 2:   # gatehouse archers are upgraded only once the real towers are done
+		for t in b.towers:
+			if (t.kind == "wall") != (pass_i == 1):
+				continue
+			if _next_cost(t) > 0 and (cheapest == null or _next_cost(t) < _next_cost(cheapest)):
+				cheapest = t
+		if cheapest != null:
+			break
 	if not next_build.is_empty() and (b.towers.size() < want_towers or cheapest == null):
 		if b.gold >= b.tower_cost(next_build[1], 0):
 			b.build(next_build[0], next_build[1])
@@ -84,6 +99,8 @@ func _next_cost(t: Battle.Tower) -> int:
 	if t.level < 2:
 		return b.upgrade_cost(t) if t.level < b.level_cap(t.kind) else -1
 	if t.level == 2:
+		if not b.defs["towers"][t.kind].has("branches"):
+			return -1
 		return b.evolve_cost(t.kind, _branch_for(t)) if b.evolve_allowed() else -1
 	if not b.skills_allowed():
 		return -1
@@ -126,7 +143,7 @@ static func play(level_n: int, abilities := true, mods := {}, seed_value := 7, m
 ## tiers bought in sequence). Used by balance tests to model campaign progress.
 const CAMPAIGN_PICKS := ["archer_dmg", "barracks_hp", "mage_dmg", "rain_more", "fort_gold", "crit_chance", "catapult_splash",
 		"reinf_mail", "archer_rate", "barracks_dmg", "mage_rate", "rain_cd", "fort_cd", "catapult_dmg",
-		"reinf_three", "crit_dmg", "archer_range", "barracks_respawn", "rain_heavy", "fort_hero", "crit_master"]
+		"reinf_three", "wall_drill", "crit_dmg", "archer_range", "barracks_respawn", "rain_heavy", "fort_hero", "wall_veteran", "crit_master", "wall_watch"]
 
 
 static func campaign_mods(stars: int, reached := 99) -> Dictionary:

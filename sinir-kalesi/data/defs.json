@@ -769,6 +769,53 @@
     -38,
     -42
    ]
+  },
+  "wall": {
+   "name": "Sur Okçuları",
+   "desc": "Kale kapısının iki kulesindeki okçular. Normal okçunun üçte biri gücüyle başlar; Kule Geliştirmeleri ile tam güce çıkar.",
+   "dtype": "phys",
+   "air": true,
+   "cost": [
+    70,
+    110,
+    160
+   ],
+   "dmg": [
+    [
+     4,
+     6
+    ],
+    [
+     4,
+     7
+    ],
+    [
+     5,
+     8
+    ]
+   ],
+   "rate": [
+    0.8,
+    0.75,
+    0.7
+   ],
+   "range": [
+    150,
+    160,
+    175
+   ],
+   "proj_speed": 620,
+   "archers": [
+    1,
+    2,
+    3
+   ],
+   "muzzle": [
+    -14,
+    -14,
+    -14
+   ],
+   "gate": true
   }
  },
  "enemies": {
@@ -1354,7 +1401,8 @@
     "level": 2,
     "caps": {
      "barracks": 2,
-     "archer": 1
+     "archer": 1,
+     "wall": 1
     },
     "spells": [
      "rain"
@@ -1365,7 +1413,8 @@
     "caps": {
      "barracks": 3,
      "archer": 2,
-     "catapult": 1
+     "catapult": 1,
+     "wall": 2
     }
    },
    {
@@ -1373,7 +1422,8 @@
     "caps": {
      "archer": 3,
      "catapult": 2,
-     "mage": 1
+     "mage": 1,
+     "wall": 3
     }
    },
    {
@@ -1422,6 +1472,30 @@
      "id": "archer_range",
      "name": "Kartal Gözü",
      "desc": "Okçu menzili +%12",
+     "cost": 3
+    }
+   ]
+  },
+  "wall": {
+   "name": "Sur Okçuları",
+   "icon": "ic_archer",
+   "tiers": [
+    {
+     "id": "wall_drill",
+     "name": "Sur Talimi",
+     "desc": "Sur okçusu gücü +⅓ (⅓ → ⅔)",
+     "cost": 1
+    },
+    {
+     "id": "wall_veteran",
+     "name": "Sur Ustaları",
+     "desc": "Sur okçusu gücü +⅓ (⅔ → tam)",
+     "cost": 2
+    },
+    {
+     "id": "wall_watch",
+     "name": "Gözcü Kuleleri",
+     "desc": "Sur okçusu menzili ve atış hızı +%15",
      "cost": 3
     }
    ]

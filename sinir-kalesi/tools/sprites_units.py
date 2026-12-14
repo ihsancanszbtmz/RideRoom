@@ -226,6 +226,15 @@ def head(c, spec, hc, S, skin):
             c.line(pts, rgb("#cdbf9c"), 0.55 * S)
             c.line([pts[1], (pts[1][0] - sx * r * 0.3, pts[1][1] - r * 1.4)], rgb("#cdbf9c"), 0.5 * S)
         c.ellipse(hx + r * 0.6, hy - r * 0.05, 0.5 * S, 0.5 * S, rgb("#d9d2c0"))
+    elif helm == "hair":
+        c.shaded_poly([(hx - r * 1.0, hy + r * 0.3), (hx - r * 1.05, hy - r * 0.5), (hx - r * 0.4, hy - r * 1.1),
+                       (hx + r * 0.6, hy - r * 1.05), (hx + r * 0.95, hy - r * 0.45), (hx + r * 0.2, hy - r * 0.55),
+                       (hx - r * 0.3, hy + r * 0.1)], hcol, dark=0.55)
+    elif helm == "scarf":
+        c.shaded_poly([(hx - r * 1.15, hy + r * 1.2), (hx - r * 1.2, hy - r * 0.4), (hx - r * 0.4, hy - r * 1.25),
+                       (hx + r * 0.6, hy - r * 1.15), (hx + r * 1.0, hy - r * 0.5), (hx + r * 0.5, hy - r * 0.6),
+                       (hx - r * 0.35, hy + r * 0.2), (hx - r * 0.6, hy + r * 1.3)], hcol, dark=0.5)
+        c.line([(hx - r * 0.9, hy - r * 0.35), (hx + r * 0.8, hy - r * 0.75)], rgba(shade(hcol, 1.3), 200), 0.4 * S)
     elif helm == "none":
         c.line([(hx + r * 0.6, hy + r * 0.5), (hx + r * 0.75, hy + r * 0.0)], rgb("#e3dcc5"), 0.5 * S)  # tusk
 
@@ -401,6 +410,26 @@ def flat_dead(img):
 
 
 FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1"]
+
+
+VILLAGERS = {
+    "vil_a": dict(tunic=rgb("#7a5a36"), legs=rgb("#4f3b28"), body="cloth", helm="hair", helm_col=rgb("#3b2a1c"), scale=0.92),
+    "vil_b": dict(tunic=rgb("#8e3a2c"), legs=rgb("#5a3428"), body="cloth", helm="scarf", helm_col=rgb("#d9c79a"), scale=0.88),
+    "vil_c": dict(tunic=rgb("#5d6a3e"), legs=rgb("#463a2c"), body="cloth", helm="cap", helm_col=rgb("#6b4c32"), scale=0.9),
+    "vil_d": dict(tunic=rgb("#3f5874"), legs=rgb("#3e352c"), body="cloth", helm="scarf", helm_col=rgb("#b8473a"), scale=0.86),
+}
+
+
+def all_villagers():
+    """Unarmed townsfolk for the village inside the walls: walk frames and a fallen pose."""
+    out = {}
+    for n, spec in VILLAGERS.items():
+        UNITS[n] = spec
+        for f in ["w0", "w1", "w2", "w3"]:
+            out["%s_%s" % (n, f)] = draw_humanoid(n, f)
+        out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
+        del UNITS[n]
+    return out
 
 
 def all_units():

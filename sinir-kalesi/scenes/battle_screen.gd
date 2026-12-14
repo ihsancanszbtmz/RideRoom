@@ -6,7 +6,7 @@ signal exit_requested(to: String)          # "map" | "retry" | "next"
 
 const ROMAN := ["I", "II", "III"]
 const KINDS := ["archer", "barracks", "mage", "catapult"]
-const KIND_ICON := {"archer": "ic_archer", "barracks": "ic_barracks", "mage": "ic_mage", "catapult": "ic_catapult"}
+const KIND_ICON := {"archer": "ic_archer", "barracks": "ic_barracks", "mage": "ic_mage", "catapult": "ic_catapult", "wall": "ic_archer"}
 const RING_R := 64.0
 const WORLD := Vector2(1280, 720)
 const MAX_STEPS := 10
@@ -190,6 +190,7 @@ func _handle_events() -> void:
 					Sfx.play("hurt")
 			"leak":
 				_shake = maxf(_shake, 5.0)
+				Sfx.play("fire_hit", 0.1, -3.0)   # the village catches fire
 			"wave":
 				_on_wave(e["n"], e["boss"])
 			"new_enemy":
@@ -558,7 +559,16 @@ func _open_spot(si: int) -> void:
 	_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	world_ui.add_child(_ring)
 	var t: Battle.Tower = battle.spot_tower[si]
-	if t == null:
+	if t == null and battle.is_gate_spot(si):
+		# a gatehouse tower: wall archers only
+		if not battle.tower_allowed("wall"):
+			var lw := _locked_button("ic_archer", "tower:wall", Vector2(0, -RING_R * 0.9))
+			lw.tapped.connect(_on_locked_btn)
+		else:
+			var wb := _ring_button("ic_archer", str(battle.tower_cost("wall", 0)), "wall", Vector2(0, -RING_R * 0.9))
+			wb.tapped.connect(_on_build_btn)
+		_show_info("Kapı kulesi", "Sur okçuları yerleştir: normal okçunun üçte biri gücünde başlar, Kule Geliştirmeleri ile tam güce çıkar.")
+	elif t == null:
 		var offs := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
 		for i in KINDS.size():
 			var k: String = KINDS[i]
@@ -569,6 +579,10 @@ func _open_spot(si: int) -> void:
 			var b := _ring_button(KIND_ICON[k], str(battle.tower_cost(k, 0)), k, offs[i] * RING_R * 0.78)
 			b.tapped.connect(_on_build_btn)
 		_show_info("İnşa alanı", "Bir kule seç, onaylamak için tekrar dokun.")
+	elif t.kind == "wall" and t.level >= 2:
+		var sellw := _ring_button("ic_sell", "+%d" % battle.sell_value(t), "sell", Vector2(0, RING_R))
+		sellw.tapped.connect(_on_tower_btn)
+		_show_tower_info(t, false)
 	elif t.level == 2 and not battle.evolve_allowed():
 		var le := _locked_button("ic_upgrade", "evolve", Vector2(0, -RING_R))
 		le.tapped.connect(_on_locked_btn)
@@ -869,6 +883,11 @@ func _stats_line(kind: String, lvl: int) -> String:
 				n = int(td["shots"][lvl])
 			var dps := (float(td["dmg"][lvl][0]) + float(td["dmg"][lvl][1])) / 2.0 / float(td["rate"][lvl]) * n
 			var who := (" × %d okçu" % n) if td.has("archers") and n > 1 else ((" × %d gülle" % n) if n > 1 else "")
+			if kind == "wall":
+				var wp := battle.wall_power()
+				dps *= wp
+				return "Hasar %d-%d%s (gücü %s)  ·  saniyede %d hasar  ·  menzil %d" % [_x(td["dmg"][lvl][0] * wp), _x(td["dmg"][lvl][1] * wp),
+						who, ["⅓", "⅔", "tam"][clampi(int(round(wp * 3.0)) - 1, 0, 2)], _x(dps), td["range"][lvl]]
 			return "Hasar %d-%d%s  ·  saniyede %d hasar  ·  menzil %d" % [_x(td["dmg"][lvl][0]), _x(td["dmg"][lvl][1]), who,
 					_x(dps), td["range"][lvl]]
 
