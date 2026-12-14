@@ -57,14 +57,12 @@ func test_wall_power_thirds() -> void:
 
 func test_wall_unlocks_with_archer_caps() -> void:
 	var d := GameData.defs()
-	t.eq(Battle.unlock_level(d, "tower:wall"), 2, "wall archers open with the archer")
-	t.eq(Battle.unlock_level(d, "cap:wall:3"), 4, "wall III at level 4")
+	t.eq(Battle.unlock_level(d, "tower:wall"), 1, "wall archers open with the archer")
+	t.eq(Battle.unlock_level(d, "cap:wall:3"), 3, "wall III at level 3")
 	var b1 := _b(1)
-	t.check(not b1.can_build(b1.gate_spot0, "wall"), "level 1: gate empty")
-	var b2 := _b(2)
-	var w := b2.build(b2.gate_spot0, "wall")
-	t.check(w != null, "level 2: wall archers")
-	t.check(not b2.can_upgrade(w), "level 2: wall stays at I")
+	var w := b1.build(b1.gate_spot0, "wall")
+	t.check(w != null, "level 1: wall archers")
+	t.check(not b1.can_upgrade(w), "level 1: wall stays at I")
 
 
 func test_wall_damage_is_a_third() -> void:

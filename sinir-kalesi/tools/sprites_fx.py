@@ -602,11 +602,67 @@ def ic_rockfall(c):
         c.line([(-16 + k * 5, -16), (-12 + k * 5, -10)], ICON_FG, 1.2)
 
 
+def ic_bolt(c):
+    # thundercloud with a forked bolt
+    glow(c, 0, 4, 17, (150, 200, 255), 150)
+    for x, y, r_ in ((-8, -10, 7), (0, -13, 8), (8, -10, 7), (0, -7, 9)):
+        c.shaded_ellipse(x, y, r_, r_ * 0.75, rgb("#5d6878"), dark=0.5, light=1.4, ew=0.4)
+    c.poly([(3, -6), (-6, 5), (0, 5), (-4, 17), (8, 1), (2, 1), (6, -6)], rgb("#f2f8ff"))
+    c.line([(3, -6), (-6, 5), (0, 5), (-4, 17)], rgb("#8fb7e8"), 0.7)
+
+
+def ic_meteor(c):
+    glow(c, 4, 4, 16, (255, 120, 40), 160)
+    for k in range(4):
+        c.line([(-16 + k * 3, -16 + k * 1), (2 + k, 0 + k)], rgba(rgb("#ff9a3a"), 200 - k * 40), 3.0 - k * 0.5)
+    c.shaded_ellipse(5, 5, 8, 7.5, rgb("#4a3a30"), dark=0.4, light=1.5, ew=0.5)
+    c.ellipse(3, 3, 3.5, 3, rgb("#ffb347"))
+    c.ellipse(2.5, 2.5, 1.6, 1.4, rgb("#fff0b0"))
+
+
+def ic_blizzard(c):
+    glow(c, 0, 0, 17, (170, 225, 255), 150)
+    ic_frost(c)
+    for k, y in enumerate((-12, 0, 12)):
+        c.line([(-17, y + 2), (-6, y - 1), (4, y + 1), (16, y - 2)], rgba(rgb("#ffffff"), 170), 1.3)
+
+
+def ic_merc(c):
+    for sg in (-1, 1):
+        c.line([(sg * -13, 13), (sg * 11, -13)], rgb("#e4e7ea"), 2.8)
+        c.line([(sg * -9, 5), (sg * -4, 10)], rgb("#c9a447"), 2.4)
+    c.shaded_ellipse(0, 9, 7.5, 7.5, rgb("#e8b83a"), dark=0.5, light=1.4, ew=0.6)
+    c.ellipse(0, 9, 4, 4, rgb("#b8871f"))
+
+
+def ic_horn(c):
+    glow(c, 0, 0, 16, (255, 210, 120), 110)
+    pts_top = [(-14, -4), (-6, -8), (4, -9), (12, -12)]
+    pts_bot = [(12, 4), (4, 0), (-6, 1), (-14, 2)]
+    c.shaded_poly(pts_top + pts_bot, rgb("#d9c7a0"), dark=0.45, light=1.3, ew=0.7)
+    c.shaded_poly([(10, -14), (16, -14), (16, 7), (10, 6)], rgb("#c9a447"), dark=0.4, light=1.5, ew=0.6)
+    c.line([(-6, -8), (-6, 1)], rgb("#8a6a2c"), 1.4)
+    c.line([(2, -9), (2, 0)], rgb("#8a6a2c"), 1.4)
+    for k in range(3):
+        c.line([(18, -10 + k * 7), (23, -12 + k * 8)], ICON_FG, 1.3)
+
+
+def meteor_rock():
+    c = Canvas(40, 40, (20, 20), out_scale=2, ss=4)
+    glow(c, 0, 0, 18, (255, 130, 40), 190)
+    c.shaded_ellipse(0, 0, 9, 8.5, rgb("#3d302a"), dark=0.4, light=1.5, ew=0.6)
+    for x, y in ((-3, -2), (3, 2), (1, -4)):
+        c.ellipse(x, y, 2.2, 1.6, rgb("#ff8a2a"))
+    return c.result(), (40, 40)
+
+
 SKILL_ICONS = {"ic_embers": ic_embers, "ic_fire_volley": ic_fire_volley, "ic_biting_cold": ic_biting_cold,
                "ic_ice_lock": ic_ice_lock, "ic_steel_wall": ic_steel_wall, "ic_thorns": ic_thorns,
                "ic_whirlwind": ic_whirlwind, "ic_deep_cut": ic_deep_cut, "ic_fork": ic_fork, "ic_static": ic_static,
                "ic_corrode": ic_corrode, "ic_miasma": ic_miasma, "ic_sticky": ic_sticky, "ic_hellrain": ic_hellrain,
-               "ic_quake": ic_quake, "ic_rockfall": ic_rockfall}
+               "ic_quake": ic_quake, "ic_rockfall": ic_rockfall,
+               "ic_bolt": ic_bolt, "ic_meteor": ic_meteor, "ic_blizzard": ic_blizzard, "ic_merc": ic_merc,
+               "ic_horn": ic_horn}
 
 
 EVO_ICONS = {"ic_fire": ic_fire, "ic_frost": ic_frost, "ic_guard": ic_guard, "ic_blade": ic_blade,
@@ -621,7 +677,7 @@ def all_fx():
         "d_scorch": scorch(False), "d_crack": scorch(True), "d_frost": frost_patch(), "d_goo": goo_patch(),
         "arrow": arrow(), "fire_arrow": arrow("fire"), "ice_arrow": arrow("ice"), "flask": flask(),
         "firepot": firepot(), "stone": boulder(), "boulder": boulder(6.4, 5, rgb("#77726a")), "beam": beam(),
-        "pillar": pillar(), "spot": build_spot(),
+        "pillar": pillar(), "spot": build_spot(), "meteor": meteor_rock(),
     }
     for i in range(3):
         out["d_splat%d" % i] = splat(i + 1)

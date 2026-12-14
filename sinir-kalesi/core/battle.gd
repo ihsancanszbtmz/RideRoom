@@ -73,7 +73,7 @@ class Enemy:
 
 class Unit:
 	var id := 0
-	var kind := ""        # soldier | militia | hero
+	var kind := ""        # soldier | militia | merc | hero
 	var tower: Tower = null
 	var slot := 0
 	var pos := Vector2.ZERO
@@ -159,6 +159,7 @@ class Zone:
 	var max_t := 3.0
 	var kind := "fire"
 	var src: Tower = null
+	var spell := ""        # a gold spell's burning ground (battle record)
 
 
 var defs: Dictionary
@@ -194,6 +195,15 @@ var reinforce_cd := 0.0
 var boosts := 0                  # rewarded-ad boosts waiting: the next ability cast is empowered
 var boosts_earned := 0
 var freezes_used := 0
+## Gold spells: bought with gold during the battle. Every cast raises the price
+## of all of them by 10% (compounding); a new battle starts at the base price.
+var gold_casts := 0
+var gold_spent := 0
+var gs_cd := {}                  # spell id -> seconds until it can be cast again
+var horn_t := 0.0                # war horn: towers shoot faster and harder
+var _gs_pending: Array = []      # [delay, spell id, position]  (falling fireballs)
+var spell_stats := {}            # spell id -> battle record
+var _spell := ""                 # the gold spell dealing damage right now
 var second_chance_used := false
 var kills := 0
 var mods := {}                   # permanent upgrades owned
@@ -237,7 +247,7 @@ var _born: Array[Enemy] = []
 ## highest level ("caps": kind -> 1..3), raised level by level; plus
 ## evolutions, specialization skills and spells. Rules in defs.rules.unlocks.
 static func unlocks_for(p_defs: Dictionary, n: int) -> Dictionary:
-	var out := {"towers": [], "caps": {}, "evolve": false, "skills": false, "spells": [], "level": n}
+	var out := {"towers": [], "caps": {}, "evolve": false, "skills": false, "spells": [], "gold": [], "level": n}
 	for u in p_defs["rules"].get("unlocks", []):
 		if int(u["level"]) > n:
 			continue
@@ -248,6 +258,8 @@ static func unlocks_for(p_defs: Dictionary, n: int) -> Dictionary:
 			out["caps"][k] = int(caps[k])
 		for k in u.get("spells", []):
 			out["spells"].append(k)
+		for k in u.get("gold", []):
+			out["gold"].append(k)
 		for k in ["evolve", "skills"]:
 			if u.has(k):
 				out[k] = u[k]
@@ -267,6 +279,8 @@ static func unlock_level(p_defs: Dictionary, what: String) -> int:
 			hit = int(caps.get(parts[1], 0)) >= int(parts[2])
 		elif what.begins_with("spell:"):
 			hit = (u.get("spells", []) as Array).has(what.substr(6))
+		elif what.begins_with("gold:"):
+			hit = (u.get("gold", []) as Array).has(what.substr(5))
 		else:
 			hit = bool(u.get(what, false))
 		if hit:
@@ -479,15 +493,21 @@ func tower_rate(t: Tower) -> float:
 		r /= 1.12
 	elif t.kind == "wall" and has_mod("wall_watch"):
 		r /= 1.15
+	if horn_t > 0.0:
+		r /= float(gs_def("horn")["rate"])
 	return r
+
+
+func horn_dmg() -> float:
+	return float(gs_def("horn")["dmg"]) if horn_t > 0.0 else 1.0
 
 
 func tower_dmg_mul(t: Tower) -> float:
 	match t.kind:
-		"archer": return 1.15 if has_mod("archer_dmg") else 1.0
-		"mage": return 1.15 if has_mod("mage_dmg") else 1.0
-		"catapult": return 1.15 if has_mod("catapult_dmg") else 1.0
-		"wall": return wall_power()
+		"archer": return (1.15 if has_mod("archer_dmg") else 1.0) * horn_dmg()
+		"mage": return (1.15 if has_mod("mage_dmg") else 1.0) * horn_dmg()
+		"catapult": return (1.15 if has_mod("catapult_dmg") else 1.0) * horn_dmg()
+		"wall": return wall_power() * horn_dmg()
 	return 1.0
 
 
@@ -826,6 +846,175 @@ func cast_freeze() -> bool:
 	return true
 
 
+# ---------------------------------------------------------------- gold spells
+
+func gs_def(id: String) -> Dictionary:
+	return defs["gold_spells"]["list"][id]
+
+
+func gold_spell_ids() -> Array:
+	return defs["gold_spells"]["order"]
+
+
+func gold_spell_allowed(id: String) -> bool:
+	return not gated or (allow["gold"] as Array).has(id)
+
+
+## Base price: the dearest tower to build plus a little (125 + 20 = 145).
+func gold_spell_base() -> int:
+	var top := 0
+	for k in defs["towers"]:
+		top = maxi(top, int(defs["towers"][k]["cost"][0]))
+	return top + int(defs["gold_spells"]["extra"])
+
+
+## Current price, the same for every gold spell: +10% per cast this battle.
+func gold_spell_price() -> int:
+	var raw := float(gold_spell_base()) * pow(1.0 + float(defs["gold_spells"]["price_up"]), gold_casts)
+	return int(round(raw / 5.0)) * 5
+
+
+func can_gold_spell(id: String) -> bool:
+	return state == State.RUNNING and gold_spell_allowed(id) and float(gs_cd.get(id, 0.0)) <= 0.0 \
+			and gold >= gold_spell_price() and not (id == "horn" and horn_t > 0.0)
+
+
+func cast_gold_spell(id: String, p: Vector2) -> bool:
+	if not can_gold_spell(id):
+		return false
+	var price := gold_spell_price()
+	gold -= price
+	gold_casts += 1
+	gold_spent += price
+	gs_cd[id] = float(defs["gold_spells"]["cooldown"])
+	var gd := gs_def(id)
+	_spell = id
+	_stat("casts", 1.0)
+	_stat("spent", float(price))
+	match id:
+		"bolt": _cast_bolt(p, gd)
+		"meteor":
+			_gs_pending.append([float(gd["delay"]), id, p])
+			_ev({"t": "gs", "n": "meteor_fall", "p": p, "d": float(gd["delay"])})
+			_ev({"t": "sfx", "n": "launch", "p": p})
+		"frost": _cast_frost(p, gd)
+		"merc": _cast_merc(p, gd)
+		"horn":
+			horn_t = float(gd["t"])
+			_ev({"t": "gs", "n": "horn", "p": hero.pos})
+			_ev({"t": "sfx", "n": "horn", "p": hero.pos})
+	_spell = ""
+	_ev({"t": "gs_cast", "n": id, "price": price})
+	return true
+
+
+func _step_gold_spells(dt: float) -> void:
+	for pd in _gs_pending:
+		pd[0] -= dt
+	for pd in _gs_pending.duplicate():
+		if float(pd[0]) <= 0.0:
+			_gs_pending.erase(pd)
+			_spell = String(pd[1])
+			_meteor_land(pd[2], gs_def(pd[1]))
+			_spell = ""
+
+
+## Lightning: the toughest enemy near the point, then it forks to the nearest ones.
+func _cast_bolt(p: Vector2, gd: Dictionary) -> void:
+	var first: Enemy = null
+	for e in enemies:
+		if _hittable(e) and _aim_pos(e).distance_to(p) <= float(gd["r"]):
+			if first == null or e.hp > first.hp:
+				first = e
+	var ch: Array = gd["chain"]
+	var pts: Array = [p + Vector2(-30, -520)]
+	var hit: Array[Enemy] = []
+	var cur := first
+	var amount := rng.randf_range(gd["dmg"][0], gd["dmg"][1])
+	if cur == null:
+		pts.append(p)
+	for i in int(ch[0]) + 1:
+		if cur == null:
+			break
+		hit.append(cur)
+		pts.append(_aim_pos(cur) + Vector2(0, -12))
+		_damage(cur, amount, "magic", Vector2.DOWN, "storm")
+		_apply_status(cur, {"stun": float(gd["stun"])})
+		_ev({"t": "hit", "n": "storm", "p": pts[pts.size() - 1], "m": cur.def.get("mat", "flesh")})
+		amount *= float(ch[1])
+		var nxt: Enemy = null
+		var bdist := float(ch[2])
+		for o in enemies:
+			if _hittable(o) and not hit.has(o) and o.pos.distance_to(cur.pos) < bdist:
+				bdist = o.pos.distance_to(cur.pos)
+				nxt = o
+		cur = nxt
+	_ev({"t": "chain", "pts": pts, "big": true})
+	_ev({"t": "gs", "n": "bolt", "p": pts[1] if pts.size() > 1 else p})
+	_ev({"t": "sfx", "n": "thunder", "p": p})
+
+
+func _meteor_land(p: Vector2, gd: Dictionary) -> void:
+	var r := float(gd["r"])
+	for e in enemies:
+		if _hittable(e) and _aim_pos(e).distance_to(p) <= r:
+			var near := 1.0 - 0.35 * clampf(_aim_pos(e).distance_to(p) / r, 0.0, 1.0)
+			_damage(e, rng.randf_range(gd["dmg"][0], gd["dmg"][1]) * near, "blast", (e.pos - p).normalized(), "fire")
+			_apply_status(e, {"burn": gd["burn"]})
+	var z := Zone.new()
+	z.pos = p
+	z.dps = float(gd["zone"][0])
+	z.t = float(gd["zone"][1])
+	z.max_t = z.t
+	z.r = float(gd["zone"][2])
+	z.spell = "meteor"
+	zones.append(z)
+	_ev({"t": "gs", "n": "meteor", "p": p})
+	_ev({"t": "sfx", "n": "naphtha_hit", "p": p})
+	_ev({"t": "sfx", "n": "explosion", "p": p})
+
+
+func _cast_frost(p: Vector2, gd: Dictionary) -> void:
+	for e in enemies:
+		if _hittable(e) and _aim_pos(e).distance_to(p) <= float(gd["r"]):
+			_damage(e, rng.randf_range(gd["dmg"][0], gd["dmg"][1]), "magic", Vector2.ZERO, "frost")
+			if not e.alive:
+				continue
+			var dur := float(gd["freeze"]) * (0.35 if e.boss else 1.0)
+			e.frozen_t = maxf(e.frozen_t, dur)
+			e.stun_t = maxf(e.stun_t, dur)
+			e.attacking = 0.0
+			_stat_unique("stunned", e.id)
+			e.slow_k = float(gd["slow"][0]) * (0.6 if e.boss else 1.0)
+			e.slow_t = dur + float(gd["slow"][1])
+			_stat_unique("slowed", e.id)
+	_ev({"t": "gs", "n": "frost", "p": p, "r": float(gd["r"])})
+	_ev({"t": "sfx", "n": "freeze", "p": p})
+
+
+func _cast_merc(p: Vector2, gd: Dictionary) -> void:
+	var offs := [Vector2(-18, 0), Vector2(18, 0), Vector2(0, 14), Vector2(-30, 14), Vector2(30, 14)]
+	for i in int(gd["count"]):
+		var u := Unit.new()
+		u.id = _nid()
+		u.kind = "merc"
+		u.slot = i
+		u.home = p + offs[i % offs.size()]
+		u.pos = u.home + Vector2(0, 34)
+		u.max_hp = float(gd["hp"])
+		u.hp = u.max_hp
+		u.dmg = Vector2i(int(gd["dmg"][0]), int(gd["dmg"][1]))
+		u.armor = float(gd["armor"])
+		u.rate = float(gd["rate"])
+		u.life_t = float(gd["life"])
+		u.speed = 90.0
+		u.engage = 70.0
+		units.append(u)
+	_ev({"t": "gs", "n": "merc", "p": p})
+	_ev({"t": "sfx", "n": "reinforce", "p": p})
+	_ev({"t": "fx", "n": "dust", "p": p})
+
+
 ## Bonus gold for calling the next wave before its timer runs out.
 func early_bonus() -> int:
 	if state == State.PREP:
@@ -939,6 +1128,11 @@ func step(dt := DT) -> void:
 	time += dt
 	rain_cd = maxf(0.0, rain_cd - dt) if state == State.RUNNING else rain_cd
 	reinforce_cd = maxf(0.0, reinforce_cd - dt) if state == State.RUNNING else reinforce_cd
+	if state == State.RUNNING:
+		for k in gs_cd:
+			gs_cd[k] = maxf(0.0, float(gs_cd[k]) - dt)
+		horn_t = maxf(0.0, horn_t - dt)
+		_step_gold_spells(dt)
 	if state == State.RUNNING:
 		_step_waves(dt)
 	_busy = true
@@ -1349,6 +1543,10 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 		hero_stats["taken"] = float(hero_stats.get("taken", 0.0)) + dmg * (1.0 - u.armor)
 	elif u.tower != null:
 		_stat_for(u.tower, "taken", dmg * (1.0 - u.armor))
+	elif u.kind == "merc":
+		_spell = "merc"
+		_stat("taken", dmg * (1.0 - u.armor))
+		_spell = ""
 	if u.hp <= 0.0:
 		u.alive = false
 		_release_target(u)
@@ -1703,7 +1901,7 @@ func _step_units(dt: float) -> void:
 		u.attacking = maxf(0.0, u.attacking - dt)
 		u.buff_t = maxf(0.0, u.buff_t - dt)
 		if not u.alive:
-			if u.kind == "militia":
+			if u.kind == "militia" or u.kind == "merc":
 				continue
 			u.respawn_t -= dt
 			if u.respawn_t <= 0.0:
@@ -1768,7 +1966,9 @@ func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
 	_src = u.tower
 	if _hero_dmg:
 		_ev({"t": "slash", "p": u.pos, "f": u.facing, "to": _aim_pos(e)})
+	_spell = "merc" if u.kind == "merc" else ""
 	var dealt := _damage(e, amt, "phys", dir, "melee")
+	_spell = ""
 	_hero_dmg = false
 	if not bd.is_empty():
 		_apply_status(e, bd)
@@ -2161,6 +2361,9 @@ func _step_shots(dt: float) -> void:
 				e.hp -= z.dps * dt
 				e.last_hit = time
 				_stat_for(z.src, "zone", z.dps * dt)
+				if z.spell != "":
+					_spell = z.spell
+					_stat("dmg", z.dps * dt)
 				_dot_number(e, z.dps * dt, "burn" if z.kind == "fire" else "poison")
 				if z.kind == "fire":
 					e.burn_t = maxf(e.burn_t, 0.4)
@@ -2172,6 +2375,7 @@ func _step_shots(dt: float) -> void:
 					_src = z.src
 					_kill(e, true)
 					_src = null
+				_spell = ""
 
 
 func _impact(s: Shot) -> void:
@@ -2325,7 +2529,7 @@ func _cleanup() -> void:
 			zones.remove_at(i)
 	for i in range(units.size() - 1, -1, -1):
 		var u := units[i]
-		if u.kind == "militia" and not u.alive:
+		if (u.kind == "militia" or u.kind == "merc") and not u.alive:
 			units.remove_at(i)
 	for u in units:
 		if u.target != null and not u.target.alive:
@@ -2410,7 +2614,11 @@ func crit_mul() -> float:
 
 ## Adds to the record of whoever is attacking right now (a tower or the commander).
 func _stat(key: String, amount: float) -> void:
-	if _hero_dmg:
+	if _spell != "":
+		var ss: Dictionary = spell_stats.get(_spell, {})
+		ss[key] = float(ss.get(key, 0.0)) + amount
+		spell_stats[_spell] = ss
+	elif _hero_dmg:
 		hero_stats[key] = float(hero_stats.get(key, 0.0)) + amount
 	elif _src != null:
 		_src.stats[key] = float(_src.stats.get(key, 0.0)) + amount
@@ -2424,6 +2632,10 @@ func _stat_for(t: Tower, key: String, amount: float) -> void:
 ## Counts each enemy once ("slowed", "stunned"), however often it is hit.
 func _stat_unique(key: String, id: int) -> void:
 	var st: Dictionary = hero_stats if _hero_dmg else (_src.stats if _src != null else {})
+	if _spell != "":
+		if not spell_stats.has(_spell):
+			spell_stats[_spell] = {}
+		st = spell_stats[_spell]
 	if not st.has(key):
 		st[key] = {}
 	(st[key] as Dictionary)[id] = true
@@ -2432,12 +2644,21 @@ func _stat_unique(key: String, id: int) -> void:
 ## A tower's (or with null, the commander's) record for display: numbers
 ## already in shown units, unique counts as counts.
 func stats_of(t: Tower) -> Dictionary:
-	var st: Dictionary = hero_stats if t == null else t.stats
+	return _shown(hero_stats if t == null else t.stats)
+
+
+## A gold spell's record (damage, kills, casts, gold spent) in shown units.
+func spell_stats_of(id: String) -> Dictionary:
+	var out := _shown(spell_stats.get(id, {}))
+	return out
+
+
+func _shown(st: Dictionary) -> Dictionary:
 	var out := {}
 	for k in st:
 		if st[k] is Dictionary:
 			out[k] = (st[k] as Dictionary).size()
-		elif k == "kills" or k == "crit":
+		elif k == "kills" or k == "crit" or k == "casts" or k == "spent":
 			out[k] = int(st[k])
 		else:
 			out[k] = int(round(float(st[k]) * SHOW))

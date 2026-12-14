@@ -238,6 +238,38 @@ func _capture(dir: String) -> void:
 	b1.cast_freeze()
 	await _wait(0.3)
 	await _shot(dir, "06g_freeze")
+	# gold spells: the tray, then each spell on the crowd
+	await _wait(6.5)
+	bs._toggle_gs_tray()
+	await _wait(0.3)
+	await _shot(dir, "06l_gold_tray")
+	var crowd := Vector2(640, 360)
+	for e in b1.enemies:
+		if e.alive and e.pos.x > 300 and e.pos.x < 1100:
+			crowd = e.pos
+			break
+	b1.cast_gold_spell("meteor", crowd)
+	await _wait(0.45)
+	await _shot(dir, "06m_meteor_fall")
+	await _wait(0.45)
+	await _shot(dir, "06n_meteor_hit")
+	b1.cast_gold_spell("bolt", crowd + Vector2(-60, 0))
+	await _wait(0.08)
+	await _shot(dir, "06o_bolt")
+	b1.cast_gold_spell("frost", crowd + Vector2(80, 20))
+	await _wait(0.25)
+	await _shot(dir, "06p_blizzard")
+	b1.cast_gold_spell("merc", crowd + Vector2(-120, 30))
+	b1.cast_gold_spell("horn", Vector2.ZERO)
+	await _wait(0.8)
+	await _shot(dir, "06q_merc_horn")
+	bs._open_report()
+	await _wait(0.4)
+	await _shot(dir, "06r_report_spells")
+	var rpt2: Node = bs.find_child("Report", true, false)
+	if rpt2 != null:
+		rpt2.queue_free()
+	bs._toggle_gs_tray()
 	# level III archer tower offering its two specialisations
 	for i in b1.spots.size():
 		if b1.spot_tower[i] == null:
@@ -565,12 +597,18 @@ func _selftest() -> void:
 	await _click(sp)
 	await _wait(0.3)
 	check(bs._ring != null and bs._ring_btns.size() == 4, "build ring opens")
-	# level 1 only has barracks: the other three are locked with their level
+	# level 1 has barracks and archers: catapult and mage are locked with their level
 	var locked := bs._ring_btns.filter(func(x): return x.key.begins_with("lock:"))
-	check(locked.size() == 3 and bs._ring_btns[1].key == "barracks", "level 1: only barracks, others locked")
-	await _press(bs._ring_btns[0])
-	await _wait(0.1)
-	check(b.towers.is_empty() and bs.info_body.text.contains("2. bölümde"), "locked archer says it opens at level 2")
+	var keys: Array = bs._ring_btns.map(func(x): return x.key)
+	check(locked.size() == 2 and keys.has("barracks") and keys.has("archer"), "level 1: barracks and archer open, two locked (%s)" % str(keys))
+	var lock_cat: Variant = null
+	for x in locked:
+		if String(x.key).contains("catapult"):
+			lock_cat = x
+	if lock_cat != null:
+		await _press(lock_cat)
+		await _wait(0.1)
+	check(b.towers.is_empty() and bs.info_body.text.contains("2. bölümde"), "locked catapult says it opens at level 2")
 	check(not b.can_rain() and b.spell_allowed("reinforce"), "level 1: rain locked, reinforcements open")
 	# the rest of the test drives every tower: lift the gates
 	b.gated = false
@@ -708,6 +746,24 @@ func _selftest() -> void:
 	await _press(bs.btn_freeze)
 	await _wait(0.8)
 	check(b.freezes_used == 1, "freeze via rewarded ad")
+	# gold spells: tray, aim, cast, shared price goes up
+	await _wait(6.5)
+	b.gold = 5000
+	await _press(bs.btn_gold)
+	await _wait(0.1)
+	check(bs.gs_tray.visible and bs.gs_btns.size() == 5, "gold spell tray opens with five spells")
+	var price0 := b.gold_spell_price()
+	check(bs.btn_gold.caption.text == str(price0), "gold button shows the price")
+	await _press(bs.gs_btns["bolt"])
+	check(bs._aim == "gs:bolt", "lightning aiming")
+	var g_before := b.gold
+	await _click(b.paths[0].pts[4] * bs._zoom + bs._offset)
+	check(b.gold_casts == 1 and g_before - b.gold == price0, "lightning cast, price paid")
+	check(b.gold_spell_price() > price0 and bs.gs_btns["merc"].caption.text == str(b.gold_spell_price()), "every gold spell got dearer")
+	await _press(bs.gs_btns["horn"])
+	check(b.horn_t > 0.0, "war horn sounds at once (no target)")
+	await _press(bs.btn_gold)
+	check(not bs.gs_tray.visible, "tray closes")
 	# play out with bot
 	var played0 := Sfx.played
 	await _ff(bs, 900.0)
@@ -941,6 +997,7 @@ func _perf() -> void:
 			b.evolve(t, names[(i / 4) % 2])
 	b.lives = 14
 	bs.view.on_event({"t": "leak", "a": 6, "p": b.gate_pos()})   # a burning village too
+	b.lives = 999   # the test crowd starts deep on the road: never lose mid-measurement
 	b.call_wave()
 	for i in 140:
 		var e := b._spawn(["bandit", "wolf", "pikeman", "necro", "crow", "troll", "raider", "wyvern", "beetle", "berserker"][i % 10], 0)

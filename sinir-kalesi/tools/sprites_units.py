@@ -31,6 +31,10 @@ UNITS = {
     "blade": dict(tunic=rgb("#7c2019"), legs=rgb("#3a2a22"), body="mail", body_col=rgb("#9ea4aa"),
                   surcoat=rgb("#8e241c"), helm="spike", helm_col=rgb("#c8ccd0"), weapon="saber",
                   cape=rgb("#5a1712"), scale=1.04),
+    # gold-bought mercenaries: blackened plate, gold-trimmed black surcoat, horned helm, longsword
+    "merc": dict(tunic=rgb("#2a2420"), legs=rgb("#3a3430"), body="plate", body_col=rgb("#6e6a66"), surcoat=rgb("#1f1b19"),
+                 helm="horned", helm_col=rgb("#7a7570"), shield=("big", rgb("#221d1a"), rgb("#d9a93c")),
+                 weapon="longsword", cape=rgb("#5c1a14"), cape_trim=rgb("#d9a93c"), scale=1.12),
     "militia": dict(tunic=rgb("#b07a3e"), legs=rgb("#6b4a2c"), body="cloth", helm="cap", helm_col=rgb("#7d4e2c"),
                     weapon="pitchfork"),
     "hero": dict(tunic=rgb("#23509e"), legs=DSTEEL, body="plate", body_col=rgb("#dde2e6"), surcoat=rgb("#2559b0"),

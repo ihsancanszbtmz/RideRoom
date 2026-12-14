@@ -87,6 +87,20 @@ func _spend() -> void:
 			b.evolve(cheapest, _branch_for(cheapest))
 		else:
 			b.buy_skill(cheapest, _skill_for(cheapest))
+	elif use_abilities and next_build.is_empty() and cheapest == null:
+		_spend_gold_spells()
+
+
+## Nothing left to build or upgrade: spare gold goes into gold spells on the
+## crowd at the front.
+func _spend_gold_spells() -> void:
+	var e := _front_enemy()
+	if e == null:
+		return
+	for id in ["meteor", "bolt", "frost", "merc", "horn"]:
+		if b.can_gold_spell(id):
+			b.cast_gold_spell(id, e.pos)
+			return
 
 
 ## Evolution choice: alternate the two branches between towers of a kind.

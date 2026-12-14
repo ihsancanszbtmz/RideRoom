@@ -47,6 +47,9 @@ var _pinched := false
 var _frost: ColorRect
 var btn_boost: MedalButton
 var btn_freeze: MedalButton
+var btn_gold: MedalButton        # opens the gold-spell tray
+var gs_tray: HBoxContainer
+var gs_btns := {}                # gold spell id -> MedalButton
 const ZOOM_MIN := 1.0
 const ZOOM_MAX := 2.0
 const MAP_RECT := Rect2(-160, 0, 1600, 720)   # what the painted map covers, in world units
@@ -275,6 +278,16 @@ func tap_world(p: Vector2) -> void:
 
 
 func _tap(p: Vector2) -> void:
+	if _aim.begins_with("gs:"):
+		var gid := _aim.substr(3)
+		var price := battle.gold_spell_price()
+		_set_aim("")
+		if battle.cast_gold_spell(gid, p):
+			Analytics.log_event("gold_spell", {"id": gid, "price": price})
+			_show_info(String(battle.gs_def(gid)["name"]) + "!", "-%d altın. Sıradaki fiyat: %d altın." % [price, battle.gold_spell_price()])
+		else:
+			Sfx.play("deny")
+		return
 	match _aim:
 		"rain":
 			_set_aim("")
@@ -381,8 +394,8 @@ func _introduce(kind: String) -> void:
 
 const TUTORIAL := [
 	["ic_lives", "SINIR KALESİ'NE HOŞ GELDİN", "Düşmanlar **yol boyunca** kalene yürür. Kapıdan geçen her düşman **can** götürür; canların biterse **kale düşer**. Görevin onları yolda durdurmak."],
-	["ic_barracks", "KULE KUR", "Yol kenarındaki **boş kule yerlerine** dokun ve bir kule seç (seçtiğin kuleye **bir kez daha dokununca** kurulur).\nİlk bölümde yalnız **Kışla** var: asker çıkarıp **yolu keser**. **Okçu**, **Mancınık** ve **Büyücü** sonraki bölümlerde açılır."],
-	["ic_gold", "ALTIN VE YÜKSELTME", "Kule kurmak **altın** ister; her düşman öldükçe altın kazanırsın. Kurduğun kuleye dokunarak onu **yükseltebilirsin**. Kule seviyeleri, **uzmanlaşma** ve uzman yetenekleri bölüm bölüm açılır; kilitli düğmede kaçıncı bölümde açılacağı yazar."],
+	["ic_barracks", "KULE KUR", "Yol kenarındaki **boş kule yerlerine** dokun ve bir kule seç (seçtiğin kuleye **bir kez daha dokununca** kurulur).\nİlk bölümde **Kışla** (asker çıkarıp **yolu keser**, II. seviyeye çıkar) ve **Okçu** var. **Mancınık** 2., **Büyücü** 3. bölümde açılır. Kapının iki kulesine **Sur Okçuları** kurulur."],
+	["ic_gold", "ALTIN VE YÜKSELTME", "Kule kurmak **altın** ister; her düşman öldükçe altın kazanırsın. Kurduğun kuleye dokunarak onu **yükseltebilirsin**. Artan altını **Altın Büyüleri**ne harca (sağ alt). Kule seviyeleri, **uzmanlaşma** ve uzman yetenekleri bölüm bölüm açılır; kilitli düğmede kaçıncı bölümde açılacağı yazar."],
 	["hero_w0", "KOMUTANIN", "Komutanına dokun, sonra **gitmesini istediğin yere** dokun. Komutan **kendiliğinden savaşır**, deneyim kazanıp **seviye atlar** ve yeteneklerini **kendiliğinden** kullanır. Ana sayfadaki **Komutanlar** bölümünden başka komutan seçebilirsin."],
 	["ic_reinforce", "BÜYÜLER", "Alttaki **Takviye** düğmesine dokun, sonra haritada **hedefe** dokun: iki köylü yolu tutar. Kullandıktan sonra **dolmasını** beklersin. **Ok Yağmuru** 2. bölümde açılır."],
 	["ic_wave", "SAVAŞ BAŞLASIN", "Hazır olunca yolun başındaki **boru simgesine** dokun. Dalgayı **erken çağırırsan** fazladan altın kazanırsın.\nİlk kez gördüğün her düşman için **bilgi kartı** çıkar. İyi savaşlar, komutan!"],
@@ -422,6 +435,11 @@ func _announce_unlocks() -> void:
 			var ad: Dictionary = battle.defs["abilities"][k]
 			_queue_card({"kicker": "YENİ BÜYÜ", "title": ad["name"], "sprite": "ic_" + k,
 					"body": "Alttaki **%s** düğmesine dokun, sonra haritada hedefe dokun." % ad["name"], "button": "Tamam", "color": UiTheme.GREEN})
+		for k in u.get("gold", []):
+			var gd: Dictionary = battle.defs["gold_spells"]["list"][k]
+			_queue_card({"kicker": "YENİ ALTIN BÜYÜSÜ", "title": gd["name"], "sprite": gd["icon"],
+					"body": "%s\nAlttaki **altın** düğmesine dokun, büyüyü seç. Bütün altın büyüleri aynı fiyattır; her kullanımda hepsi **%%10 pahalanır**." % gd["desc"],
+					"button": "Tamam", "color": UiTheme.GREEN})
 		if not raised.is_empty():
 			_queue_card({"kicker": "YENİ SEVİYE", "title": "Kule seviyeleri yükseldi", "sprite": "ic_upgrade",
 					"body": "Artık yükseltilebilir: %s. Her seviye daha çok asker, okçu ya da gülle demek." % ", ".join(raised),
@@ -955,7 +973,8 @@ static func record_text(b: Battle, t: Battle.Tower) -> String:
 
 const RECORD_KEYS := {"burn": "yakma %s", "poison": "zehir %s", "bleed": "kanama %s", "zone": "yanan zemin %s",
 		"chain": "sekme hasarı %s", "slowed": "%s düşman yavaşlatıldı", "stunned": "%s düşman sersemletildi",
-		"taken": "askerlerin aldığı hasar %s", "healed": "%s can iyileştirildi"}
+		"taken": "askerlerin aldığı hasar %s", "healed": "%s can iyileştirildi",
+		"casts": "%s kez kullanıldı", "spent": "%s altın harcandı"}
 
 
 func _select_hero(on: bool) -> void:
@@ -1050,6 +1069,28 @@ func _build_hud() -> void:
 	btn_freeze = MedalButton.new().setup("ic_frost", 66.0, "DONDUR")
 	btn_freeze.tapped.connect(func(_b): _on_freeze())
 	bl.add_child(btn_freeze)
+	# gold spells: one button opens a tray of five, all at the same rising price
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(6, 0)
+	gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bl.add_child(gap2)
+	btn_gold = MedalButton.new().setup("ic_gold", 66.0, "BÜYÜ")
+	btn_gold.name = "GoldSpells"
+	btn_gold.tapped.connect(func(_b): _toggle_gs_tray())
+	bl.add_child(btn_gold)
+	gs_tray = HBoxContainer.new()
+	gs_tray.name = "GoldTray"
+	gs_tray.add_theme_constant_override("separation", 12)
+	gs_tray.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	gs_tray.position = Vector2(14, -200)
+	gs_tray.visible = false
+	root.add_child(gs_tray)
+	for id in battle.gold_spell_ids():
+		var gb := MedalButton.new().setup(String(battle.gs_def(id)["icon"]), 66.0, "")
+		gb.name = "GS_" + id
+		gb.tapped.connect(func(_b): _gold_spell(id))
+		gs_tray.add_child(gb)
+		gs_btns[id] = gb
 	_frost = ColorRect.new()
 	_frost.color = Color(0.6, 0.85, 1.0, 0.0)
 	_frost.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1065,6 +1106,7 @@ func _build_hud() -> void:
 	root.add_child(info_panel)
 	var iv := VBoxContainer.new()
 	iv.add_theme_constant_override("separation", 2)
+	iv.mouse_filter = Control.MOUSE_FILTER_IGNORE   # never swallow taps meant for the buttons below
 	info_panel.add_child(iv)
 	info_title = UiTheme.label("", 24, UiTheme.GOLD, UiTheme.bold_font())
 	info_body = UiTheme.label("", 20, UiTheme.TEXT)
@@ -1134,6 +1176,7 @@ func _refresh_hud() -> void:
 	btn_boost.set_usable(battle.can_add_boost() and (Profile.free_boost() or AdService.can_show("boost")))
 	btn_boost.caption.text = "HAZIR" if boosted else "GÜÇ"
 	btn_freeze.set_usable(battle.can_freeze() and AdService.can_show("freeze"))
+	_refresh_gold_spells()
 	var h := battle.hero
 	if h.alive:
 		btn_hero.cooldown.value = 0.0
@@ -1152,7 +1195,81 @@ func _refresh_hud() -> void:
 		funds_btn.visible = false
 	_update_ring()
 	var vs := get_viewport_rect().size
-	info_panel.position = Vector2(vs.x / 2 - info_panel.size.x / 2 + 90, vs.y - info_panel.size.y - 10)
+	# right of the ability buttons so it never covers them
+	var ix := maxf(vs.x / 2 - info_panel.size.x / 2 + 90, btn_gold.get_global_rect().end.x + 12.0)
+	info_panel.position = Vector2(minf(ix, vs.x - info_panel.size.x - 8), vs.y - info_panel.size.y - 10)
+
+
+func _refresh_gold_spells() -> void:
+	var price := battle.gold_spell_price()
+	var any := false
+	for id in gs_btns:
+		var gb: MedalButton = gs_btns[id]
+		if not battle.gold_spell_allowed(id):
+			gb.caption.text = "%d. bölüm" % Battle.unlock_level(battle.defs, "gold:" + id)
+			gb.set_usable(false)
+			gb.cooldown.value = 0.0
+			continue
+		any = true
+		var cd := float(battle.gs_cd.get(id, 0.0))
+		gb.cooldown.value = cd / float(battle.defs["gold_spells"]["cooldown"]) if cd > 0.0 else 0.0
+		if id == "horn" and battle.horn_t > 0.0:
+			gb.caption.text = str(ceili(battle.horn_t))
+		else:
+			gb.caption.text = str(ceili(cd)) if cd > 0.0 else str(price)
+		gb.set_usable(battle.can_gold_spell(id))
+		gb.set_selected(_aim == "gs:" + id)
+	btn_gold.caption.text = str(price)
+	if gs_tray.visible and info_title.text == "Altın Büyüleri":
+		info_body.text = _gs_intro()
+	btn_gold.set_usable(any)
+	btn_gold.set_selected(gs_tray.visible)
+	# spare gold and a spell to spend it on: the button glows gold
+	var rich := any and battle.state == Battle.State.RUNNING and battle.gold >= price
+	btn_gold.icon_rect.self_modulate = Color(1.4, 1.15, 0.6) if rich and fmod(view.time, 1.0) < 0.55 else Color.WHITE
+
+
+func _toggle_gs_tray() -> void:
+	_close_menus()
+	_select_hero(false)
+	gs_tray.visible = not gs_tray.visible
+	Sfx.play("open" if gs_tray.visible else "click")
+	if gs_tray.visible:
+		_show_info("Altın Büyüleri", _gs_intro())
+	elif _aim.begins_with("gs:"):
+		_set_aim("")
+
+
+func _gs_intro() -> String:
+	return ("Artan altını savaşta harca. Hepsi aynı fiyat: %d altın. Her kullanımda bütün altın büyüleri "
+			+ "%%10 pahalanır; yeni savaşta fiyat sıfırlanır.") % battle.gold_spell_price()
+
+
+func _gold_spell(id: String) -> void:
+	var gd := battle.gs_def(id)
+	if not battle.gold_spell_allowed(id):
+		Sfx.play("deny")
+		_show_info(String(gd["name"]) + "  ·  kilitli", "%d. bölümde açılır.\n%s" % [Battle.unlock_level(battle.defs, "gold:" + id), gd["desc"]])
+		return
+	if _aim == "gs:" + id:
+		_set_aim("")
+		return
+	var price := battle.gold_spell_price()
+	if not battle.can_gold_spell(id):
+		Sfx.play("deny")
+		var why := "Savaş başlayınca kullanılır." if battle.state != Battle.State.RUNNING else (
+				"Yeterli altın yok: %d gerekli." % price if battle.gold < price else "Biraz bekle.")
+		_show_info(String(gd["name"]) + "  ·  %d altın" % price, "%s\n%s" % [gd["desc"], why])
+		return
+	if not bool(gd["aim"]):
+		_set_aim("")
+		if battle.cast_gold_spell(id, Vector2.ZERO):
+			Analytics.log_event("gold_spell", {"id": id, "price": price})
+			_show_info(String(gd["name"]) + "!", "%s\nSıradaki fiyat: %d altın." % [gd["desc"], battle.gold_spell_price()])
+		return
+	_set_aim("gs:" + id)
+	Sfx.play("click")
+	_show_info(String(gd["name"]) + "  ·  %d altın" % price, "%s\nHedefe dokun." % gd["desc"])
 
 
 func _show_info(title_text: String, body: String) -> void:
@@ -1418,6 +1535,8 @@ func _open_report() -> void:
 		rows.append([_tower_title(tw), battle.stats_of(tw)])
 	if battle.hero != null:
 		rows.append([String(battle.hd["name"]), battle.stats_of(null)])
+	for id in battle.spell_stats:
+		rows.append([String(battle.gs_def(id)["name"]) + " (büyü)", battle.spell_stats_of(id)])
 	rows.sort_custom(func(x, y): return int(x[1].get("dmg", 0)) > int(y[1].get("dmg", 0)))
 	var total := 0
 	for r in rows:
