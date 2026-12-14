@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.sinirkalesi.billing">
+    <!-- without uses-sdk the manifest merger treats the library as API 1 and
+         adds storage and phone-state permissions the game never uses -->
+    <uses-sdk android:minSdkVersion="24"/>
     <application>
         <meta-data
             android:name="org.godotengine.plugin.v2.SKBilling"

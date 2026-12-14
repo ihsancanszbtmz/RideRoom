@@ -37,6 +37,17 @@ var music_on := true
 var sfx_on := true
 var ads := {"day": "", "counts": {}}
 var battles := 0
+# ---- online identity and leaderboard
+var player_name := ""      # asked on first launch, editable in the settings
+var player_id := ""        # random, made on first launch; the leaderboard row
+var player_token := ""     # secret that proves the row is ours
+var account := false       # the name has a password: progress lives in the cloud too
+var play_secs := 0.0       # time spent in battles
+var stars_secs := 0        # play time when the current star count was reached (leaderboard tie-break)
+var level_secs := 0
+var hero_secs := 0
+var last_ranks := {}       # board -> rank last time we looked (for the up/down arrows)
+var _best := {}            # stars / level / hero values the *_secs above belong to
 
 var _store: SaveStore
 
@@ -44,15 +55,18 @@ var _store: SaveStore
 func _ready() -> void:
 	_store = SaveStore.new("user://sinir_kalesi.json")
 	var d := _store.load()
-	if not d.is_empty():
-		from_dict(d)
+	from_dict(d)   # an empty save still gets a player id
+
 
 
 func to_dict() -> Dictionary:
 	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
 		"ads": ads, "battles": battles, "heroic": heroic, "hero": hero, "hero_xps": hero_xps,
 		"difficulty": difficulty, "seen": seen, "adfree_until": adfree_until, "adfree_progress": adfree_progress,
-		"tutorial_done": tutorial_done, "sub_tier": sub_tier, "sub_seen": sub_seen}
+		"tutorial_done": tutorial_done, "sub_tier": sub_tier, "sub_seen": sub_seen,
+		"player_name": player_name, "player_id": player_id, "player_token": player_token, "play_secs": play_secs,
+		"account": account,
+		"stars_secs": stars_secs, "level_secs": level_secs, "hero_secs": hero_secs, "last_ranks": last_ranks, "best": _best}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -89,9 +103,53 @@ func from_dict(d: Dictionary) -> void:
 	sfx_on = d.get("sfx_on", true)
 	ads = d.get("ads", {"day": "", "counts": {}})
 	battles = int(d.get("battles", 0))
+	player_name = String(d.get("player_name", ""))
+	player_id = String(d.get("player_id", ""))
+	player_token = String(d.get("player_token", ""))
+	if player_id == "":
+		player_id = _rand_id()
+		player_token = _rand_id()
+	account = bool(d.get("account", false))
+	play_secs = float(d.get("play_secs", 0.0))
+	stars_secs = int(d.get("stars_secs", 0))
+	level_secs = int(d.get("level_secs", 0))
+	hero_secs = int(d.get("hero_secs", 0))
+	last_ranks = d.get("last_ranks", {})
+	_best = d.get("best", {})
+
+
+static func _rand_id() -> String:
+	var cs := "abcdefghijkmnpqrstuvwxyz23456789"
+	var s := ""
+	for i in 20:
+		s += cs[randi() % cs.length()]
+	return s
+
+
+## Keys that belong to this device, not to the commander: never sent to the
+## cloud, never overwritten by it (the subscription is restored by the store).
+const DEVICE_KEYS := ["music_on", "sfx_on", "ads", "sub_tier", "sub_seen", "adfree_until", "adfree_progress",
+		"player_id", "player_token", "account", "last_ranks"]
+
+
+func cloud_dict() -> Dictionary:
+	var d := to_dict()
+	for k in DEVICE_KEYS:
+		d.erase(k)
+	return d
+
+
+## Takes the commander's progress from the cloud, keeping this device's own settings.
+func apply_cloud(cd: Dictionary) -> void:
+	var d := to_dict()
+	for k in cd:
+		if not DEVICE_KEYS.has(k):
+			d[k] = cd[k]
+	from_dict(d)
 
 
 func save() -> void:
+	_track_best()
 	_store.save(to_dict())
 	changed.emit()
 
@@ -100,6 +158,43 @@ func wipe() -> void:
 	from_dict({})
 	_store.wipe()
 	changed.emit()
+
+
+## Highest level won.
+func best_level() -> int:
+	var b := 0
+	for k in stars:
+		if int(stars[k]) > 0:
+			b = maxi(b, int(k))
+	return b
+
+
+## The commander with the most points (experience): [id, points].
+func best_hero() -> Array:
+	var best := ["", 0]
+	for k in hero_xps:
+		if int(hero_xps[k]) > int(best[1]):
+			best = [String(k), int(hero_xps[k])]
+	return best
+
+
+## Each board remembers the play time at which its value last went up: two
+## players with 36 stars are ordered by who got there sooner.
+func _track_best() -> void:
+	var now := int(play_secs)
+	var vals := {"stars": total_stars(), "level": best_level(), "hero": int(best_hero()[1])}
+	for k in vals:
+		if int(vals[k]) > int(_best.get(k, 0)):
+			_best[k] = int(vals[k])
+			match k:
+				"stars": stars_secs = now
+				"level": level_secs = now
+				"hero": hero_secs = now
+
+
+func set_player_name(n: String) -> void:
+	player_name = n.strip_edges().left(16)
+	save()
 
 
 func level_stars(n: int) -> int:

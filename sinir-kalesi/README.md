@@ -69,6 +69,31 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Komutanların yeniden doğma süresi 20 sn (Kerem 22 sn); yıldızlıysa yarısı.
 - Kayıt `user://sinir_kalesi.json` içinde; oyundan çıkıp girince ilerleme korunur (`tests/test_save.gd`).
 
+## Online, hesaplar ve web sürümü
+- Sunucu: tek bir Cloudflare Worker (`server/`, ad `sinir-kalesi`), adres **https://sinirkalesi.icsteknoloji.net**
+  (yedek: `sinir-kalesi.ihsancanszbtmz.workers.dev`). Aynı hesaptaki diğer worker'lara, alan adlarına ve
+  veritabanlarına dokunmaz: kendi D1 veritabanı (`sinir-kalesi-db`), kendi KV deposu (`sinir-kalesi-web`) ve
+  Durable Object'i (`Room`) vardır.
+- **Hesap** (`autoload/net.gd`): ilk açılışta ad + şifre (PBKDF2, 8 yanlış denemede 10 dk kilit). İlerleme 5 sn
+  sonra buluta yazılır; başka cihazda (telefon/web) aynı adla girince oynama süresi daha uzun olan kayıt kazanır.
+  Ses, reklam ve abonelik ayarları cihazda kalır. Adlar `core/name_rules.gd` ve `server/src/names.js` ile
+  denetlenir (küfür/argo, anlamsız harf dizileri); ortak test listesi `server/test/names.json`.
+- **Global sıralama**: Yıldız (eşitlikte daha kısa oynama süresi önde), En Yüksek Bölüm (aynı kural), Komutan
+  Puanı (tüm komutanlar arasında en yükseği). Her kategoride ilk 5. Sıra değişince ana menüde yeşil ▲ / kırmızı ▼
+  bildirimi; bir kategoride 1. olan oyuncunun savaş başlarken ekranında "GLOBAL … BİRİNCİSİ" yazar.
+- **Online savaş** (`autoload/online.gd`, `scenes/battle_screen.gd`, `core/coop_sync.gd`): oda kodu, arkadaş ekle
+  / davet et, durum (Çevrimiçi · Lobide · Maçta · Maç izliyor), 2–6 savaşçı (odada en fazla 10 kişi; fazlası
+  bekler ya da izler). Her oyuncunun kendi haritası; haritalar alt alta, parlayan çerçeveli ve adlı; ★ (BEN)
+  ya da 6 sn hareketsizlik kendi haritana döndürür. Tek ortak kale, oyuncu sayısı kadar kapı ve can. Dalgaları
+  oda yönetir (biri erken başlatınca herkese duyurulur); altın gönder / iste, altın büyülerini başkasının
+  haritasına hediye et; sohbet; bitişte "Lobiye Dön (4/6 lobide)". Maçı izle: lobideki ya da arkadaş listesindeki
+  oyuncu süren maçı izler.
+- **Web sürümü** (iPhone Safari dahil): `tools/build_web.sh` (Godot Web dışa aktarma → `server/public`), sonra
+  `tools/deploy_web.sh --remote` (dosyalar KV'ye) ve `cd server && npx wrangler deploy`. Her APK sürümünde web de
+  aynı kodla güncellenir. Web'de reklamlar test (mock) reklamıdır, abonelik yoktur.
+- Sunucu testleri: `cd server && npx wrangler dev` açıkken `node test/run.mjs` (63 kontrol). Çok oyunculu uçtan
+  uca test: `godot --path . -- --coop=host|guest|watch --server=http://127.0.0.1:8787 --room-file=DOSYA`.
+
 ## Komutlar
 ```
 godot --headless --path . --import                       # görsel değişince şart
@@ -83,6 +108,6 @@ python3 tools/make_levels.py && python3 tools/make_maps.py   # bölüm verisi + 
 
 ## Lisanslar
 - Godot Engine: MIT. Poing Studios AdMob eklentisi: MIT.
-- Yazı tipleri: Cinzel, Alegreya Sans — SIL Open Font License (`assets/fonts/OFL-*.txt`).
+- Yazı tipleri: Cinzel, Alegreya Sans — SIL Open Font License (`assets/fonts/OFL-*.txt`). Semboller (★ → ✓ ▲ ▼ ⅓ …) için DejaVu Sans alt kümesi — Bitstream Vera lisansı (`assets/fonts/LICENSE-DejaVu.txt`).
 - Tüm görseller ve müzik bu projede kodla üretilmiştir.
 - Seslerin bir kısmı (kılıç, ok saplanması, taş, ateş, buz, para, mancınık gıcırtısı...) OpenGameArt'taki CC0 (kamu malı) kayıtlarla katmanlanır; kaynak listesi: `tools/cc0_audio_src/CREDITS.md`.

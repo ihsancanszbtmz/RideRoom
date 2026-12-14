@@ -214,6 +214,10 @@ var _gs_pending: Array = []      # [delay, spell id, position]  (falling firebal
 var spell_stats := {}            # spell id -> battle record
 var _spell := ""                 # the gold spell dealing damage right now
 var second_chance_used := false
+var coop := false                # co-op battle: lives belong to the room
+var wave_hold := false           # co-op: the room starts every wave, for all maps at once
+var wave_asked := 0              # the wave this map last asked the room for
+var prep_auto := 0.0             # co-op: seconds before the first wave asks itself
 var hermit_t := -1.0             # seconds to the next chance of a hermit stepping out
 var hermits_out := 0             # hermits that came out this battle
 var hermit_stats := {"healed": 0.0, "saved": 0.0, "count": 0}
@@ -888,6 +892,15 @@ func can_gold_spell(id: String) -> bool:
 
 
 func cast_gold_spell(id: String, p: Vector2) -> bool:
+	if not pay_gold_spell(id):
+		return false
+	apply_gold_spell(id, p)
+	return true
+
+
+## Pays for a gold spell and starts the waits (co-op: the spell may land on
+## another player's map, see apply_gold_spell there).
+func pay_gold_spell(id: String) -> bool:
 	if not can_gold_spell(id):
 		return false
 	var price := gold_spell_price()
@@ -900,10 +913,20 @@ func cast_gold_spell(id: String, p: Vector2) -> bool:
 		if w > float(gs_cd.get(k, 0.0)):
 			gs_cd[k] = w
 			gs_cd_max[k] = w
-	var gd := gs_def(id)
 	_spell = id
 	_stat("casts", 1.0)
 	_stat("spent", float(price))
+	_spell = ""
+	_ev({"t": "gs_cast", "n": id, "price": price})
+	return true
+
+
+## The effect of a gold spell at p (free: whoever cast it has paid).
+func apply_gold_spell(id: String, p: Vector2) -> void:
+	if not (defs["gold_spells"]["list"] as Dictionary).has(id):
+		return
+	var gd := gs_def(id)
+	_spell = id
 	match id:
 		"bolt": _cast_bolt(p, gd)
 		"meteor":
@@ -917,8 +940,6 @@ func cast_gold_spell(id: String, p: Vector2) -> bool:
 			_ev({"t": "gs", "n": "horn", "p": hero.pos})
 			_ev({"t": "sfx", "n": "horn", "p": hero.pos})
 	_spell = ""
-	_ev({"t": "gs_cast", "n": id, "price": price})
-	return true
 
 
 ## Rewarded ad: every gold-spell wait is 80% shorter for the rest of the battle
@@ -1067,6 +1088,13 @@ func can_call_wave() -> bool:
 func call_wave() -> bool:
 	if not can_call_wave():
 		return false
+	if wave_hold:
+		# co-op: ask the room; it starts the wave on every map
+		if wave_asked >= wave + 1:
+			return false
+		wave_asked = wave + 1
+		_ev({"t": "want_wave", "n": wave + 1, "early": state != State.PREP})
+		return true
 	var bonus := early_bonus()
 	if bonus > 0:
 		gold += bonus
@@ -1162,6 +1190,10 @@ func step(dt := DT) -> void:
 	if state == State.WON or state == State.LOST:
 		return
 	time += dt
+	if wave_hold and state == State.PREP and prep_auto > 0.0:
+		prep_auto -= dt
+		if prep_auto <= 0.0:
+			_next_wave_due()
 	rain_cd = maxf(0.0, rain_cd - dt) if state == State.RUNNING else rain_cd
 	reinforce_cd = maxf(0.0, reinforce_cd - dt) if state == State.RUNNING else reinforce_cd
 	if state == State.RUNNING:
@@ -1183,7 +1215,7 @@ func step(dt := DT) -> void:
 		_born.clear()
 	_cleanup()
 	if state == State.RUNNING:
-		if lives <= 0:
+		if lives <= 0 and not coop:   # co-op: the room decides when the shared castle falls
 			lives = 0
 			state = State.LOST
 			_ev({"t": "lost"})
@@ -1229,7 +1261,36 @@ func _step_waves(dt: float) -> void:
 	if spawners.is_empty() and wave < total_waves() and wave > 0:
 		wave_timer -= dt
 		if wave_timer <= 0.0:
-			_start_wave()
+			_next_wave_due()
+
+
+## The next wave is due: alone it simply starts; in co-op the room is asked and
+## starts it on every map (the first map to ask wins).
+func _next_wave_due() -> void:
+	if not wave_hold:
+		_start_wave()
+		return
+	if wave_asked < wave + 1:
+		wave_asked = wave + 1
+		_ev({"t": "want_wave", "n": wave + 1, "early": false})
+
+
+## Co-op: the room started wave n. The map that called it early gets the
+## early-call bonus; the others just get the wave.
+func room_wave(n: int, early_mine: bool) -> bool:
+	if n <= wave or state == State.WON or state == State.LOST:
+		return false
+	if early_mine and state == State.RUNNING and spawners.is_empty():
+		var bonus := early_bonus()
+		if bonus > 0:
+			gold += bonus
+			_ev({"t": "gold", "a": bonus, "p": entry_pos(0)})
+			rain_cd = maxf(0.0, rain_cd - wave_timer)
+			reinforce_cd = maxf(0.0, reinforce_cd - wave_timer)
+	while wave < n and wave < total_waves():
+		_start_wave()
+	wave_asked = maxi(wave_asked, wave)
+	return true
 
 
 func _spawn(kind: String, path_i: int, at_dist := 0.0) -> Enemy:

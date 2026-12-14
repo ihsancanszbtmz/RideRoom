@@ -72,54 +72,137 @@ var _info_tower: Battle.Tower = null   # the tower whose record the info box sho
 var _info_tick := 0.0
 var announce: Label
 var funds_btn: Button
+var rank_banner: PanelContainer
 var overlay: Control
 
+# ---- co-op (2-4 players): every map stacked top to bottom, mine in my slot
+const STRIDE := 800.0            # world units from one player's map to the next
+const IDLE_HOME := 6.0           # seconds without touching before the camera returns home
+var coop := {}                   # the room's start message; empty in a solo battle
+var me := 1                      # my slot (1..4)
+var n_players := 1
+var own_root: Node2D             # my map: background, renderer, in-world menus
+var mirrors := {}                # slot -> CoopSync.Mirror
+var mirror_views := {}           # slot -> BattleView
+var mirror_roots := {}           # slot -> Node2D
+var strip_lbls := {}             # slot -> Label over that map
+var coop_cleared := false        # my map is clean, waiting for the others
+var coop_gates: Array = []       # leaks per gate (one gate per player)
+var coop_down: Array = []        # walls that fell
+var lbl_gates: Label
+var btn_home: MedalButton        # back to my own map
+var btn_trade: MedalButton       # gold to / from the others
+var _snap_t := 0.0
+var _idle_t := 0.0
+var _cam_tw: Tween
+var spectating := false          # watching a friend's battle: every map is a mirror
+var chat: ChatBox
+var _wave_pending := false       # asked the room for a wave, waiting for it
+var _frames: MapFrames
+var _back_lbl: Label             # end screen: "4/6 back in the lobby"
+const COOP_PREP := 45.0          # seconds before the first wave starts by itself
 
-func setup(n: int, p_heroic := false) -> void:
+
+func setup(n: int, p_heroic := false, p_coop := {}, p_watch := false) -> void:
 	level_n = n
 	heroic = p_heroic
-	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), randi(),
-			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp, "hero": Profile.hero,
+	coop = p_coop
+	spectating = p_watch and is_coop()
+	if spectating:
+		_setup_watch(n)
+		return
+	var hero_id := Profile.hero
+	var seed := randi()
+	if is_coop():
+		heroic = false
+		n_players = clampi((coop.get("players", []) as Array).size(), 1, Online.MAX_PLAYERS)
+		me = clampi(Online.battle_slot(), 1, n_players)
+		var mine := _coop_player(me)
+		if Profile.hero_unlocked(String(mine.get("hero", ""))):
+			hero_id = String(mine["hero"])
+		seed = int(coop.get("seed", 1)) + me * 7919
+	battle = Battle.new(GameData.defs(), GameData.level(n), Profile.mods(), seed,
+			{"difficulty": Profile.difficulty, "heroic": heroic, "hero_xp": Profile.hero_xp, "hero": hero_id,
 			"hero_star": Profile.star_heroes(), "gated": not ungated})
+	if is_coop():
+		battle.coop = true
+		battle.wave_hold = true
+		battle.prep_auto = COOP_PREP
+		battle.max_lives = maxi(1, int(coop.get("max", battle.lives * n_players)))
+		battle.lives = int(coop.get("lives", battle.max_lives))
+		_init_gates()
 	Atlas.ensure()
 	world = Node2D.new()
 	add_child(world)
-	var bg := Sprite2D.new()
-	bg.texture = load("res://assets/art/map_%02d.jpg" % n)
-	bg.centered = false
-	bg.position = Vector2(-160, 0)
-	bg.scale = Vector2.ONE / 1.5
-	world.add_child(bg)
+	own_root = Node2D.new()
+	own_root.position = Vector2(0, (me - 1) * STRIDE)
+	world.add_child(own_root)
+	own_root.add_child(_map_bg(n))
 	view = BattleView.new()
 	view.battle = battle
-	world.add_child(view)
+	own_root.add_child(view)
 	world_ui = Control.new()
 	world_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	world_ui.size = WORLD
-	world.add_child(world_ui)
+	own_root.add_child(world_ui)
+	if is_coop():
+		_build_mirrors(n)
 	_build_wave_buttons()
 	_build_hud()
+	if is_coop():
+		_build_coop_hud()
+		Online.message.connect(_on_coop_msg)
+		Online.note("Savaş başladı: %d harita, ortak kale %d can. İlk dalga %d sn sonra ya da biri BAŞLAT deyince." % [n_players, battle.max_lives, int(COOP_PREP)])
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	Sfx.music("music_battle")
 	Sfx.ambience(String(battle.level.get("theme", "")))
 	Analytics.log_event("battle_start", {"level": n})
 	_refresh_hud()
+	if is_coop():
+		_flash_announce.call_deferred("ORTAK SAVUNMA — %d OYUNCU" % n_players, UiTheme.GOLD, 2.2)
+		return
 	_start_tutorial.call_deferred()
 	_announce_unlocks.call_deferred()
 
 
+func is_coop() -> bool:
+	return not coop.is_empty()
+
+
+func _map_bg(n: int) -> Sprite2D:
+	var bg := Sprite2D.new()
+	bg.texture = load("res://assets/art/map_%02d.jpg" % n)
+	bg.centered = false
+	bg.position = Vector2(-160, 0)
+	bg.scale = Vector2.ONE / 1.5
+	return bg
+
+
 func _layout() -> void:
-	var vs := get_viewport_rect().size
-	_offset = ((vs - WORLD * _zoom) / 2.0).floor()
+	_offset = _home_offset()
 	_clamp_camera()
+
+
+## The camera offset that centres my own map on the screen.
+func _home_offset() -> Vector2:
+	var vs := get_viewport_rect().size
+	return ((vs - WORLD * _zoom) / 2.0).floor() - own_root.position * _zoom
+
+
+## What the camera may show: the painted map, or in co-op every map stacked.
+func _map_rect() -> Rect2:
+	if not is_coop():
+		return MAP_RECT
+	return Rect2(MAP_RECT.position, Vector2(MAP_RECT.size.x, STRIDE * (n_players - 1) + MAP_RECT.size.y))
 
 
 ## Keep the painted map covering the whole screen at any zoom/pan.
 func _clamp_camera() -> void:
 	var vs := get_viewport_rect().size
-	var lo := vs - MAP_RECT.end * _zoom
-	var hi := -MAP_RECT.position * _zoom
+	var mr := _map_rect()
+	var lo := vs - mr.end * _zoom
+	var hi := -mr.position * _zoom
 	_offset.x = (lo.x + hi.x) / 2.0 if lo.x > hi.x else clampf(_offset.x, lo.x, hi.x)
 	_offset.y = (lo.y + hi.y) / 2.0 if lo.y > hi.y else clampf(_offset.y, lo.y, hi.y)
 	world.position = _offset
@@ -127,15 +210,28 @@ func _clamp_camera() -> void:
 
 
 func _zoom_at(screen_p: Vector2, z: float) -> void:
-	var nz := clampf(z, ZOOM_MIN, ZOOM_MAX)
-	var wp := to_world(screen_p)
+	var nz := clampf(z, ZOOM_MIN if not is_coop() else 0.45, ZOOM_MAX)
+	var wp := _stack_pos(screen_p)
 	_zoom = nz
 	_offset = screen_p - wp * _zoom
 	_clamp_camera()
 
 
-func to_world(screen_p: Vector2) -> Vector2:
+## Screen point -> stacked world (all maps; my map starts at own_root.position).
+func _stack_pos(screen_p: Vector2) -> Vector2:
 	return (screen_p - _offset) / _zoom
+
+
+## Screen point -> my own map's world space.
+func to_world(screen_p: Vector2) -> Vector2:
+	return _stack_pos(screen_p) - own_root.position
+
+
+## Which player's map is under a screen point (1..n).
+func _slot_at(screen_p: Vector2) -> int:
+	if not is_coop():
+		return 1
+	return clampi(int(floor(_stack_pos(screen_p).y / STRIDE)) + 1, 1, n_players)
 
 
 # ---------------------------------------------------------------- loop
@@ -145,7 +241,9 @@ func _process(delta: float) -> void:
 		return
 	if AdService.showing:
 		return   # the world holds still while a rewarded ad is on screen
-	if not finished:
+	if not finished and not spectating and battle.state == Battle.State.RUNNING:
+		Profile.play_secs += delta
+	if not finished and not spectating:
 		_acc += minf(delta, 0.1) * speed
 		var steps := 0
 		while _acc >= Battle.DT and steps < MAX_STEPS:
@@ -166,6 +264,8 @@ func _process(delta: float) -> void:
 		world.position = _offset + Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
 	else:
 		world.position = _offset
+	if is_coop():
+		_coop_process(delta)
 	if view.freeze_flash > 0.0:
 		view.freeze_flash = maxf(0.0, view.freeze_flash - delta * 0.9)
 	_frost.color.a = 0.32 * view.freeze_flash
@@ -195,14 +295,22 @@ func _handle_events() -> void:
 			"leak":
 				_shake = maxf(_shake, 5.0)
 				Sfx.play("fire_hit", 0.1, -3.0)   # the village catches fire
+				if is_coop():
+					Online.send({"t": "leak", "a": int(e.get("a", 1))})
 			"wave":
 				_on_wave(e["n"], e["boss"])
 			"new_enemy":
 				_introduce(e["k"])
 			"level_up":
 				_flash_announce("KOMUTAN %d. SEVİYE!" % e["n"], Color("#c9a0ff"))
+			"want_wave":
+				if is_coop():
+					Online.send({"t": "wave", "n": int(e["n"]), "early": bool(e.get("early", false))})
 			"won":
-				_on_won()
+				if is_coop():
+					_on_coop_cleared()
+				else:
+					_on_won()
 			"lost":
 				_on_lost()
 	battle.events.clear()
@@ -215,6 +323,9 @@ func _handle_events() -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if finished or get_tree().paused:
 		return
+	_idle_t = 0.0
+	if _cam_tw != null and _cam_tw.is_valid() and (ev is InputEventScreenTouch or ev is InputEventMouseButton):
+		_cam_tw.kill()
 	if ev is InputEventScreenTouch:
 		if ev.pressed:
 			_touches[ev.index] = ev.position
@@ -255,7 +366,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				elif _pressing:
 					_pressing = false
 					if not _dragged and not _pinched:
-						_tap(to_world(ev.position))
+						_tap_screen(ev.position)
 		get_viewport().set_input_as_handled()
 	elif ev is InputEventMouseMotion:
 		if _pressing and not _pinched and _touches.size() < 2:
@@ -276,6 +387,19 @@ func _pinch_start() -> void:
 
 func tap_world(p: Vector2) -> void:
 	_tap(p)
+
+
+## A tap: on my map it is a command; on another player's map only a gold
+## spell may land there.
+func _tap_screen(sp: Vector2) -> void:
+	if spectating:
+		_show_info("İzleme modu", "Haritaları parmağınla kaydırarak gez. ★ izlediğin haritaya döner.")
+		return
+	var slot := _slot_at(sp)
+	if slot == me:
+		_tap(to_world(sp))
+		return
+	_tap_other(slot, _stack_pos(sp) - Vector2(0, (slot - 1) * STRIDE))
 
 
 func _tap(p: Vector2) -> void:
@@ -1020,6 +1144,7 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UiTheme.make_theme()
 	hud.add_child(root)
+	_build_rank_banner(root)
 	# top-left resources
 	var top := PanelContainer.new()
 	top.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.88), UiTheme.BRONZE, 2, 8, 8))
@@ -1148,7 +1273,7 @@ func _build_hud() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	root.add_child(overlay)
-	if level_n == 1 and Profile.battles == 0:
+	if level_n == 1 and Profile.battles == 0 and not spectating:
 		_show_info("Sınır boyu tehlikede!", "Boş bir inşa alanına dokunup ilk kuleni kur.")
 
 
@@ -1195,14 +1320,20 @@ func _refresh_hud() -> void:
 		btn_hero.cooldown.value = h.respawn_t / battle.hero_respawn()
 		btn_hero.caption.text = str(ceili(h.respawn_t))
 	btn_hero.set_selected(_hero_sel)
-	var can := battle.can_call_wave() and not finished
+	var can := battle.can_call_wave() and not finished and not spectating and not _wave_pending
 	for b in _wave_btns:
 		b.visible = can
 		if can:
 			b.caption.text = "BAŞLAT" if battle.state == Battle.State.PREP else "+%d" % battle.early_bonus()
+			if is_coop() and battle.state == Battle.State.PREP:
+				b.caption.text = "BAŞLAT %d" % ceili(battle.prep_auto)
 			b.scale = Vector2.ONE * (1.0 + 0.06 * sin(view.time * 5.0))
 	if funds_btn.visible and battle.state != Battle.State.PREP:
 		funds_btn.visible = false
+	if rank_banner != null and rank_banner.visible and battle.state != Battle.State.PREP and rank_banner.modulate.a >= 1.0:
+		var tw := rank_banner.create_tween()
+		tw.tween_property(rank_banner, "modulate:a", 0.0, 0.6)
+		tw.tween_callback(rank_banner.hide)
 	_update_ring()
 	var vs := get_viewport_rect().size
 	# right of the ability buttons so it never covers them
@@ -1345,6 +1476,14 @@ func _build_wave_buttons() -> void:
 
 
 func _call_wave() -> void:
+	if is_coop():
+		# the room starts it on every map; whoever calls it early gets the bonus
+		if spectating or _wave_pending or not battle.call_wave():
+			return
+		_wave_pending = true
+		_handle_events()
+		_close_menus()
+		return
 	if battle.call_wave():
 		_close_menus()
 		if battle.wave == 1:
@@ -1513,6 +1652,9 @@ func _open_pause() -> void:
 	if finished or card_open:
 		return
 	Sfx.play("click")
+	if is_coop():
+		_open_coop_menu()
+		return
 	get_tree().paused = true
 	var v := _panel("DURAKLATILDI")
 	_btn(v, "Devam Et", _close_pause)
@@ -1620,12 +1762,73 @@ func _close_pause() -> void:
 		c.queue_free()
 
 
+const RANK_TITLES := {"stars": "YILDIZ", "level": "BÖLÜM", "hero": "KOMUTAN PUANI"}
+
+## Until the first wave: "GLOBAL KOMUTAN PUANI BİRİNCİSİ" (or a top-5 place)
+## under the top bar, in gold. It fades out when the battle begins.
+func _build_rank_banner(root: Control) -> void:
+	var firsts: Array[String] = []
+	var best: Array = Net.best_rank()
+	for k in Net.BOARDS:
+		if int(Net.ranks.get(k, 0)) == 1:
+			firsts.append(String(RANK_TITLES[k]))
+	var text := ""
+	if not firsts.is_empty():
+		text = "GLOBAL %s BİRİNCİSİ" % " · ".join(firsts)
+	elif int(best[1]) > 0 and int(best[1]) <= 5:
+		text = "GLOBAL %s SIRALAMASI: %d." % [RANK_TITLES[best[0]], int(best[1])]
+	if text == "" or spectating:
+		return
+	var first := not firsts.is_empty()
+	var col := UiTheme.GOLD if first else Color("#d8dde3")
+	rank_banner = PanelContainer.new()
+	rank_banner.name = "RankBanner"
+	rank_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_banner.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.06, 0.03, 0.9), col, 3, 10, 10))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rank_banner.add_child(h)
+	for side in 2:
+		var ic := TextureRect.new()
+		ic.texture = Atlas.ui("ic_star")
+		ic.custom_minimum_size = Vector2(34, 34)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if side == 0:
+			h.add_child(ic)
+			var l := UiTheme.label(text, 26, col, UiTheme.title_font() if first else UiTheme.bold_font())
+			l.name = "RankText"
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+			l.add_theme_constant_override("outline_size", 6)
+			h.add_child(l)
+		else:
+			h.add_child(ic)
+	root.add_child(rank_banner)
+	rank_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	rank_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	rank_banner.position.y = 64 if not is_coop() else 74
+	rank_banner.pivot_offset = rank_banner.size / 2.0
+	rank_banner.modulate.a = 0.0
+	var tw := rank_banner.create_tween()
+	tw.tween_interval(0.5)
+	tw.tween_property(rank_banner, "modulate:a", 1.0, 0.4)
+	if first:
+		tw.tween_callback(func(): Sfx.play("star"))
+		# a slow golden shimmer while it waits for the first wave
+		var glow := rank_banner.create_tween().set_loops()
+		glow.tween_property(rank_banner, "self_modulate", Color(1.25, 1.15, 0.85), 0.9).set_trans(Tween.TRANS_SINE)
+		glow.tween_property(rank_banner, "self_modulate", Color.WHITE, 0.9).set_trans(Tween.TRANS_SINE)
+
+
 func _on_won() -> void:
 	finished = true
 	_close_menus()
 	var s := battle.stars()
 	Profile.record_result(level_n, s, heroic)
 	Profile.add_hero_xp(battle.xp_gained)
+	Net.submit()   # the leaderboard follows every win
 	Analytics.log_event("battle_won", {"level": level_n, "stars": s, "lives": battle.lives, "heroic": heroic,
 			"difficulty": battle.difficulty})
 	Sfx.music("")
@@ -1731,3 +1934,635 @@ func _second_chance() -> void:
 func _exit_tree() -> void:
 	Sfx.ambience("")
 	get_tree().paused = false
+
+
+# ---------------------------------------------------------------- co-op
+
+func _coop_player(slot: int) -> Dictionary:
+	for p in coop.get("players", []):
+		if int(p["s"]) == slot:
+			return p
+	return {}
+
+
+func _coop_name(slot: int) -> String:
+	return String(_coop_player(slot).get("name", "%d. Oyuncu" % slot))
+
+
+func _init_gates() -> void:
+	coop_gates.resize(n_players)
+	coop_gates.fill(0)
+	coop_down.resize(n_players)
+	coop_down.fill(false)
+	var gs: Array = coop.get("gates", [])
+	var ds: Array = coop.get("down", [])
+	for i in mini(gs.size(), n_players):
+		coop_gates[i] = int(gs[i])
+	for i in mini(ds.size(), n_players):
+		coop_down[i] = bool(ds[i])
+
+
+## Watching: no map of my own, every map is a mirror; the camera follows the
+## friend I came to watch.
+func _setup_watch(n: int) -> void:
+	heroic = false
+	n_players = clampi((coop.get("players", []) as Array).size(), 1, Online.MAX_PLAYERS)
+	me = clampi(int(coop.get("follow", 1)), 1, n_players)
+	_init_gates()
+	Atlas.ensure()
+	world = Node2D.new()
+	add_child(world)
+	_build_mirrors(n, int(coop.get("max", 20)), int(coop.get("lives", 20)))
+	battle = mirrors[me].b
+	view = mirror_views[me]
+	view.quality = 1.0
+	own_root = mirror_roots[me]
+	world_ui = Control.new()
+	world_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	world_ui.size = WORLD
+	own_root.add_child(world_ui)
+	_build_wave_buttons()
+	_build_hud()
+	_build_coop_hud()
+	Online.message.connect(_on_coop_msg)
+	get_viewport().size_changed.connect(_layout)
+	_layout()
+	Sfx.music("music_battle")
+	Sfx.ambience(String(battle.level.get("theme", "")))
+	_refresh_hud()
+	_flash_announce.call_deferred("İZLEME — " + UiTheme.upper(NameRules.genitive(_coop_name(me))) + " HARİTASI", Color("#9fe6ff"), 2.4)
+
+
+## The other players' maps (every map when watching): a background, a renderer
+## fed by their snapshots, a glowing frame and a name plate over each.
+func _build_mirrors(n: int, max_l := -1, lives_l := -1) -> void:
+	if max_l < 0:
+		max_l = battle.max_lives
+		lives_l = battle.lives
+	for slot in range(1, n_players + 1):
+		if slot != me or spectating:
+			var root := Node2D.new()
+			root.position = Vector2(0, (slot - 1) * STRIDE)
+			world.add_child(root)
+			root.add_child(_map_bg(n))
+			var p := _coop_player(slot)
+			var m := CoopSync.Mirror.new(GameData.defs(), GameData.level(n), slot, String(p.get("hero", "alp")))
+			m.b.max_lives = max_l
+			m.b.lives = lives_l
+			var v := BattleView.new()
+			v.battle = m.b
+			v.quality = 0.6 if slot != me else 1.0   # other maps: lighter effects
+			root.add_child(v)
+			mirrors[slot] = m
+			mirror_views[slot] = v
+			mirror_roots[slot] = root
+	_frames = MapFrames.new()
+	_frames.screen = self
+	_frames.z_index = 40
+	world.add_child(_frames)
+	for slot in range(1, n_players + 1):
+		var l := UiTheme.label("", 26, UiTheme.GOLD if slot == me else Color("#cfe6ff"), UiTheme.bold_font())
+		l.add_theme_stylebox_override("normal", UiTheme.box(Color(0.06, 0.05, 0.04, 0.88),
+				UiTheme.GOLD if slot == me else Color("#6f9fd0"), 2, 6, 4))
+		l.position = Vector2(-140, (slot - 1) * STRIDE - 56.0 if slot > 1 else 6.0)
+		l.size = Vector2(1560, 34)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.z_index = 50
+		world.add_child(l)
+		strip_lbls[slot] = l
+
+
+## Thin glowing frames that keep the stacked maps apart.
+class MapFrames extends Node2D:
+	var screen: BattleScreen
+	var t := 0.0
+
+	func _process(delta: float) -> void:
+		t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		if screen == null:
+			return
+		var pulse := 0.75 + 0.25 * sin(t * 2.4)
+		for slot in range(1, screen.n_players + 1):
+			var r := Rect2(-160, (slot - 1) * BattleScreen.STRIDE, 1600, 720)
+			var c := Color("#e8c66a") if slot == screen.me else Color("#7fb4ff")
+			if screen.coop_down[slot - 1]:
+				c = Color("#ff5a4a")
+			for k in 3:
+				var g := c
+				g.a = [0.10, 0.22, 0.9][k] * pulse
+				draw_rect(r.grow([9.0, 5.0, 1.5][k]), g, false, [10.0, 6.0, 2.0][k])
+
+
+func _build_coop_hud() -> void:
+	var root: Control = hud.get_child(0)
+	btn_speed.visible = false          # every map runs at the same pace
+	btn_home = MedalButton.new().setup("ic_star", 64.0, "BEN" if not spectating else "İZLE")
+	btn_home.name = "CoopHome"
+	btn_home.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_home.position = Vector2(-148, 8)
+	btn_home.tapped.connect(func(_b): _go_home(true))
+	root.add_child(btn_home)
+	if not spectating:
+		btn_trade = MedalButton.new().setup("ic_gold", 64.0, "TİCARET")
+		btn_trade.name = "CoopTrade"
+		btn_trade.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		btn_trade.position = Vector2(-220, 8)
+		btn_trade.tapped.connect(func(_b): _open_trade())
+		root.add_child(btn_trade)
+	else:
+		# watching: none of the commands, only the camera
+		btn_hero.get_parent().visible = false
+		gs_tray.visible = false
+		funds_btn.visible = false
+		var w := UiTheme.label("İZLEME MODU", 22, Color("#9fe6ff"), UiTheme.bold_font())
+		w.add_theme_stylebox_override("normal", UiTheme.box(Color(0.06, 0.05, 0.04, 0.85), Color("#6f9fd0"), 2, 6, 6))
+		w.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		w.position = Vector2(14, -60)
+		root.add_child(w)
+		var back_b := Button.new()
+		back_b.name = "WatchBack"
+		back_b.text = "Lobiye Dön"
+		back_b.custom_minimum_size = Vector2(200, 52)
+		back_b.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		back_b.position = Vector2(200, -66)
+		back_b.pressed.connect(func():
+			Sfx.play("click")
+			finished = true
+			Online.watch(false)
+			exit_requested.emit("lobby"))
+		root.add_child(back_b)
+	lbl_gates = UiTheme.label("", 20, UiTheme.TEXT, UiTheme.bold_font())
+	lbl_gates.name = "CoopGates"
+	lbl_gates.position = Vector2(14, 64)
+	lbl_gates.add_theme_stylebox_override("normal", UiTheme.box(Color(0.1, 0.08, 0.06, 0.8), UiTheme.BRONZE, 1, 6, 4))
+	lbl_gates.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(lbl_gates)
+	chat = ChatBox.new().setup(true, 370, 112)
+	chat.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	chat.position = Vector2(-382, 82)
+	root.add_child(chat)
+	_refresh_gates()
+
+
+func _refresh_gates() -> void:
+	if lbl_gates == null:
+		return
+	var base := maxi(1, int(coop.get("base", 20)))
+	var parts: Array[String] = []
+	for i in n_players:
+		var left := maxi(0, base - int(coop_gates[i]))
+		parts.append(("%d.Kapı YIKIK" % (i + 1)) if coop_down[i] else ("%d.Kapı %d" % [i + 1, left]))
+	lbl_gates.text = "  ".join(parts)
+	lbl_gates.add_theme_color_override("font_color", Color("#e0554a") if coop_down.has(true) else UiTheme.TEXT)
+
+
+func _coop_process(delta: float) -> void:
+	if not spectating and not finished:
+		_snap_t += delta
+		if _snap_t >= CoopSync.RATE:
+			_snap_t = 0.0
+			Online.send({"t": "snap", "d": CoopSync.snapshot(battle)})
+	var vs := get_viewport_rect().size
+	var top := _stack_pos(Vector2.ZERO).y
+	var bottom := _stack_pos(vs).y
+	for slot in mirrors:
+		var m: CoopSync.Mirror = mirrors[slot]
+		m.step(delta)
+		m.b.time += delta
+		if not spectating:
+			m.b.lives = battle.lives
+		if slot == me:
+			continue   # the screen's own view is stepped by _process
+		var y0 := (int(slot) - 1) * STRIDE
+		var on := y0 + 720.0 > top and y0 < bottom
+		mirror_roots[slot].visible = on
+		if on:
+			mirror_views[slot].step_visuals(delta)
+	for slot in strip_lbls:
+		var title := ""
+		if slot == me and not spectating:
+			title = "SENİN HARİTAN — " + Profile.player_name
+		else:
+			title = UiTheme.upper(NameRules.genitive(_coop_name(slot))) + " HARİTASI"
+		var extra := ""
+		if mirrors.has(slot) and (slot != me or spectating):
+			var m2: CoopSync.Mirror = mirrors[slot]
+			extra = "   ·   %d altın   ·   dalga %d/%d" % [m2.gold, m2.wave, maxi(m2.waves, 1)]
+			if m2.age > 6.0:
+				extra += "   ·   bağlantı bekleniyor…"
+		if coop_down[slot - 1]:
+			extra += "   ·   SUR YIKILDI"
+		strip_lbls[slot].text = "%d.  %s%s" % [slot, title, extra]
+	# idle: the camera drifts back to my own map
+	_idle_t += delta
+	if _idle_t > IDLE_HOME and not _pressing and _touches.is_empty():
+		_idle_t = 0.0
+		_go_home(false)
+	btn_home.visible = _offset.distance_to(_home_offset()) > 40.0 or not is_equal_approx(_zoom, 1.0)
+
+
+## Glides the camera back to my own map.
+func _go_home(tapped: bool) -> void:
+	if tapped:
+		Sfx.play("click")
+	var target_zoom := 1.0 if tapped else _zoom
+	var z0 := _zoom
+	var o0 := _offset
+	var vs := get_viewport_rect().size
+	var goal := ((vs - WORLD * target_zoom) / 2.0).floor() - own_root.position * target_zoom
+	if o0.distance_to(goal) < 2.0 and is_equal_approx(z0, target_zoom):
+		return
+	if _cam_tw != null and _cam_tw.is_valid():
+		_cam_tw.kill()
+	_cam_tw = create_tween()
+	_cam_tw.tween_method(func(k: float):
+		_zoom = lerpf(z0, target_zoom, k)
+		_offset = o0.lerp(goal, k)
+		_clamp_camera(), 0.0, 1.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+
+
+## A tap on another player's map: gold spells may be cast there, as a gift.
+func _tap_other(slot: int, p: Vector2) -> void:
+	if not _aim.begins_with("gs:"):
+		_show_info(NameRules.genitive(_coop_name(slot)) + " haritası", "Başka haritaya kule kuramazsın ama altın büyüsü hediye edebilirsin. Kendi haritana dönmek için ★.")
+		return
+	var gid := _aim.substr(3)
+	var price := battle.gold_spell_price()
+	_set_aim("")
+	if not battle.pay_gold_spell(gid):
+		Sfx.play("deny")
+		return
+	battle.events.clear()   # the cast event belongs to the other map
+	Online.send({"t": "spell", "to": slot, "id": gid, "p": [p.x, p.y]})
+	_mirror_spell_fx(slot, gid, p)
+	Sfx.play(String(GS_SFX.get(gid, "click")))
+	Analytics.log_event("gold_spell", {"id": gid, "price": price, "coop_to": slot})
+	_show_info(String(battle.gs_def(gid)["name"]) + " → " + _coop_name(slot),
+			"-%d altın. Sıradaki fiyat: %d altın." % [price, battle.gold_spell_price()])
+
+
+const GS_SFX := {"bolt": "thunder", "meteor": "launch", "frost": "freeze", "merc": "reinforce", "horn": "horn"}
+
+
+## The look of a gold spell on someone else's map (the damage happens there).
+func _mirror_spell_fx(slot: int, gid: String, p: Vector2) -> void:
+	var v: BattleView = mirror_views.get(slot)
+	if v == null:
+		return
+	var gd := battle.gs_def(gid)
+	match gid:
+		"meteor":
+			var d := float(gd.get("delay", 1.0))
+			v.on_event({"t": "gs", "n": "meteor_fall", "p": p, "d": d})
+			get_tree().create_timer(d).timeout.connect(func():
+				if is_instance_valid(v):
+					v.on_event({"t": "gs", "n": "meteor", "p": p}))
+		"frost":
+			v.on_event({"t": "gs", "n": "frost", "p": p, "r": float(gd.get("r", 120.0)), "t2": float(gd.get("freeze", 3.0))})
+		_:
+			v.on_event({"t": "gs", "n": gid, "p": p})
+
+
+func _spell_name(gid: String) -> String:
+	if not (battle.defs["gold_spells"]["list"] as Dictionary).has(gid):
+		return gid
+	return String(battle.gs_def(gid)["name"])
+
+
+func _on_coop_msg(m: Dictionary) -> void:
+	if battle == null or finished:
+		return
+	var t := String(m.get("t", ""))
+	var from := int(m.get("from", m.get("s", 0)))
+	var to := int(m.get("to", 0))
+	match t:
+		"snap":
+			var mm: CoopSync.Mirror = mirrors.get(int(m.get("s", 0)))
+			if mm != null and m.get("d") is Dictionary:
+				mm.apply(m["d"])
+		"wave":
+			var n := int(m.get("n", 0))
+			var by := int(m.get("by", 0))
+			var early := bool(m.get("early", false))
+			_wave_pending = false
+			if not spectating:
+				battle.room_wave(n, early and by == me)
+				_handle_events()
+			if n == 1:
+				Online.note("%s savaşı başlattı." % _coop_name(by))
+			elif early:
+				var who := "Sen" if by == me and not spectating else _coop_name(by)
+				_flash_announce("%s %d. DALGAYI ERKEN BAŞLATTI" % [UiTheme.upper(who), n], Color("#ffcf6a"), 2.0)
+				Online.note("%s %d. dalgayı erken başlattı." % [who, n], Color("#ffcf6a"))
+			if spectating:
+				Sfx.play("horn")
+				if not early:
+					_flash_announce("%d. DALGA" % n, UiTheme.GOLD, 1.4)
+		"gold":
+			var a := int(m.get("a", 0))
+			Online.note("%s, %s %d altın gönderdi." % [_coop_name(from), NameRules.dative(_coop_name(to)), a], UiTheme.GOLD)
+			if to == me and not spectating:
+				battle.gold += a
+				Sfx.play("coin")
+				_coop_toast("%s sana %d altın gönderdi!" % [_coop_name(from), a], UiTheme.GOLD)
+		"ask":
+			if to == me and not spectating:
+				_ask_popup(from, int(m.get("a", 100)))
+			Online.note("%s, %s %d altın istedi." % [_coop_name(from), NameRules.dative(_coop_name(to)), int(m.get("a", 100))], Color("#8fd0ff"))
+		"nope":
+			if to == me and not spectating:
+				_coop_toast("%s şu an altın gönderemiyor." % _coop_name(from), UiTheme.MUTED)
+		"spell":
+			var gid := String(m.get("id", ""))
+			var pa: Array = m.get("p", [0, 0])
+			var pos := Vector2(float(pa[0]), float(pa[1]))
+			if not (battle.defs["gold_spells"]["list"] as Dictionary).has(gid):
+				return
+			Online.note("%s, %s %s hediye etti." % [_coop_name(from), NameRules.dative(_coop_name(to)), _spell_name(gid)], Color("#8fd0ff"))
+			if to == me and not spectating:
+				battle.apply_gold_spell(gid, pos)
+				_handle_events()
+				_coop_toast("%s size %s hediye etti!" % [_coop_name(from), _spell_name(gid)], Color("#8fd0ff"))
+			elif from != me or spectating:
+				_mirror_spell_fx(to, gid, pos)
+		"lives":
+			battle.lives = int(m.get("lives", battle.lives))
+			for mm2 in mirrors.values():
+				(mm2 as CoopSync.Mirror).b.lives = battle.lives
+			var gs: Array = m.get("gates", [])
+			for i in mini(gs.size(), n_players):
+				coop_gates[i] = int(gs[i])
+			_refresh_gates()
+			var by2 := int(m.get("by", 0))
+			if (by2 != me or spectating) and by2 > 0:
+				_coop_toast("%d. kapıdan düşman girdi! (-%d can)" % [by2, int(m.get("a", 1))], Color("#e0554a"))
+				_shake = maxf(_shake, 3.0)
+				var mv: BattleView = mirror_views.get(by2)
+				if mv != null:
+					mv.on_event({"t": "leak", "a": int(m.get("a", 1)), "p": mv.battle.entry_pos(0)})
+		"wall":
+			var s := int(m.get("s", 0))
+			if s >= 1 and s <= n_players:
+				coop_down[s - 1] = true
+			_refresh_gates()
+			Sfx.play("leak")
+			_flash_announce("%d. SUR YIKILDI!" % s, Color("#e0554a"), 2.4)
+			Online.note("%d. sur yıkıldı (%s). Diğerleri yardım etmeli!" % [s, NameRules.genitive(_coop_name(s)) + " kapısı"], Color("#ff6a5a"))
+		"done":
+			var s2 := int(m.get("s", 0))
+			Online.note("%s haritasını temizledi." % _coop_name(s2), UiTheme.GREEN)
+		"left":
+			Online.note("%s oyundan ayrıldı." % String(m.get("name", "Bir oyuncu")), UiTheme.MUTED)
+		"end":
+			_coop_end(bool(m.get("won", false)), int(m.get("lives", battle.lives)), int(m.get("max", battle.max_lives)))
+
+
+func _on_coop_cleared() -> void:
+	if coop_cleared:
+		return
+	coop_cleared = true
+	Online.send({"t": "done"})
+	Sfx.play("star")
+	_flash_announce("HARİTAN TEMİZ!", UiTheme.GREEN, 2.0)
+	_coop_toast("Diğerleri bekleniyor — altın gönder ya da büyü hediye et.", UiTheme.GREEN)
+
+
+func _coop_end(won: bool, lives: int, max_lives: int) -> void:
+	if finished:
+		return
+	finished = true
+	_close_menus()
+	for c in overlay.get_children():
+		c.queue_free()
+	Online.message.disconnect(_on_coop_msg)
+	var s := 0
+	if not spectating:
+		# stars from the share of the castle that still stands, on the solo scale
+		var base := int(battle.level.get("lives", 20))
+		battle.lives = int(round(float(lives) * base / maxf(1.0, max_lives)))
+		if won:
+			battle.state = Battle.State.WON
+			s = battle.stars()
+			Profile.record_result(level_n, s, false)
+		Profile.add_hero_xp(battle.xp_gained)
+		battle.xp_gained = 0
+		Analytics.log_event("coop_end", {"level": level_n, "won": won, "players": n_players, "stars": s})
+		Net.submit()
+	Online.note("Savaş bitti: " + ("ZAFER!" if won else "kale düştü."), UiTheme.GREEN if won else Color("#ff6a5a"))
+	Sfx.music("")
+	Sfx.play("victory" if won else "defeat")
+	await get_tree().create_timer(1.0).timeout
+	var v := _panel("ORTAK ZAFER" if won else "KALE DÜŞTÜ", UiTheme.GOLD if won else Color("#e0554a"))
+	if won and not spectating:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(row)
+		for i in 3:
+			var st := TextureRect.new()
+			st.texture = Atlas.ui("ic_star" if i < s else "ic_star_empty")
+			st.custom_minimum_size = Vector2(72, 72)
+			st.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			row.add_child(st)
+	var info := UiTheme.label("Ortak kale: %d / %d can  ·  %d oyuncu" % [maxi(0, lives), max_lives, n_players], 24)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	var g := UiTheme.label("", 20, UiTheme.MUTED)
+	var parts: Array[String] = []
+	for i in n_players:
+		parts.append("%s: %s" % [_coop_name(i + 1), "sur yıkıldı" if coop_down[i] else "%d sızma" % int(coop_gates[i])])
+	g.text = "  ·  ".join(parts)
+	g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	g.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	g.custom_minimum_size = Vector2(480, 0)
+	v.add_child(g)
+	if not spectating:
+		v.add_child(_xp_line())
+		_btn(v, "Savaş Raporu", _open_report).name = "ReportBtn"
+	_back_lbl = UiTheme.label("", 20, UiTheme.GREEN, UiTheme.bold_font())
+	_back_lbl.name = "BackCount"
+	_back_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_back_lbl)
+	var lobby := _btn(v, "Lobiye Dön", func():
+		Online.go_back()
+		exit_requested.emit("lobby"))
+	lobby.name = "LobbyBtn"
+	lobby.add_theme_color_override("font_color", UiTheme.GOLD)
+	_btn(v, "Ana Menü", func(): exit_requested.emit("home")).name = "HomeBtn"
+	var upd := func():
+		if is_instance_valid(_back_lbl):
+			_back_lbl.text = "Lobiye dönen: %d / %d" % [Online.back, maxi(Online.of, n_players)]
+			lobby.text = "Lobiye Dön  (%d/%d lobide)" % [Online.back, maxi(Online.of, n_players)]
+	upd.call()
+	Online.room_changed.connect(upd)
+	tree_exiting.connect(func():
+		if Online.room_changed.is_connected(upd):
+			Online.room_changed.disconnect(upd))
+
+
+## The menu in co-op: the room keeps fighting, so nothing pauses.
+func _open_coop_menu() -> void:
+	var v := _panel("ORTAK SAVUNMA" if not spectating else "İZLEME")
+	v.get_parent().get_parent().name = "CoopMenu"
+	var l := UiTheme.label("Oda %s · Savaş sürüyor, oyun durmaz." % Online.code, 20, UiTheme.MUTED)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	_btn(v, "Devam Et", _close_pause)
+	if not spectating:
+		_btn(v, "Savaş Raporu", _open_report).name = "ReportBtn"
+	var mus := _btn(v, "", func(): pass)
+	var upd := func():
+		mus.text = "Müzik: " + ("Açık" if Profile.music_on else "Kapalı")
+	upd.call()
+	mus.pressed.connect(func():
+		Profile.music_on = not Profile.music_on
+		Profile.save()
+		Sfx.refresh_music()
+		upd.call())
+	if spectating:
+		_btn(v, "Lobiye Dön", func():
+			finished = true
+			Online.watch(false)
+			exit_requested.emit("lobby")).name = "WatchBackMenu"
+	var out := _btn(v, "Odadan Ayrıl", func():
+		finished = true
+		exit_requested.emit("home"))
+	out.name = "LeaveRoom"
+	out.add_theme_color_override("font_color", Color("#e0554a"))
+
+
+## Gold between allies: send some of mine, or ask for some.
+func _open_trade() -> void:
+	if finished:
+		return
+	Sfx.play("click")
+	for c in overlay.get_children():
+		if c.name == "Trade":
+			c.queue_free()
+			return
+	var v := _panel("ALTIN TİCARETİ")
+	var dim: Control = v.get_parent().get_parent()
+	dim.name = "Trade"
+	var mine := UiTheme.label("", 22, UiTheme.GOLD)
+	mine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(mine)
+	var upd := func(): mine.text = "Senin altının: %d" % battle.gold
+	upd.call()
+	for slot in range(1, n_players + 1):
+		if slot == me:
+			continue
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(row)
+		var m: CoopSync.Mirror = mirrors.get(slot)
+		var nm := UiTheme.label("%d. %s (%d)" % [slot, _coop_name(slot), m.gold if m != null else 0], 20)
+		nm.custom_minimum_size = Vector2(230, 0)
+		row.add_child(nm)
+		for a in [50, 100, 250]:
+			var b := Button.new()
+			b.text = "+%d" % a
+			b.name = "Send%d_%d" % [slot, a]
+			b.custom_minimum_size = Vector2(86, 54)
+			b.disabled = battle.gold < a
+			b.pressed.connect(func(): _send_gold(slot, a, upd))
+			row.add_child(b)
+		var ask := Button.new()
+		ask.text = "İste"
+		ask.name = "Ask%d" % slot
+		ask.custom_minimum_size = Vector2(86, 54)
+		ask.add_theme_color_override("font_color", Color("#8fd0ff"))
+		ask.pressed.connect(func():
+			Sfx.play("click")
+			Online.send({"t": "ask", "to": slot, "a": 100})
+			_coop_toast("%s oyuncusundan 100 altın istendi." % _coop_name(slot), Color("#8fd0ff"))
+			dim.queue_free())
+		row.add_child(ask)
+	var hint := UiTheme.label("Gönderilen altın senden düşer, onun hazinesine eklenir.", 18, UiTheme.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	_btn(v, "Kapat", func(): dim.queue_free())
+
+
+func _send_gold(slot: int, a: int, upd: Callable) -> void:
+	if battle.gold < a or finished:
+		Sfx.play("deny")
+		return
+	battle.gold -= a
+	Online.send({"t": "gold", "to": slot, "a": a})
+	Sfx.play("coin")
+	_coop_toast("%s oyuncusuna %d altın gönderildi." % [_coop_name(slot), a], UiTheme.GOLD)
+	upd.call()
+	for c in overlay.get_children():
+		if c.name == "Trade":
+			c.queue_free()
+
+
+## Someone asks me for gold: a small card, never pausing the battle.
+func _ask_popup(from: int, a: int) -> void:
+	Sfx.play("click")
+	var root: Control = hud.get_child(0)
+	var p := PanelContainer.new()
+	p.name = "AskCard"
+	p.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	p.position = Vector2(-330, 250)
+	p.custom_minimum_size = Vector2(460, 0)
+	root.add_child(p)
+	var v := VBoxContainer.new()
+	p.add_child(v)
+	var l := UiTheme.label("%s senden %d altın istiyor." % [_coop_name(from), a], 22, UiTheme.GOLD)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var yes := Button.new()
+	yes.name = "AskYes"
+	yes.text = "Gönder %d" % a
+	yes.custom_minimum_size = Vector2(180, 54)
+	yes.disabled = battle.gold < a
+	yes.pressed.connect(func():
+		_send_gold(from, a, func(): pass)
+		p.queue_free())
+	row.add_child(yes)
+	var no := Button.new()
+	no.name = "AskNo"
+	no.text = "Şimdi olmaz"
+	no.custom_minimum_size = Vector2(180, 54)
+	no.pressed.connect(func():
+		Online.send({"t": "nope", "to": from})
+		p.queue_free())
+	row.add_child(no)
+	get_tree().create_timer(12.0).timeout.connect(func():
+		if is_instance_valid(p):
+			p.queue_free())
+
+
+var _toasts: VBoxContainer
+
+
+## Short notes from the room, stacked under the wave banner (left of the chat).
+func _coop_toast(text: String, col: Color) -> void:
+	if _toasts == null:
+		_toasts = VBoxContainer.new()
+		_toasts.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		_toasts.position = Vector2(-430, 160)
+		_toasts.size = Vector2(620, 0)
+		_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.get_child(0).add_child(_toasts)
+	var l := UiTheme.label(text, 22, col, UiTheme.bold_font())
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(620, 0)
+	l.add_theme_stylebox_override("normal", UiTheme.box(Color(0.08, 0.06, 0.05, 0.85), UiTheme.BRONZE, 1, 8, 4))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.add_child(l)
+	while _toasts.get_child_count() > 3:
+		_toasts.get_child(0).free()
+	var tw := l.create_tween()
+	tw.tween_interval(3.6)
+	tw.tween_property(l, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(l.queue_free)

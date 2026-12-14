@@ -27,6 +27,8 @@ Profile="*res://autoload/profile.gd"
 Sfx="*res://autoload/sfx.gd"
 AdService="*res://autoload/ad_service.gd"
 Billing="*res://autoload/billing.gd"
+Net="*res://autoload/net.gd"
+Online="*res://autoload/online.gd"
 
 [display]
 

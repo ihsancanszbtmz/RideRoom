@@ -40,7 +40,12 @@ static func body_font() -> Font:
 static func _with_ext(main_path: String, ext_path: String) -> Font:
 	var f := FontVariation.new()
 	f.base_font = load(main_path)
-	f.fallbacks = [load(ext_path)]   # Turkish ğ ş ı İ live in latin-ext
+	# Turkish ğ ş ı İ live in latin-ext; ★ → ✓ ▲ ▼ ⅓ and the like come from a
+	# small DejaVu subset, so they look the same on the web (where the browser
+	# lends no system fonts) as on a phone.
+	var sym := "res://assets/fonts/dejavu-symbols-bold.ttf" if main_path.contains("800") or main_path.contains("900") \
+			else "res://assets/fonts/dejavu-symbols.ttf"
+	f.fallbacks = [load(ext_path), load(sym)]
 	return f
 
 

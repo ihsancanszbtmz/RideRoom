@@ -13,13 +13,26 @@ func _ready() -> void:
 	Billing.changed.connect(_on_billing_changed)
 	Billing.purchase_done.connect(_on_purchase_done)
 	Billing.purchase_failed.connect(_on_purchase_failed)
+	Online.started.connect(_on_coop_started)
+	Online.watch_started.connect(_on_watch_started)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
-		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf":
+		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf" or a.begins_with("--coop="):
 			var drv: Node = load("res://tools/dev_driver.gd").new()
 			drv.name = "DevDriver"
 			add_child(drv)
-	show_menu()
+			show_menu()
+			return
+	Net.invited.connect(_on_invited)
+	Net.cloud_loaded.connect(func():
+		if find_child("PlayBtn", true, false) != null:
+			show_menu()
+		_toast("Bulut kaydın yüklendi: diğer cihazda kaldığın yerden devam.", UiTheme.GREEN))
+	if not Profile.account:
+		show_account(show_menu, true)
+	else:
+		show_menu()
+		Net.cloud_pull()
 
 
 func _clear() -> void:
@@ -102,7 +115,9 @@ func show_menu() -> void:
 	var play := _button(bb, "Sefere Başla", show_campaign)
 	play.name = "PlayBtn"
 	play.add_theme_font_size_override("font_size", 34)
-	play.custom_minimum_size = Vector2(420, 80)
+	play.custom_minimum_size = Vector2(420, 76)
+	var onl := _button(bb, "Online Oyna  (2-6 kişi)", show_online, 420)
+	onl.name = "OnlineBtn"
 	_button(bb, "Komutanlar", func(): show_heroes("", show_menu), 420).name = "HeroesBtn"
 	var ubm := _button(bb, "Kule Geliştirmeleri" + ("  (%d★ boşta)" % Profile.free_stars() if Profile.free_stars() > 0 else ""),
 			func(): show_upgrades(show_menu), 420)
@@ -111,9 +126,19 @@ func show_menu() -> void:
 	_button(bb, "Ayarlar", show_settings, 420)
 	for b in bb.get_children():
 		(b as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_adfree_button(root)
-	_sub_button(root)
+	if not OS.has_feature("web"):   # the web demo has no store and no real ads
+		_adfree_button(root)
+		_sub_button(root)
+	_name_badge(root)
+	_rank_badge(root)
+	if not _rank_news.is_empty():
+		var news := _rank_news.duplicate()
+		_rank_news.clear()
+		_on_ranks_changed.call_deferred(news)
 	_fade_in(root)
+	if not _ranks_checked:
+		_ranks_checked = true
+		Net.submit()
 
 
 ## Unspent stars: the button glows gold and gently pulses so it is not missed.
@@ -378,6 +403,933 @@ func _top_bar(root: Control, title_text: String, back: Callable, right: Control 
 func _fade_in(root: Control) -> void:
 	root.modulate.a = 0.0
 	create_tween().tween_property(root, "modulate:a", 1.0, 0.35)
+
+
+# ---------------------------------------------------------------- player name
+
+var _ranks_checked := false
+
+
+## The commander's account: a name (checked: no insults, no keyboard mashing)
+## and a password. Progress is kept in the cloud under it, so the phone and the
+## web version continue from the same place. First launch asks for it; with no
+## internet the game can still be played and asks again next time.
+func show_account(then: Callable, first := false, login_mode := false) -> void:
+	_clear()
+	var root := _ui()
+	root.name = "Account"
+	var v := _center_box(root, 600)
+	v.add_theme_constant_override("separation", 10)
+	var t := UiTheme.outlined(UiTheme.title("KOMUTAN HESABI", 50), 10)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UiTheme.outlined(UiTheme.label("İlerlemen hesabına kaydedilir: telefonda ve web'de aynı adla girince kaldığın yerden devam edersin.", 20, UiTheme.TEXT), 5)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size.x = 600
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 10)
+	v.add_child(tabs)
+	var mk := func(ph: String, secret: bool, nm: String) -> LineEdit:
+		var le := LineEdit.new()
+		le.name = nm
+		le.placeholder_text = ph
+		le.secret = secret
+		le.max_length = 16 if not secret else 64
+		le.custom_minimum_size = Vector2(600, 64)
+		le.add_theme_font_size_override("font_size", 28)
+		le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(le)
+		return le
+	var name_le: LineEdit = mk.call("Komutan adı", false, "NameEdit")
+	name_le.text = Profile.player_name if Profile.player_name != "" else ("" if login_mode else _suggest_name())
+	var pass_le: LineEdit = mk.call("Şifre (en az 6 karakter)", true, "PassEdit")
+	var pass2_le: LineEdit = mk.call("Şifre tekrar", true, "Pass2Edit")
+	var hint := UiTheme.label("", 18, UiTheme.MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	var err := UiTheme.label("", 20, Color("#ff8a7a"), UiTheme.bold_font())
+	err.name = "AccountErr"
+	err.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	err.custom_minimum_size.x = 600
+	v.add_child(err)
+	var mode := ["login" if login_mode else "new"]
+	var new_b := Button.new()
+	var log_b := Button.new()
+	var go := Button.new()
+	# a suggested name helps a new account; logging in starts from an empty box
+	var suggested := name_le.text if not Profile.account else ""
+	var set_mode := func(m: String) -> void:
+		mode[0] = m
+		if suggested != "":
+			if m == "login" and name_le.text == suggested:
+				name_le.text = ""
+			elif m == "new" and name_le.text == "":
+				name_le.text = suggested
+		pass2_le.visible = m == "new"
+		new_b.disabled = m == "new"
+		log_b.disabled = m == "login"
+		# the chosen tab is the bright one; the other is dimmed
+		new_b.modulate = Color.WHITE if m == "new" else Color(0.62, 0.62, 0.62)
+		log_b.modulate = Color.WHITE if m == "login" else Color(0.62, 0.62, 0.62)
+		go.text = "Hesap Oluştur" if m == "new" else "Giriş Yap"
+		hint.text = "Ad 3-16 karakter: harf, rakam, boşluk. Uygunsuz ve anlamsız adlar kabul edilmez." if m == "new" \
+				else "Telefonda ya da web'de oluşturduğun ad ve şifre."
+		err.text = ""
+	for pair in [[new_b, "Yeni Hesap", "new", "TabNew"], [log_b, "Giriş Yap", "login", "TabLogin"]]:
+		var b: Button = pair[0]
+		b.text = pair[1]
+		b.name = pair[3]
+		b.custom_minimum_size = Vector2(240, 54)
+		b.add_theme_stylebox_override("disabled", UiTheme.box(Color(0.36, 0.23, 0.11, 1.0), UiTheme.GOLD, 3, 8, 8))
+		b.add_theme_color_override("font_disabled_color", UiTheme.GOLD)
+		var m: String = pair[2]
+		b.pressed.connect(func():
+			Sfx.play("click")
+			set_mode.call(m))
+		tabs.add_child(b)
+	name_le.text_changed.connect(func(tx: String):
+		if mode[0] == "new":
+			err.text = NameRules.problem(tx) if tx.strip_edges().length() >= 3 else "")
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	go.name = "AccountGo"
+	go.custom_minimum_size = Vector2(300, 66)
+	go.add_theme_font_size_override("font_size", 28)
+	row.add_child(go)
+	var offline := Button.new()
+	offline.name = "PlayOffline"
+	offline.text = "Çevrimdışı Oyna"
+	offline.custom_minimum_size = Vector2(240, 66)
+	offline.visible = false
+	row.add_child(offline)
+	if not first:
+		_button(row, "Vazgeç", then, 180)
+	var busy := [false]
+	var finish := func(d: Dictionary) -> void:
+		busy[0] = false
+		go.disabled = false
+		if not is_instance_valid(err):
+			return
+		if not d.get("ok", false):
+			err.text = String(d.get("error", "Olmadı, tekrar dene."))
+			Sfx.play("deny")
+			offline.visible = first and bool(d.get("offline", false))
+			return
+		Sfx.play("star")
+		then.call()
+		if mode[0] == "login":
+			_toast("Hoş geldin %s!%s" % [Profile.player_name, "  Bulut kaydın yüklendi." if d.get("took_cloud", false) else ""], UiTheme.GREEN)
+		else:
+			_toast("Hesabın hazır, %s! İlerlemen artık bulutta." % Profile.player_name, UiTheme.GREEN)
+	var submit := func() -> void:
+		if busy[0]:
+			return
+		var n := NameRules.clean(name_le.text)
+		if mode[0] == "new":
+			var prob := NameRules.problem(n)
+			if prob != "":
+				err.text = prob
+				Sfx.play("deny")
+				return
+			if pass_le.text.length() < 6:
+				err.text = "Şifre en az 6 karakter olmalı."
+				Sfx.play("deny")
+				return
+			if pass_le.text != pass2_le.text:
+				err.text = "Şifreler aynı değil."
+				Sfx.play("deny")
+				return
+		elif n.length() < 3 or pass_le.text == "":
+			err.text = "Adını ve şifreni yaz."
+			Sfx.play("deny")
+			return
+		busy[0] = true
+		go.disabled = true
+		err.text = "Bağlanılıyor..."
+		if mode[0] == "new":
+			Net.register(n, pass_le.text, finish)
+		else:
+			Net.login(n, pass_le.text, finish)
+	go.pressed.connect(func():
+		Sfx.play("click")
+		submit.call())
+	pass_le.text_submitted.connect(func(_t): submit.call())
+	pass2_le.text_submitted.connect(func(_t): submit.call())
+	offline.pressed.connect(func():
+		Sfx.play("click")
+		var n := NameRules.clean(name_le.text)
+		if NameRules.problem(n) != "":
+			n = _suggest_name()
+		Profile.set_player_name(n)
+		then.call())
+	set_mode.call(mode[0])
+	_fade_in(root)
+
+
+## Changing the name: an account renames on the server (the name must be free).
+func show_rename(then: Callable) -> void:
+	_clear()
+	var root := _ui()
+	root.name = "NamePrompt"
+	var v := _center_box(root, 560)
+	var t := UiTheme.outlined(UiTheme.title("KOMUTAN ADIN", 52), 10)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var le := LineEdit.new()
+	le.name = "NameEdit"
+	le.max_length = 16
+	le.custom_minimum_size = Vector2(560, 72)
+	le.add_theme_font_size_override("font_size", 34)
+	le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	le.text = Profile.player_name
+	le.select_all_on_focus = true
+	v.add_child(le)
+	var err := UiTheme.label("", 20, Color("#ff8a7a"), UiTheme.bold_font())
+	err.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	err.custom_minimum_size.x = 560
+	v.add_child(err)
+	var ok := func() -> void:
+		var n := NameRules.clean(le.text)
+		var prob := NameRules.problem(n)
+		if prob != "":
+			err.text = prob
+			Sfx.play("deny")
+			return
+		if not Profile.account:
+			Profile.set_player_name(n)
+			Net.submit()
+			then.call()
+			return
+		err.text = "Kaydediliyor..."
+		Net.rename(n, func(d: Dictionary):
+			if d.get("ok", false):
+				Net.submit()
+				then.call()
+			elif is_instance_valid(err):
+				err.text = String(d.get("error", "Olmadı."))
+				Sfx.play("deny"))
+	le.text_submitted.connect(func(_t): ok.call())
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	v.add_child(row)
+	_button(row, "Tamam", ok, 260).name = "NameOk"
+	_button(row, "Vazgeç", then, 200)
+	_fade_in(root)
+
+
+func _suggest_name() -> String:
+	var a := ["Sınır", "Demir", "Kuzey", "Bozkır", "Kartal", "Çelik", "Ateş", "Yıldız"]
+	return "%s%d" % [a[randi() % a.size()], 10 + randi() % 90]
+
+
+func _name_badge(root: Control) -> void:
+	var b := Button.new()
+	b.name = "NameBadge"
+	b.text = "  " + Profile.player_name
+	b.icon = Atlas.ui("ic_hero")
+	b.expand_icon = false
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_constant_override("icon_max_width", 36)
+	b.position = Vector2(18, 14)
+	b.custom_minimum_size = Vector2(0, 56)
+	if Profile.account:
+		b.text += "  ·  bulut kayıtlı"
+	b.pressed.connect(func():
+		Sfx.play("click")
+		if Profile.account:
+			show_rename(show_menu)
+		else:
+			show_account(show_menu))
+	root.add_child(b)
+
+
+## Top right: my best place on the global boards; opens the leaderboard.
+func _rank_badge(root: Control) -> void:
+	var b := Button.new()
+	b.name = "RankBadge"
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	b.custom_minimum_size = Vector2(300, 64)
+	b.position = Vector2(-318, 14)
+	b.add_theme_font_size_override("font_size", 20)
+	b.icon = Atlas.ui("ic_star")
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", 36)
+	var upd := func() -> void:
+		var br: Array = Net.best_rank()
+		if int(br[1]) > 0:
+			b.text = " GLOBAL SIRALAMA\n %s: %d." % [Net.BOARD_NAMES[br[0]], int(br[1])]
+		else:
+			b.text = " GLOBAL SIRALAMA"
+	upd.call()
+	b.pressed.connect(func():
+		Sfx.play("click")
+		show_board(show_menu))
+	root.add_child(b)
+	Net.board_loaded.connect(func(_d): if is_instance_valid(b): upd.call(), CONNECT_ONE_SHOT)
+	if not Net.ranks_changed.is_connected(_on_ranks_changed):
+		Net.ranks_changed.connect(_on_ranks_changed)
+	if Net.ranks.is_empty():
+		Net.load_board()
+
+
+var _rank_news: Array = []
+
+## Places that changed since last time: a green arrow up or a red arrow down.
+## Shown on the main menu; news that comes in a battle or lobby waits for it.
+func _on_ranks_changed(changes: Array) -> void:
+	if find_child("PlayBtn", true, false) == null:
+		_rank_news.append_array(changes)
+		return
+	var i := 0
+	for c in changes:
+		var up := int(c[2]) < int(c[1])
+		var txt := "%s %s sıralaman: %d. → %d." % ["▲" if up else "▼", Net.BOARD_NAMES[c[0]], int(c[1]), int(c[2])]
+		_toast(txt, Color("#6fe07a") if up else Color("#ff6a5a"), i * 0.6)
+		i += 1
+
+
+func _toast(text: String, col: Color, delay := 0.0) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+	var p := PanelContainer.new()
+	p.name = "Toast"
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.94), col, 3, 10, 14))
+	var l := UiTheme.label(text, 26, col, UiTheme.bold_font())
+	p.add_child(l)
+	layer.add_child(p)
+	p.modulate.a = 0.0
+	await get_tree().process_frame
+	var vs := get_viewport().get_visible_rect().size
+	p.position = Vector2((vs.x - p.size.x) / 2.0, 96.0 + 0.0)
+	var tw := p.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(p, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(p, "position:y", 110.0, 0.25).from(70.0)
+	tw.tween_interval(3.2)
+	tw.tween_property(p, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(layer.queue_free)
+
+
+# ---------------------------------------------------------------- leaderboard
+
+func show_board(back: Callable = show_menu) -> void:
+	_clear()
+	var root := _ui()
+	root.name = "Board"
+	_bg.modulate = Color(0.3, 0.28, 0.27)
+	_top_bar(root, "GLOBAL SIRALAMA", back)
+	var body := HBoxContainer.new()
+	body.name = "BoardBody"
+	body.add_theme_constant_override("separation", 16)
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body.offset_left = 24
+	body.offset_right = -24
+	body.offset_top = 96
+	body.offset_bottom = -20
+	root.add_child(body)
+	var wait := UiTheme.outlined(UiTheme.label("Sıralama yükleniyor...", 26, UiTheme.TEXT), 5)
+	body.add_child(wait)
+	var fill := func(d: Dictionary) -> void:
+		if not is_instance_valid(body):
+			return
+		for c in body.get_children():
+			c.queue_free()
+		for k in Net.BOARDS:
+			body.add_child(_board_card(k, d))
+	Net.board_loaded.connect(func(d): fill.call(d), CONNECT_ONE_SHOT)
+	Net.submit()
+	Net.load_board()
+	get_tree().create_timer(9.0).timeout.connect(func():
+		if is_instance_valid(wait) and wait.get_parent() == body:
+			wait.text = "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.")
+
+
+func _board_card(k: String, d: Dictionary) -> Control:
+	var p := PanelContainer.new()
+	p.name = "Board_" + k
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 14))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var t := UiTheme.title(UiTheme.upper(Net.BOARD_NAMES[k]), 28)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var sub := UiTheme.label({"stars": "eşitlikte daha kısa sürede alan önde", "level": "eşitlikte daha kısa sürede geçen önde",
+			"hero": "tüm komutanlar arasında en yüksek"}[k], 16, UiTheme.MUTED)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var rows: Array = d.get("top", {}).get(k, [])
+	var heroes: Dictionary = GameData.defs()["heroes"]
+	if rows.is_empty():
+		v.add_child(UiTheme.label("Henüz kimse yok. İlk sen ol!", 20, UiTheme.TEXT))
+	for r in rows:
+		var rank := int(r["rank"])
+		var col: Color = [UiTheme.GOLD, Color("#d8dde3"), Color("#d79a5c"), UiTheme.TEXT, UiTheme.TEXT][rank - 1]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var rl := UiTheme.label("%d." % rank, 26, col, UiTheme.bold_font())
+		rl.custom_minimum_size.x = 40
+		row.add_child(rl)
+		var nv := VBoxContainer.new()
+		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nv.add_theme_constant_override("separation", -4)
+		var nm := UiTheme.label(String(r["name"]) + ("  (sen)" if bool(r.get("me", false)) else ""), 22,
+				Color("#9fe6ff") if bool(r.get("me", false)) else col, UiTheme.bold_font())
+		nm.clip_text = true
+		nv.add_child(nm)
+		var extra := _fmt_secs(int(r["secs"]))
+		if k == "hero" and heroes.has(String(r.get("hero", ""))):
+			extra = String(heroes[String(r["hero"])]["name"]) + " · " + extra
+		nv.add_child(UiTheme.label(extra, 16, UiTheme.MUTED))
+		row.add_child(nv)
+		var val: String = String({"stars": "%d★", "level": "%d. bölüm", "hero": "%d"}[k]) % int(r["v"])
+		row.add_child(UiTheme.label(val, 24, col, UiTheme.bold_font()))
+		v.add_child(row)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	var mine := int(d.get("ranks", {}).get(k, 0))
+	var me := UiTheme.label("Senin sıran: %s" % ("%d." % mine if mine > 0 else "henüz yok"), 22, Color("#9fe6ff"), UiTheme.bold_font())
+	me.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(me)
+	return p
+
+
+static func _fmt_secs(s: int) -> String:
+	if s < 60:
+		return "%d sn" % s
+	if s < 3600:
+		return "%d dk" % (s / 60)
+	return "%d sa %d dk" % [s / 3600, (s % 3600) / 60]
+
+
+# ---------------------------------------------------------------- online co-op
+
+var _online_msg := ""
+var _follow := ""              # whose map to follow when watching
+
+
+func _need_account(back: Callable) -> bool:
+	if Profile.account:
+		return false
+	show_account(back)
+	_toast("Online oyun için önce hesabını oluştur ya da giriş yap.", UiTheme.GOLD)
+	return true
+
+
+func show_online() -> void:
+	if Online.in_room():
+		show_lobby()
+		return
+	if _need_account(show_menu):
+		return
+	_clear()
+	var root := _ui()
+	root.name = "OnlineMenu"
+	_top_bar(root, "ONLINE OYUN", show_menu)
+	var v := _center_box(root, 640)
+	var info := UiTheme.outlined(UiTheme.label("2-6 kişi aynı anda. Herkes kendi haritasını savunur, kale ortaktır: "
+			+ "her oyuncuya bir kapı. Dalgalar herkese aynı anda gelir. Altın gönderip isteyebilir, "
+			+ "altın büyülerini birbirinize hediye edebilirsiniz.", 21, UiTheme.TEXT), 5)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size.x = 640
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(info)
+	var mk := _button(v, "Oda Oluştur", func():
+		_online_msg = "Oda kuruluyor..."
+		_set_online_status()
+		Online.create_room(), 640)
+	mk.name = "CreateRoom"
+	mk.add_theme_font_size_override("font_size", 30)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var le := LineEdit.new()
+	le.name = "RoomCode"
+	le.max_length = 4
+	le.placeholder_text = "ODA KODU"
+	le.custom_minimum_size = Vector2(300, 68)
+	le.add_theme_font_size_override("font_size", 32)
+	le.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	le.text_changed.connect(func(t: String):
+		var c := le.caret_column
+		le.text = t.to_upper()
+		le.caret_column = c)
+	row.add_child(le)
+	var join := func() -> void:
+		_online_msg = "Bağlanılıyor..."
+		_set_online_status()
+		Online.join(le.text)
+	le.text_submitted.connect(func(_t): join.call())
+	_button(row, "Odaya Katıl", join, 328).name = "JoinRoom"
+	_button(v, "Arkadaşlar", func(): show_friends(show_online), 640).name = "FriendsBtn"
+	var st := UiTheme.outlined(UiTheme.label(_online_msg, 22, UiTheme.GOLD, UiTheme.bold_font()), 5)
+	st.name = "OnlineStatus"
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(st)
+	_hook_online()
+	_fade_in(root)
+
+
+func _set_online_status() -> void:
+	var st: Label = find_child("OnlineStatus", true, false)
+	if st != null:
+		st.text = _online_msg
+
+
+func _hook_online() -> void:
+	if not Online.room_changed.is_connected(_on_room_changed):
+		Online.room_changed.connect(_on_room_changed)
+		Online.failed.connect(_on_online_failed)
+		Online.closed.connect(_on_online_closed)
+
+
+func _on_room_changed() -> void:
+	if screen != null and (screen is BattleScreen):
+		return
+	if find_child("Lobby", true, false) != null:
+		_fill_lobby()
+	elif find_child("OnlineMenu", true, false) != null or find_child("Friends", true, false) != null and _joining:
+		_joining = false
+		show_lobby()
+
+
+var _joining := false
+
+
+func _on_online_failed(text: String) -> void:
+	_online_msg = text
+	if screen != null and (screen is BattleScreen):
+		return
+	if find_child("Lobby", true, false) != null and not Online.in_room():
+		show_online()
+	_set_online_status()
+	if find_child("Friends", true, false) != null:
+		_toast(text, Color("#ff8a7a"))
+
+
+func _on_online_closed() -> void:
+	if screen != null and (screen is BattleScreen):
+		return
+	if find_child("Lobby", true, false) != null:
+		if _online_msg == "":
+			_online_msg = "Bağlantı koptu."
+		show_online()
+
+
+const ST_NAMES := {"lobby": "Lobide", "match": "Maçta", "result": "Sonuç ekranında", "watch": "Maçı izliyor"}
+const ST_COLORS := {"lobby": Color("#6fe07a"), "match": Color("#ffb44a"), "result": Color("#b9a98e"), "watch": Color("#7fc8ff")}
+
+
+func show_lobby() -> void:
+	_hook_online()
+	_clear()
+	var root := _ui()
+	root.name = "Lobby"
+	_bg.modulate = Color(0.34, 0.31, 0.3)
+	var inv := Button.new()
+	inv.name = "InviteFriends"
+	inv.text = "Arkadaş Davet Et"
+	inv.custom_minimum_size = Vector2(260, 60)
+	inv.add_theme_font_size_override("font_size", 22)
+	inv.pressed.connect(func():
+		Sfx.play("click")
+		show_friends(show_lobby))
+	_top_bar(root, "ODA  %s" % Online.code, func():
+		Online.leave()
+		_online_msg = ""
+		show_online(), inv)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body.offset_left = 20
+	body.offset_right = -20
+	body.offset_top = 92
+	body.offset_bottom = -16
+	root.add_child(body)
+	var lp := PanelContainer.new()
+	lp.name = "LobbyLeft"
+	lp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lp.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 14))
+	body.add_child(lp)
+	var rp := PanelContainer.new()
+	rp.name = "LobbyMid"
+	rp.custom_minimum_size.x = 400
+	rp.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 14))
+	body.add_child(rp)
+	var chat := ChatBox.new().setup(false, 380, 440)
+	chat.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(chat)
+	_fill_lobby()
+
+
+## Refills the players and battle panels (the chat stays as it is).
+func _fill_lobby() -> void:
+	var lp: PanelContainer = find_child("LobbyLeft", true, false)
+	var rp: PanelContainer = find_child("LobbyMid", true, false)
+	if lp == null or rp == null:
+		return
+	for c in lp.get_children() + rp.get_children():
+		c.queue_free()
+	var heroes: Dictionary = GameData.defs()["heroes"]
+	var lv := VBoxContainer.new()
+	lv.name = "LobbyPlayers"
+	lv.add_theme_constant_override("separation", 6)
+	lp.add_child(lv)
+	lv.add_child(UiTheme.title("OYUNCULAR  %d/%d" % [Online.players.size(), Online.MAX_MEMBERS], 26))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lv.add_child(sc)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	sc.add_child(list)
+	for p in Online.players:
+		var slot := int(p["s"])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var hid := String(p.get("hero", "alp"))
+		var ic := TextureRect.new()
+		ic.texture = load("res://assets/art/portrait_%s.png" % (hid if heroes.has(hid) else "alp"))
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.custom_minimum_size = Vector2(40, 48)
+		row.add_child(ic)
+		var nv := VBoxContainer.new()
+		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nv.add_theme_constant_override("separation", -4)
+		var me := slot == Online.me
+		var nm := UiTheme.label(String(p["name"]) + ("  (sen)" if me else "") + ("  ♛" if slot == Online.host else ""), 22,
+				Color("#9fe6ff") if me else UiTheme.TEXT, UiTheme.bold_font())
+		nm.clip_text = true
+		nv.add_child(nm)
+		nv.add_child(UiTheme.label(String(heroes[hid]["name"] if heroes.has(hid) else hid), 16, UiTheme.MUTED))
+		row.add_child(nv)
+		var st := String(p.get("st", "lobby"))
+		var sl := UiTheme.label(ST_NAMES.get(st, st), 18, ST_COLORS.get(st, UiTheme.TEXT), UiTheme.bold_font())
+		row.add_child(sl)
+		list.add_child(row)
+	var code := UiTheme.label("Oda kodu: %s  ·  arkadaşına gönder" % Online.code, 18, UiTheme.GOLD, UiTheme.bold_font())
+	lv.add_child(code)
+	# ---- the battle: level, commander, start / watch
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 10)
+	rp.add_child(rv)
+	rv.add_child(UiTheme.title("SAVAŞ", 26))
+	var mine := Online.my_state()
+	if Online.started_flag:
+		var live := UiTheme.label("Maç sürüyor  ·  dalga %d" % Online.wave, 22, ST_COLORS["match"], UiTheme.bold_font())
+		live.name = "LiveMatch"
+		rv.add_child(live)
+		if mine == "lobby":
+			var w := _button(rv, "Maçı İzle", func(): Online.watch(true), 372)
+			w.name = "WatchMatch"
+			w.add_theme_font_size_override("font_size", 28)
+			var nt := UiTheme.label("Maç bitince sonraki savaşa katılırsın.", 17, UiTheme.MUTED)
+			nt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			nt.custom_minimum_size.x = 372
+			rv.add_child(nt)
+	if Online.of > 0 and not Online.started_flag:
+		var bk := UiTheme.label("Lobiye dönen: %d / %d" % [Online.back, Online.of], 20, UiTheme.GREEN, UiTheme.bold_font())
+		bk.name = "BackCount"
+		rv.add_child(bk)
+	var lvl := Online.level
+	var ln := UiTheme.label("%d. Bölüm: %s" % [lvl, GameData.level(lvl).get("name", "")], 22, UiTheme.TEXT, UiTheme.bold_font())
+	ln.name = "LobbyLevel"
+	ln.clip_text = true
+	ln.custom_minimum_size.x = 220
+	if Online.is_host() and not Online.started_flag:
+		var lrow := HBoxContainer.new()
+		lrow.add_theme_constant_override("separation", 6)
+		_button(lrow, "<", func(): Online.set_level(maxi(1, lvl - 1)), 60)
+		ln.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ln.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lrow.add_child(ln)
+		_button(lrow, ">", func(): Online.set_level(mini(Profile.reached_level(), lvl + 1)), 60)
+		rv.add_child(lrow)
+	else:
+		rv.add_child(ln)
+	var ready := mini(Online.count("lobby"), Online.MAX_PLAYERS)
+	var lives := int(GameData.level(lvl).get("lives", 20))
+	var desc := UiTheme.label("%d oyuncu hazır · %d harita\nOrtak kale: %d kapı, %d can" % [ready, ready, ready, lives * ready], 19, UiTheme.TEXT)
+	rv.add_child(desc)
+	var hb := _button(rv, "Komutan: " + String(heroes[Profile.hero]["name"]), func():
+		var ids: Array = []
+		for h in heroes:
+			if Profile.hero_unlocked(h):
+				ids.append(h)
+		var i := ids.find(Profile.hero)
+		Profile.choose_hero(ids[(i + 1) % ids.size()])
+		Online.set_hero(Profile.hero)
+		_fill_lobby(), 372)
+	hb.name = "LobbyHero"
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rv.add_child(sp)
+	if mine == "result" or mine == "watch":
+		_button(rv, "Lobiye Dön", func(): Online.go_back(), 372).name = "BackToLobby"
+	elif Online.started_flag:
+		pass
+	elif Online.is_host():
+		var go := _button(rv, "Savaşı Başlat", func():
+			if Online.count("lobby") >= 2:
+				Online.start(Online.level, lives), 372)
+		go.name = "LobbyStart"
+		go.disabled = ready < 2
+		go.add_theme_font_size_override("font_size", 30)
+		var waiting := Online.count("result")
+		if ready < 2:
+			rv.add_child(UiTheme.label("Lobide en az 2 oyuncu gerekli.", 17, UiTheme.MUTED))
+		elif waiting > 0:
+			rv.add_child(UiTheme.label("%d kişi hâlâ sonuç ekranında." % waiting, 17, UiTheme.MUTED))
+	else:
+		var wl := UiTheme.label("Oda kurucusunun başlatması bekleniyor...", 19, UiTheme.GOLD, UiTheme.bold_font())
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		wl.custom_minimum_size.x = 372
+		rv.add_child(wl)
+
+
+func _on_coop_started(info: Dictionary) -> void:
+	start_coop_battle(info)
+
+
+func start_coop_battle(info: Dictionary, watch := false) -> void:
+	_clear()
+	current_level = int(info["level"])
+	current_heroic = false
+	var b := BattleScreen.new()
+	b.name = "Battle"
+	screen = b
+	add_child(b)
+	b.setup(current_level, false, info, watch)
+	b.exit_requested.connect(_on_coop_exit)
+
+
+func _on_watch_started(info: Dictionary) -> void:
+	var d := info.duplicate()
+	d["follow"] = 1
+	for p in info.get("players", []):
+		if _follow != "" and String(p.get("name", "")) == _follow:
+			d["follow"] = int(p["s"])
+	_follow = ""
+	start_coop_battle(d, true)
+
+
+func _on_coop_exit(to: String) -> void:
+	if to == "lobby" and Online.in_room():
+		show_lobby()
+	else:
+		Online.leave()
+		show_menu()
+
+
+## A friend calls me to their room.
+func _on_invited(from: String, room: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 70
+	add_child(layer)
+	var p := PanelContainer.new()
+	p.name = "InviteCard"
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.96), UiTheme.GOLD, 3, 10, 14))
+	p.theme = UiTheme.make_theme()
+	layer.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var l := UiTheme.label("%s seni odasına çağırıyor  (oda %s)" % [from, room], 24, UiTheme.GOLD, UiTheme.bold_font())
+	v.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var yes := Button.new()
+	yes.name = "InviteJoin"
+	yes.text = "Katıl"
+	yes.custom_minimum_size = Vector2(200, 56)
+	yes.pressed.connect(func():
+		Sfx.play("click")
+		layer.queue_free()
+		_hook_online()
+		_joining = true
+		show_friends(show_online)
+		Online.join(room))
+	row.add_child(yes)
+	var no := Button.new()
+	no.text = "Kapat"
+	no.custom_minimum_size = Vector2(160, 56)
+	no.pressed.connect(layer.queue_free)
+	row.add_child(no)
+	Sfx.play("star")
+	await get_tree().process_frame
+	var vs := get_viewport().get_visible_rect().size
+	p.position = Vector2((vs.x - p.size.x) / 2.0, 20.0)
+	get_tree().create_timer(30.0).timeout.connect(func():
+		if is_instance_valid(layer):
+			layer.queue_free())
+
+
+# ---------------------------------------------------------------- friends
+
+func show_friends(back: Callable = show_online) -> void:
+	if _need_account(back):
+		return
+	_hook_online()
+	_clear()
+	var root := _ui()
+	root.name = "Friends"
+	_bg.modulate = Color(0.34, 0.31, 0.3)
+	_top_bar(root, "ARKADAŞLAR", back)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	body.offset_left = 24
+	body.offset_right = -24
+	body.offset_top = 96
+	body.offset_bottom = -20
+	root.add_child(body)
+	var lp := PanelContainer.new()
+	lp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lp.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 14))
+	body.add_child(lp)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lp.add_child(sc)
+	var list := VBoxContainer.new()
+	list.name = "FriendList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	sc.add_child(list)
+	list.add_child(UiTheme.label("Yükleniyor...", 22, UiTheme.MUTED))
+	var rp := PanelContainer.new()
+	rp.custom_minimum_size.x = 420
+	rp.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 8, 14))
+	body.add_child(rp)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 12)
+	rp.add_child(rv)
+	rv.add_child(UiTheme.title("ARKADAŞ EKLE", 26))
+	var mine := UiTheme.label("Senin adın: %s\nArkadaşların seni bu adla ekler." % Profile.player_name, 19, UiTheme.TEXT)
+	rv.add_child(mine)
+	var le := LineEdit.new()
+	le.name = "FriendName"
+	le.placeholder_text = "Komutan adı"
+	le.max_length = 16
+	le.custom_minimum_size = Vector2(380, 60)
+	le.add_theme_font_size_override("font_size", 26)
+	rv.add_child(le)
+	var msg := UiTheme.label("", 19, UiTheme.GOLD, UiTheme.bold_font())
+	msg.name = "FriendMsg"
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.custom_minimum_size.x = 380
+	var refresh := func() -> void: pass
+	var add := func() -> void:
+		var n := NameRules.clean(le.text)
+		if n.length() < 3:
+			return
+		msg.text = "Ekleniyor..."
+		Net.friend_add(n, func(d: Dictionary):
+			if not is_instance_valid(msg):
+				return
+			if d.get("ok", false):
+				msg.text = "%s arkadaşın oldu." % String(d["name"])
+				le.text = ""
+				_fill_friends(list, msg)
+			else:
+				msg.text = String(d.get("error", "Olmadı."))
+				Sfx.play("deny"))
+	le.text_submitted.connect(func(_t): add.call())
+	_button(rv, "Ekle", add, 380).name = "FriendAdd"
+	rv.add_child(msg)
+	if Online.in_room():
+		rv.add_child(UiTheme.label("Odan: %s — arkadaşını \"Davet Et\" ile çağır." % Online.code, 18, UiTheme.GREEN))
+	_fill_friends(list, msg)
+	# keep the statuses fresh while the screen is open
+	var timer := Timer.new()
+	timer.wait_time = 10.0
+	timer.autostart = true
+	timer.timeout.connect(func(): _fill_friends(list, msg))
+	root.add_child(timer)
+	_fade_in(root)
+
+
+func _fill_friends(list: VBoxContainer, msg: Label) -> void:
+	Net.friends(func(d: Dictionary):
+		if not is_instance_valid(list):
+			return
+		for c in list.get_children():
+			c.queue_free()
+		if not d.get("ok", false):
+			list.add_child(UiTheme.label(String(d.get("error", "Sunucuya ulaşılamadı.")), 20, Color("#ff8a7a")))
+			return
+		var fs: Array = d.get("friends", [])
+		if fs.is_empty():
+			var e := UiTheme.label("Henüz arkadaşın yok. Sağdan adıyla ekle.", 22, UiTheme.MUTED)
+			list.add_child(e)
+		var heroes: Dictionary = GameData.defs()["heroes"]
+		for f in fs:
+			var row := HBoxContainer.new()
+			row.name = "F_" + String(f["name"])
+			row.add_theme_constant_override("separation", 8)
+			var dot := UiTheme.label("●", 22, Color("#6fe07a") if bool(f["online"]) else Color("#6a6258"))
+			row.add_child(dot)
+			var nv := VBoxContainer.new()
+			nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nv.add_theme_constant_override("separation", -4)
+			var nm := UiTheme.label(String(f["name"]), 22, UiTheme.TEXT, UiTheme.bold_font())
+			nm.clip_text = true
+			nv.add_child(nm)
+			var st := String(f.get("state", "off"))
+			var stxt: String = Net.STATE_NAMES.get(st, st)
+			if st == "off":
+				var ago := int(f.get("ago", 0))
+				stxt += "  ·  " + ("hiç girmedi" if ago > 3600 * 24 * 365 * 10 else _fmt_secs(ago) + " önce")
+			elif String(f.get("room", "")) != "":
+				stxt += "  ·  oda " + String(f["room"])
+			var hid := String(f.get("hero", ""))
+			if heroes.has(hid):
+				stxt += "  ·  " + String(heroes[hid]["name"])
+			nv.add_child(UiTheme.label(stxt, 16, ST_COLORS.get(st, UiTheme.MUTED) if st != "menu" else UiTheme.GREEN))
+			row.add_child(nv)
+			var room := String(f.get("room", ""))
+			var fname := String(f["name"])
+			if st == "match" and room != "" and room != Online.code:
+				var w := _button(row, "Maçını İzle", func():
+					_follow = fname
+					_hook_online()
+					Online.join(room, true), 190)
+				w.name = "Watch_" + fname
+			elif st == "match" and room != "" and room == Online.code and Online.my_state() == "lobby":
+				var w2 := _button(row, "Maçını İzle", func():
+					_follow = fname
+					Online.watch(true), 190)
+				w2.name = "Watch_" + fname
+			if st == "lobby" and room != "" and room != Online.code:
+				_button(row, "Katıl", func():
+					_hook_online()
+					_joining = true
+					Online.join(room), 120).name = "Join_" + fname
+			if Online.in_room() and bool(f["online"]) and room != Online.code:
+				_button(row, "Davet Et", func():
+					Net.invite(fname, func(r: Dictionary):
+						if is_instance_valid(msg):
+							msg.text = ("%s davet edildi." % fname) if r.get("ok", false) else String(r.get("error", "")))
+					, 150).name = "Invite_" + fname
+			var rm := _button(row, "Sil", func():
+				Net.friend_remove(fname, func(_r): _fill_friends(list, msg)), 80)
+			rm.name = "Remove_" + fname
+			rm.add_theme_color_override("font_color", Color("#e0554a"))
+			list.add_child(row))
 
 
 # ---------------------------------------------------------------- campaign
@@ -952,6 +1904,11 @@ func show_settings() -> void:
 		Profile.sfx_on = not Profile.sfx_on
 		Profile.save()
 		upd.call())
+	_button(v, "Komutan adı: " + Profile.player_name, func(): show_rename(show_settings), 520).name = "RenameBtn"
+	if Profile.account:
+		_button(v, "Başka hesapla giriş yap", func(): show_account(show_settings, false, true), 520).name = "SwitchAccount"
+	else:
+		_button(v, "Hesap oluştur / giriş yap (bulut kayıt)", func(): show_account(show_settings), 520).name = "AccountBtn"
 	if AdService.privacy_options_required():
 		_button(v, "Reklam gizlilik seçenekleri", func(): AdService.show_privacy_options(), 520)
 	_button(v, "Lisanslar ve emeği geçenler", show_credits, 520)

@@ -12,6 +12,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--server=") or a.begins_with("--room-file=") or a.begins_with("--shots="):
+			continue
 		BattleScreen.ungated = a != "--selftest"   # captures and perf build every tower
 		if a.begins_with("--capture"):
 			var dir := a.get_slice("=", 1) if a.contains("=") else "user://shots"
@@ -22,6 +24,8 @@ func _ready() -> void:
 			await _selftest()
 		elif a == "--perf":
 			await _perf()
+		elif a.begins_with("--coop="):
+			await _coop_test(a.get_slice("=", 1))
 	get_tree().quit(1 if fails > 0 else 0)
 
 
@@ -1091,3 +1095,165 @@ func _perf() -> void:
 	print("PERF enemies=%d units=%d towers=%d fps=%.1f draw_calls=%.0f primitives=%.0f worst_frame=%.1fms process=%.2fms" % [
 		b.enemies.size(), b.units.size(), b.towers.size(), frames / secs, dc / frames, prim / frames, worst,
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
+
+
+# ---------------------------------------------------------------- co-op (two or three game instances)
+
+func _arg(k: String, def := "") -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--" + k + "="):
+			return a.substr(k.length() + 3)
+	return def
+
+
+func _until(cond: Callable, secs: float) -> bool:
+	var t := 0.0
+	while t < secs:
+		if cond.call():
+			return true
+		await _frames(1)
+		t += get_process_delta_time()
+	return cond.call()
+
+
+## Plays one co-op battle against the local server: --coop=host|guest|watch
+## --server=http://127.0.0.1:8787 --room-file=PATH (--shots=DIR for pictures).
+func _coop_test(role: String) -> void:
+	var file := _arg("room-file", "user://room.txt")
+	var shots := _arg("shots", "")
+	Profile.wipe()
+	Profile.player_name = {"host": "Atakan", "guest": "Melih", "watch": "Elif"}.get(role, "Kerem")
+	Profile.hero = {"host": "alp", "guest": "sena", "watch": "kerem"}.get(role, "alp")
+	Profile.tutorial_done = true
+	main._hook_online()
+	if role == "host":
+		Online.create_room()
+		check(await _until(func(): return Online.code != "" and Online.me > 0, 10.0), "host: room created")
+		var f := FileAccess.open(file, FileAccess.WRITE)
+		f.store_string(Online.code)
+		f.close()
+		main.show_lobby()
+		check(await _until(func(): return Online.count("lobby") >= 2, 60.0), "host: the guest is in the lobby")
+		Online.say("selam amk hazır mısınız")
+		check(await _until(func(): return Online.chat_log.any(func(l): return String(l["text"]).contains("hazır")), 5.0),
+				"host: chat comes back from the room")
+		check(Online.chat_log.any(func(l): return String(l["text"]) == "selam *** hazır mısınız"), "host: chat is cleaned")
+		await _wait(0.5)
+		if shots != "":
+			await _shot(shots, "c01_lobby_host")
+		var go: Button = main.find_child("LobbyStart", true, false)
+		check(go != null and not go.disabled, "host: start button ready (%s)" % ("missing" if go == null else ("disabled" if go.disabled else "ok")))
+		if go != null:
+			print("start button at ", go.get_global_rect())
+			await _press(go)
+		if not await _until(func(): return main.battle() != null, 3.0):
+			print("click did not start; host=", Online.is_host(), " lobby=", Online.count("lobby"), " state=", Online.my_state())
+	else:
+		check(await _until(func(): return FileAccess.file_exists(file), 60.0), role + ": room code found")
+		await _wait(0.4)
+		var code := FileAccess.get_file_as_string(file).strip_edges()
+		if role == "watch":
+			check(await _until(func(): return main.battle() == null, 1.0), "watch: not in a battle")
+			# the host writes <room-file>.go once its battle is running
+			check(await _until(func(): return FileAccess.file_exists(file + ".go"), 120.0), "watch: the host's battle is running")
+			await _wait(1.0)
+			main._follow = "Melih"
+			Online.join(code, true)
+		else:
+			Online.join(code)
+			check(await _until(func(): return Online.me > 0, 10.0), role + ": joined the room")
+			main.show_lobby()
+	check(await _until(func(): return main.battle() != null, 60.0), role + ": the battle began")
+	var bs: BattleScreen = main.battle()
+	if bs == null:
+		return
+	if role == "host":
+		var gf := FileAccess.open(file + ".go", FileAccess.WRITE)
+		gf.store_string("go")
+		gf.close()
+	check(bs.is_coop() and bs.n_players == 2, role + ": two maps")
+	if role == "watch":
+		check(bs.spectating and bs.mirrors.size() == 2, "watch: every map is a mirror")
+		check(bs.me == 2, "watch: following Melih's map (2)")
+		check(await _until(func(): return (bs.mirrors[1] as CoopSync.Mirror).age < 1.0 and (bs.mirrors[2] as CoopSync.Mirror).age < 1.0, 10.0),
+				"watch: both maps stream in")
+		await _wait(3.0)
+		if shots != "":
+			await _shot(shots, "c05_watch")
+		check(await _until(func(): return bs.finished, 400.0), "watch: sees the end")
+		await _wait(1.6)
+		check(main.find_child("LobbyBtn", true, false) != null, "watch: end panel with Lobiye Dön")
+		return
+	var me := 1 if role == "host" else 2
+	check(bs.me == me and is_equal_approx(bs.own_root.position.y, (me - 1) * BattleScreen.STRIDE), role + ": my map sits in my slot")
+	check(bs.battle.wave_hold and bs.battle.coop, role + ": the room runs the waves")
+	check(bs.chat != null, role + ": chat box in battle")
+	bs.bot = BattleBot.new(bs.battle)
+	await _ff(bs, 6.0)
+	var other := 2 if me == 1 else 1
+	var om: CoopSync.Mirror = bs.mirrors[other]
+	check(await _until(func(): return om.age < 1.0 and om.b.towers.size() > 0, 15.0), role + ": the other map streams in with its towers")
+	check(bs.battle.wave >= 1, role + ": wave 1 started (by the room)")
+	if role == "host":
+		bs.battle.gold += 3000
+		bs.battle.gs_cd.clear()
+		bs._set_aim("gs:bolt")
+		var target := Vector2(640, 360)
+		var gold0 := bs.battle.gold
+		bs._tap_other(2, target)
+		check(bs.battle.gold < gold0, "host: paid for the gift")
+		bs._send_gold(2, 100, func(): pass)
+		check(await _until(func(): return Online.chat_log.any(func(l): return String(l["text"]).contains("Melih'e Gök")), 5.0),
+				"host: 'Atakan, Melih'e … hediye etti' in the chat")
+		check(await _until(func(): return bs.find_child("AskCard", true, false) != null, 30.0), "host: Melih asks for gold")
+		if shots != "":
+			await _wait(0.3)
+			await _shot(shots, "c02_host_battle")
+		bs._go_home(true)
+		await _wait(0.8)
+		bs._offset.y -= 900.0
+		bs._clamp_camera()
+		await _wait(0.3)
+		if shots != "":
+			await _shot(shots, "c03_host_sees_melih")
+		bs._idle_t = 99.0
+		await _wait(1.2)
+		check(bs._offset.distance_to(bs._home_offset()) < 60.0, "host: idle camera returns home")
+	else:
+		check(await _until(func(): return Online.chat_log.any(func(l): return String(l["text"]).contains("hediye etti")), 30.0),
+				"guest: the gift note arrives")
+		check(await _until(func(): return Online.chat_log.any(func(l): return String(l["text"]).contains("100 altın gönderdi")), 10.0),
+				"guest: the gold note arrives")
+		Online.send({"t": "ask", "to": 1, "a": 100})
+		Online.say("teşekkürler!")
+		var w0 := bs.battle.wave
+		bs.battle.gs_cd.clear()
+		check(await _until(func(): return bs.battle.can_call_wave(), 60.0), "guest: can call the next wave early")
+		bs._call_wave()
+		check(await _until(func(): return bs.battle.wave > w0, 10.0), "guest: the early wave starts")
+		check(Online.chat_log.any(func(l): return String(l["text"]).contains("erken başlattı")), "guest: 'erken başlattı' note")
+		if shots != "":
+			await _shot(shots, "c04_guest_battle")
+	var waves_seen := bs.battle.wave
+	await _ff(bs, 900.0)
+	check(await _until(func(): return bs.finished, 120.0), role + ": the battle ended for both")
+	check(bs.battle.wave >= waves_seen, role + ": waves only go forward")
+	await _wait(1.6)
+	var lb: Button = main.find_child("LobbyBtn", true, false)
+	check(lb != null, role + ": end panel has Lobiye Dön")
+	check(lb != null and lb.text.contains("/2"), role + ": it counts who is back (" + (lb.text if lb != null else "") + ")")
+	if role == "host":
+		if shots != "":
+			await _shot(shots, "c06_end_host")
+		await _press(lb)
+		check(await _until(func(): return main.find_child("Lobby", true, false) != null, 5.0), "host: back in the lobby")
+		check(await _until(func(): return Online.back == 2, 20.0), "host: 2/2 back")
+		if shots != "":
+			await _wait(0.4)
+			await _shot(shots, "c07_lobby_after")
+	else:
+		await _wait(2.0)
+		await _press(lb)
+		check(await _until(func(): return main.find_child("Lobby", true, false) != null, 5.0), role + ": back in the lobby")
+		await _wait(6.0)
+	print("COOP %s: %d checks, %d failed" % [role, checks, fails])
