@@ -4,7 +4,7 @@ extends Node
 signal changed
 
 const VERSION := 2
-const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15, "train": 8, "adfree": 12, "speed": 40}
+const AD_CAPS := {"second_chance": 6, "war_funds": 12, "boost": 30, "freeze": 15, "train": 8, "adfree": 12, "speed": 40, "gs_fast": 30}
 const ADFREE_ADS := 6          # rewarded ads in a row for an hour without level-end ads
 const ADFREE_SECS := 3600.0
 const TRAIN_XP := 600          # experience one training ad gives the chosen commander

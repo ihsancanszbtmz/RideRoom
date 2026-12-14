@@ -262,6 +262,22 @@ def crackle(dur, rate=60, sr=SR, seed=1, lo=1500, hi=7000):
     return band(x, lo, hi, sr)
 
 
+def beast_die():
+    """Wolf death: a rough throat snarl that chokes into a low breathy grunt,
+    then the body hitting the ground. No high whine: it must not read as comic."""
+    snarl = voice(190, 120, 0.32, ((480, 1.0), (1150, 0.55), (2500, 0.18)), breath=0.55, rough=0.6)
+    snarl = snarl * env_ad(len(snarl), 0.01, 0.12)
+    gasp = voice(130, 80, 0.45, ((380, 1.0), (900, 0.4)), breath=0.9, rough=0.3)
+    gasp = gasp * env_ad(len(gasp), 0.04, 0.16) * 0.55
+    z = np.zeros(int(0.95 * SR))
+    mixin(z, snarl, 0)
+    mixin(z, gasp, 0.2)
+    mixin(z, thud(0.3, 85, depth=0.9) * 0.9, 0.5)
+    mixin(z, lowpass(noise(0.25), 900) * np.exp(-t_(0.25) * 18) * 0.35, 0.52)
+    z = reverb(z, secs=0.5, wet=0.1)
+    return z / max(1e-6, np.max(np.abs(z))) * 0.8
+
+
 def thud(dur=0.25, f=120, sr=SR, depth=1.0):
     t = t_(dur)
     body = np.sin(2 * np.pi * np.cumsum(f * (1 + 0.8 * np.exp(-t * 30))) / sr) * np.exp(-t * 22)
@@ -378,6 +394,35 @@ def extra(S):
         mixin(x, b, 0.1)
     mixin(x, pings(1.6, 24, 2600, 6400, (4, 9), seed=11) * 0.6, 0.4)
     S["evolve"] = reverb(x, secs=2.0, wet=0.35)
+    # commander joins: war-drum roll, horn call, rising brass chord, sword ring, shimmer
+    x = np.zeros(int(4.2 * SR))
+    for k in range(6):
+        mixin(x, drum_low(f=58 + 2 * k), 0.12 * k, gain=0.45 + 0.1 * k)
+    mixin(x, drum_low(f=50), 0.8, gain=1.5)
+    for nt, at, du, g in (("A3", 0.0, 0.5, 0.3), ("D4", 0.45, 0.35, 0.32), ("E4", 0.62, 0.2, 0.28),
+                          ("F#4", 0.8, 2.4, 0.34), ("A4", 0.8, 2.4, 0.26), ("D3", 0.8, 2.6, 0.3), ("D5", 1.25, 1.9, 0.16)):
+        mixin(x, brass(hz(nt), du, bright=2600) * g, at)
+    mixin(x, strings([hz("D3"), hz("A3"), hz("F#4")], 3.0, fc=1800) * 0.45, 0.8)
+    ring = sum(np.sin(2 * np.pi * f * t_(1.4)) * np.exp(-t_(1.4) * d) * a
+               for f, d, a in ((2150, 3, 0.18), (3420, 4, 0.12), (5310, 6, 0.08)))
+    mixin(x, ring, 0.8)
+    mixin(x, pings(1.8, 30, 2400, 6800, (3, 8), seed=23) * 0.5, 1.0)
+    S["hero_unlock"] = reverb(x, secs=2.4, wet=0.33)
+    # hermit healer: soft chime + breath when he mends someone
+    tt = t_(0.9)
+    x = sum(np.sin(2 * np.pi * f * tt) * np.exp(-tt * 4.5) * a for f, a in ((660, 0.25), (990, 0.2), (1320, 0.12), (1980, 0.06)))
+    x += band(noise(0.9), 1500, 5000) * np.sin(np.pi * np.clip(tt / 0.9, 0, 1)) * 0.06
+    S["hermit_heal"] = reverb(x, secs=1.2, wet=0.35)
+    # hermit falls: short pained breath, staff drops on wood, body thud
+    g = voice(210, 140, 0.3, ((620, 1.0), (1100, 0.5), (2600, 0.15)), breath=0.6, rough=0.2)
+    z = np.zeros(int(0.9 * SR))
+    mixin(z, g * env_ad(len(g), 0.01, 0.1) * 0.7, 0)
+    st = t_(0.15)
+    mixin(z, sum(np.sin(2 * np.pi * f * st) * np.exp(-st * 30) * 0.3 for f in (420, 910, 1530)), 0.28)
+    mixin(z, thud(0.3, 95, depth=0.8), 0.36)
+    S["hermit_die"] = reverb(z, secs=0.6, wet=0.12)
+    # hermit steps out: door creak-ish scrape + cloth
+    S["hermit_out"] = whoosh(0.35, 400, 2400, 0.5) + band(noise(0.35), 150, 700) * np.exp(-t_(0.35) * 9) * 0.3
     # construction: hammer on wood, plank set down
     x = np.zeros(int(0.8 * SR))
     for k, f in enumerate((520, 600, 480, 640)):
@@ -538,7 +583,7 @@ def sfx():
     v = sweep(150, 85, 0.4, shape="saw")
     S["die"] = band(v, 300, 1600) * env(len(t), 0.01, 0.12) * 0.7 + lowpass(noise(0.4), 500) * env(len(t), 0.002, 0.06) * 1.4
     t = t_(0.35)
-    S["wolf_die"] = (sweep(1100, 520, 0.35) * (1 + 0.3 * np.sin(2 * np.pi * 28 * t))) * env(len(t), 0.01, 0.12) * 0.6
+    S["wolf_die"] = beast_die()
     t = t_(0.3)
     caw = band(sweep(620, 480, 0.3, shape="saw"), 700, 2600) * env(len(t), 0.01, 0.08)
     S["crow_die"] = caw + band(noise(0.3), 1000, 4000) * env(len(t), 0.002, 0.03) * 0.5

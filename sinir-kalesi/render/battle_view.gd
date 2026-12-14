@@ -79,6 +79,7 @@ var _items: Array = []
 var _emit_acc := 0.0
 var _fps_low := 0.0
 var _meteors: Array = []        # [target, t, fall time]  gold-spell fireballs in the air
+var _spikes: Array = []         # [pos, t, life, scale]  frost-spell ice shards out of the ground
 var village: Village            # the settlement inside the walls (built per battle)
 var _village_for: Battle = null
 var prof_draw_us := 0       # perf instrumentation (dev driver)
@@ -201,7 +202,7 @@ func on_event(e: Dictionary) -> void:
 				_pops.append(["+%d" % int(e["a"]), hp2 + Vector2(randf_range(-6, 6), -20), 0.0, HEAL])
 		"hero_skill":
 			var sp: Vector2 = e["p"]
-			_pops.append([String(e["name"]).to_upper() + "!", sp + Vector2(0, -78), 0.0, GOLDEN, 24])
+			_pops.append([UiTheme.upper(String(e["name"])) + "!", sp + Vector2(0, -78), 0.0, GOLDEN, 24])
 			_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.5, 0.2, 1.1, Color(1, 0.85, 0.4, 0.85), 0.0, 0.0, false)
 			_burst("p_glint", sp + Vector2(0, -34), 10, 90.0, 0.7, 1.0, 0.2, GOLDEN, -40.0, 0.0, 40.0)
 			if battle.hero_star:   # starred commander: a golden column and a second ring
@@ -218,6 +219,20 @@ func on_event(e: Dictionary) -> void:
 					_burst("p_glint", ep, 4, 50.0, 0.8, 1.0, 0.2, ICE, -20.0, 0.0, 20.0)
 		"gs":
 			_on_gold_spell(e)
+		"hermit":
+			var hp3: Vector2 = e["p"]
+			match String(e["n"]):
+				"out":
+					_pops.append(["MÜNZEVİ ŞİFACI", hp3 + Vector2(0, -70), 0.0, HEAL, 20])
+					_fx_anim("dust", hp3 + Vector2(0, 6), 1.0)
+					_burst("p_glint", hp3 + Vector2(0, -30), 10, 60.0, 0.9, 1.0, 0.2, HEAL, -40.0, 0.0, 30.0)
+				"charge":
+					_pops.append(["FEDA!", hp3 + Vector2(0, -64), 0.0, Color(1.0, 0.85, 0.6), 18])
+				"fell":
+					_burst("p_glint", hp3 + Vector2(0, -20), 12, 40.0, 1.2, 1.0, 0.2, HOLY, -60.0, 0.0, 20.0)
+					_pillars.append([hp3, 0.0, HOLY])
+				"in":
+					_fx_anim("dust", hp3 + Vector2(0, 6), 0.9)
 		"die":
 			_on_die(e)
 		"gold":
@@ -255,14 +270,28 @@ func _on_gold_spell(e: Dictionary) -> void:
 			_pillars.append([p, 0.0, Color(1.0, 0.55, 0.2)])
 			_decal("d_crack", p + Vector2(0, 6), 9.0, Color.WHITE, 1.9)
 		"bolt":
-			shake_request = maxf(shake_request, 5.0)
+			shake_request = maxf(shake_request, 6.0)
 			freeze_flash = maxf(freeze_flash, 0.35)
+			_sky_bolt(p)
+			_fx_anim("spark", p + Vector2(0, -6), 2.0)
+			_burst("p_chunk", p, int(8 * quality) + 2, 150.0, 0.6, 0.8, 0.5, Color(0.4, 0.36, 0.32), 420.0, 8.0, 100.0)
 			_pillars.append([p, 0.0, Color(0.6, 0.8, 1.0)])
 			_burst("p_spark", p, int(18 * quality) + 4, 260.0, 0.35, 1.0, 0.2, Color(0.85, 0.93, 1.0), 0.0)
 			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.4, 0.2, 1.4, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, false)
 			_decal("d_scorch", p + Vector2(0, 8), 6.0, Color(1, 1, 1, 0.8), 0.9)
 		"frost":
 			var r: float = e.get("r", 120.0)
+			var life: float = float(e.get("t2", 3.0)) + 0.4
+			_spikes.append([p, 0.0, life, 1.25])
+			for i in int(9 * quality) + 3:   # a ring of shards out to the edge of the blast
+				var ang := TAU * (i + randf() * 0.5) / (int(9 * quality) + 3)
+				var d := r * randf_range(0.35, 0.9)
+				_spikes.append([p + Vector2(cos(ang), sin(ang) * 0.55) * d, -randf() * 0.12, life - randf() * 0.6, randf_range(0.55, 0.95)])
+			for en in battle.enemies:   # every frozen enemy gets its own clump
+				if en.alive and not en.flying and en.pos.distance_to(p) <= r:
+					_spikes.append([en.pos + Vector2(0, 2), -0.05, life, 0.8 + 0.3 * float(en.def["size"]) * 0.5])
+			if _spikes.size() > 60:
+				_spikes = _spikes.slice(_spikes.size() - 60)
 			shake_request = maxf(shake_request, 4.0)
 			freeze_flash = maxf(freeze_flash, 0.6)
 			_decal("d_frost", p + Vector2(0, 6), 7.0, Color.WHITE, r / 34.0)
@@ -273,14 +302,34 @@ func _on_gold_spell(e: Dictionary) -> void:
 				_burst("p_shard", q + Vector2(0, -20), 2, 110.0, 0.7, 0.9, 0.3, ICE, 300.0, 10.0, 70.0)
 				_part("p_glint", q + Vector2(0, -60), Vector2(randf_range(-30, 30), 120), 0.6, 1.0, 0.3, ICE)
 		"merc":
+			_pillars.append([p, 0.0, GOLDEN])
+			shake_request = maxf(shake_request, 2.5)
+			_burst("p_chunk", p, int(8 * quality) + 2, 120.0, 0.5, 0.8, 0.4, Color(0.5, 0.42, 0.32), 380.0, 8.0, 80.0)
 			_burst("p_glint", p + Vector2(0, -30), 14, 100.0, 0.8, 1.0, 0.2, GOLDEN, -40.0, 0.0, 50.0)
 			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, 1.3, Color(1, 0.8, 0.35, 0.85), 0.0, 0.0, false)
 			_fx_anim("dust", p + Vector2(0, 10), 1.6)
 		"horn":
 			_pops.append(["SAVAŞ BORUSU!", p + Vector2(0, -80), 0.0, GOLDEN, 26])
+			shake_request = maxf(shake_request, 2.0)
+			_part("ring", p, Vector2.ZERO, 0.9, 0.5, 6.0, Color(1, 0.82, 0.4, 0.7), 0.0, 0.0, false)
 			for t in battle.towers:
 				_part("ring", t.pos + Vector2(0, 2), Vector2.ZERO, 0.7, 0.2, 1.3, Color(1, 0.8, 0.35, 0.9), 0.0, 0.0, false)
 				_burst("p_glint", t.pos + Vector2(0, -40), 5, 70.0, 0.7, 1.0, 0.2, GOLDEN, -40.0)
+
+
+## A forked bolt from the sky onto p: a jagged main trunk and two side branches.
+func _sky_bolt(p: Vector2) -> void:
+	var top := p + Vector2(randf_range(-60, 60), -430)
+	var pts: Array = [top]
+	for i in range(1, 6):
+		var k := i / 6.0
+		pts.append(top.lerp(p, k) + Vector2(randf_range(-26, 26), 0))
+	pts.append(p)
+	_chains.append([pts, -0.32])
+	for j in 2:
+		var from: Vector2 = pts[2 + j * 2]
+		var to := from + Vector2(randf_range(40, 90) * (1 if j == 0 else -1), randf_range(50, 110))
+		_chains.append([[from, from.lerp(to, 0.5) + Vector2(randf_range(-12, 12), 0), to], -0.2])
 
 
 func _on_fx(n: String, e: Dictionary) -> void:
@@ -553,6 +602,11 @@ func _step_visuals(dt: float) -> void:
 		if randf() < 0.35 * quality:
 			_part("p_puff1", mp, Vector2(randf_range(-10, 10), -10), 0.8, 0.5, 1.2, SMOKE, -20.0)
 	_meteors = _meteors.filter(func(m): return m[1] < m[2])
+	for sp in _spikes:
+		sp[1] += dt
+		if sp[1] >= sp[2]:   # the ice shatters
+			_burst("p_shard", sp[0] + Vector2(0, -14), int(5 * quality) + 1, 120.0, 0.6, 1.0, 0.4, Color.WHITE, 380.0, 10.0, 80.0)
+	_spikes = _spikes.filter(func(sp): return sp[1] < sp[2])
 	if battle != null:
 		_ensure_village()
 		village.step(dt, self)
@@ -759,6 +813,7 @@ func clear_visuals() -> void:
 	_builds.clear()
 	_village_for = null
 	_meteors.clear()
+	_spikes.clear()
 
 
 # ---------------------------------------------------------------- drawing
@@ -799,6 +854,11 @@ func _draw_all() -> void:
 		var mk: float = clampf(m[1] / m[2], 0.0, 1.0)
 		Atlas.draw(self, "shadow", m[0], false, Color(1, 1, 1, 0.3 + 0.5 * mk), 0.6 + 1.2 * mk)
 		Atlas.draw(self, "ring", m[0], false, Color(1.0, 0.5, 0.2, 0.7 * (1.0 - mk) + 0.2), 1.3)
+	for sp in _spikes:   # ice bursts out fast, then melts away in its last half-second
+		var grow := clampf(sp[1] / 0.14, 0.0, 1.0)
+		var fade := clampf((sp[2] - sp[1]) / 0.5, 0.0, 1.0)
+		var sc: float = sp[3] * (0.35 + 0.65 * grow) * (1.0 + 0.12 * (1.0 - grow))
+		Atlas.draw(self, "ice_spike", sp[0], false, Color(1, 1, 1, 0.92 * fade), sc)
 	for z in b.zones:
 		var za := clampf(z.t / 0.6, 0.0, 1.0)
 		if z.kind == "poison":

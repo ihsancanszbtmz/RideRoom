@@ -115,6 +115,12 @@ func _capture(dir: String) -> void:
 	main.show_heroes("ayla")
 	await _wait(0.6)
 	await _shot(dir, "02e_heroes_ayla")
+	Profile.seen.erase("hero:sena")
+	main.show_hero_unlock("sena", main.show_menu)
+	await _wait(0.25)
+	await _shot(dir, "02j_hero_unlock_flash")
+	await _wait(1.6)
+	await _shot(dir, "02k_hero_unlock")
 	main.show_upgrades(main.show_menu)
 	await _wait(0.5)
 	await _shot(dir, "02f_upgrades")
@@ -248,21 +254,41 @@ func _capture(dir: String) -> void:
 		if e.alive and e.pos.x > 300 and e.pos.x < 1100:
 			crowd = e.pos
 			break
+	b1.gs_cd.clear()
+	b1.gold += 2000
 	b1.cast_gold_spell("meteor", crowd)
 	await _wait(0.45)
 	await _shot(dir, "06m_meteor_fall")
 	await _wait(0.45)
 	await _shot(dir, "06n_meteor_hit")
+	b1.gs_cd.clear()
+	b1.gold += 2000
 	b1.cast_gold_spell("bolt", crowd + Vector2(-60, 0))
 	await _wait(0.08)
 	await _shot(dir, "06o_bolt")
+	b1.gs_cd.clear()
+	b1.gold += 2000
 	b1.cast_gold_spell("frost", crowd + Vector2(80, 20))
 	await _wait(0.25)
 	await _shot(dir, "06p_blizzard")
+	b1.gs_cd.clear()
+	b1.gold += 2000
 	b1.cast_gold_spell("merc", crowd + Vector2(-120, 30))
+	b1.gs_cd.clear()
+	b1.gold += 2000
 	b1.cast_gold_spell("horn", Vector2.ZERO)
 	await _wait(0.8)
 	await _shot(dir, "06q_merc_horn")
+	# the hermit healer steps out, mends the commander, then throws himself on the road
+	b1.hero.alive = true
+	b1.hero.hp = b1.hero.max_hp * 0.3
+	var hm: Battle.Unit = b1.spawn_hermit(b1.hero.pos + Vector2(-80, 30))
+	await _wait(1.8)
+	await _shot(dir, "06s_hermit_heal")
+	hm.pulses = 0
+	b1.hero.hp = b1.hero.max_hp
+	await _wait(2.0)
+	await _shot(dir, "06t_hermit_sacrifice")
 	bs._open_report()
 	await _wait(0.4)
 	await _shot(dir, "06r_report_spells")
@@ -759,7 +785,18 @@ func _selftest() -> void:
 	var g_before := b.gold
 	await _click(b.paths[0].pts[4] * bs._zoom + bs._offset)
 	check(b.gold_casts == 1 and g_before - b.gold == price0, "lightning cast, price paid")
-	check(b.gold_spell_price() > price0 and bs.gs_btns["merc"].caption.text == str(b.gold_spell_price()), "every gold spell got dearer")
+	check(b.gold_spell_price() > price0 and bs.btn_gold.caption.text == str(b.gold_spell_price()), "every gold spell got dearer")
+	await _wait(0.1)
+	check(absf(float(b.gs_cd.get("bolt", 0.0)) - 60.0) < 0.5 and absf(float(b.gs_cd.get("merc", 0.0)) - 10.0) < 0.5,
+			"lightning waits 60 s, the others 10 s (%.1f / %.1f)" % [float(b.gs_cd.get("bolt", 0.0)), float(b.gs_cd.get("merc", 0.0))])
+	check(bs.gs_btns["merc"].caption.text == "10", "locked spell shows its wait (%s)" % bs.gs_btns["merc"].caption.text)
+	await _press(bs.gs_btns["horn"])
+	check(b.horn_t <= 0.0, "war horn locked right after another spell")
+	await _press(bs.btn_gs_ad)
+	await _wait(0.8)
+	check(b.gs_fast and float(b.gs_cd.get("horn", 0.0)) <= 2.0 and float(b.gs_cd.get("bolt", 0.0)) <= 12.0,
+			"ad cuts the waits by 80%% (%.1f / %.1f)" % [float(b.gs_cd.get("bolt", 0.0)), float(b.gs_cd.get("horn", 0.0))])
+	await _wait(2.2)
 	await _press(bs.gs_btns["horn"])
 	check(b.horn_t > 0.0, "war horn sounds at once (no target)")
 	await _press(bs.btn_gold)
@@ -906,7 +943,29 @@ func _selftest() -> void:
 	await _wait(0.2)
 	check(main.find_child("PlayBtn", true, false) != null, "close returns to the menu")
 	await _subs_test()
+	await _hero_unlock_test()
 	print("SELFTEST %d checks, %d failed" % [checks, fails])
+
+
+## Winning the level that frees a commander shows the reveal once, after the ad.
+func _hero_unlock_test() -> void:
+	main.current_level = 1
+	check(main.fresh_hero() == "", "no commander reveal after level 1")
+	Profile.stars["2"] = maxi(1, Profile.level_stars(2))
+	Profile.seen.erase("hero:sena")
+	main.current_level = 2
+	check(main.fresh_hero() == "sena", "level 2 win frees Avcı Hilal")
+	var played0 := Sfx.played
+	main._on_battle_exit("home")
+	await _wait(1.8)
+	check(main.find_child("HeroUnlock", true, false) != null, "commander reveal shown")
+	var hn: Label = main.find_child("HeroName", true, false)
+	check(hn != null and hn.text == "AVCI HİLAL", "reveal names the commander (%s)" % (hn.text if hn != null else "-"))
+	check(Sfx.played > played0, "reveal fanfare plays")
+	await _press(main.find_child("HeroUnlockOk", true, false))
+	await _wait(0.3)
+	check(main.find_child("PlayBtn", true, false) != null, "reveal continues to where the player was going")
+	check(main.fresh_hero() == "", "reveal shown only once")
 
 
 func _subs_test() -> void:

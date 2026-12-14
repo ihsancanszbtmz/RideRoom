@@ -50,6 +50,7 @@ var btn_freeze: MedalButton
 var btn_gold: MedalButton        # opens the gold-spell tray
 var gs_tray: HBoxContainer
 var gs_btns := {}                # gold spell id -> MedalButton
+var btn_gs_ad: MedalButton       # rewarded ad: faster gold spells this battle
 const ZOOM_MIN := 1.0
 const ZOOM_MAX := 2.0
 const MAP_RECT := Rect2(-160, 0, 1600, 720)   # what the painted map covers, in world units
@@ -1091,6 +1092,15 @@ func _build_hud() -> void:
 		gb.tapped.connect(func(_b): _gold_spell(id))
 		gs_tray.add_child(gb)
 		gs_btns[id] = gb
+	# rewarded ad: all gold-spell waits -80% for this battle
+	var sep := Control.new()
+	sep.custom_minimum_size = Vector2(4, 0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gs_tray.add_child(sep)
+	btn_gs_ad = MedalButton.new().setup("ic_ad", 66.0, "-%80")
+	btn_gs_ad.name = "GS_ad"
+	btn_gs_ad.tapped.connect(func(_b): _on_gs_ad())
+	gs_tray.add_child(btn_gs_ad)
 	_frost = ColorRect.new()
 	_frost.color = Color(0.6, 0.85, 1.0, 0.0)
 	_frost.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1212,7 +1222,7 @@ func _refresh_gold_spells() -> void:
 			continue
 		any = true
 		var cd := float(battle.gs_cd.get(id, 0.0))
-		gb.cooldown.value = cd / float(battle.defs["gold_spells"]["cooldown"]) if cd > 0.0 else 0.0
+		gb.cooldown.value = cd / float(battle.gs_cd_max.get(id, 1.0)) if cd > 0.0 else 0.0
 		if id == "horn" and battle.horn_t > 0.0:
 			gb.caption.text = str(ceili(battle.horn_t))
 		else:
@@ -1220,6 +1230,8 @@ func _refresh_gold_spells() -> void:
 		gb.set_usable(battle.can_gold_spell(id))
 		gb.set_selected(_aim == "gs:" + id)
 	btn_gold.caption.text = str(price)
+	btn_gs_ad.set_usable(battle.can_speed_gold_spells() and AdService.can_show("gs_fast"))
+	btn_gs_ad.caption.text = "HIZLI" if battle.gs_fast else "-%80"
 	if gs_tray.visible and info_title.text == "Altın Büyüleri":
 		info_body.text = _gs_intro()
 	btn_gold.set_usable(any)
@@ -1241,8 +1253,32 @@ func _toggle_gs_tray() -> void:
 
 
 func _gs_intro() -> String:
-	return ("Artan altını savaşta harca. Hepsi aynı fiyat: %d altın. Her kullanımda bütün altın büyüleri "
-			+ "%%10 pahalanır; yeni savaşta fiyat sıfırlanır.") % battle.gold_spell_price()
+	var gsd: Dictionary = battle.defs["gold_spells"]
+	return ("Hepsi aynı fiyat: %d altın; her kullanımda hepsi %%%d pahalanır (yeni savaşta sıfırlanır). Kullanılan büyü %d sn, "
+			+ "diğerleri %d sn bekler. Reklam izlersen bu savaş boyunca bekleme süreleri %%%d kısalır.") % [battle.gold_spell_price(),
+			roundi(float(gsd["price_up"]) * 100.0), roundi(battle.gs_wait("cooldown")), roundi(battle.gs_wait("lock")),
+			roundi(float(gsd["ad_cut"]) * 100.0)]
+
+
+## Rewarded ad: gold-spell waits -80% for the rest of this battle.
+func _on_gs_ad() -> void:
+	if not battle.can_speed_gold_spells():
+		Sfx.play("deny")
+		if battle.gs_fast:
+			_show_info("Hızlı büyüler açık", "Bu savaş boyunca altın büyülerinin bekleme süreleri %80 kısa.")
+		else:
+			_show_info("Henüz değil", "Savaş başlayınca kullanılır.")
+		return
+	if not AdService.can_show("gs_fast"):
+		Sfx.play("deny")
+		_show_info("Hızlı büyüler", "Şu an reklam yok, biraz sonra tekrar dene.")
+		return
+	AdService.show_rewarded("gs_fast", func():
+		if battle.speed_gold_spells():
+			Analytics.log_event("ability", {"id": "gs_fast"})
+			_show_info("Hızlı büyüler!", "Bu savaş boyunca: kullanılan büyü %d sn, diğerleri %d sn bekler." % [
+					roundi(battle.gs_wait("cooldown")), roundi(battle.gs_wait("lock"))])
+			_handle_events())
 
 
 func _gold_spell(id: String) -> void:
@@ -1405,7 +1441,7 @@ func _on_wave(n: int, boss: bool) -> void:
 	if boss:
 		for g in battle.level["waves"][n - 1]["groups"]:
 			if battle.defs["enemies"][g["e"]].get("boss", false):
-				txt = String(battle.defs["enemies"][g["e"]]["name"]).to_upper() + " GELİYOR!"
+				txt = UiTheme.upper(String(battle.defs["enemies"][g["e"]]["name"])) + " GELİYOR!"
 	_flash_announce(txt, Color("#ff5a45") if boss else UiTheme.GOLD, 2.4 if boss else 1.4)
 	if n == 1 and level_n == 1 and Profile.battles == 0:
 		_show_info("Savaş başladı", "Komutanı seçip yola gönderebilir, yetenekleri sol alttan kullanabilirsin.")

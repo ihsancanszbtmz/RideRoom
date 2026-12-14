@@ -84,7 +84,10 @@ class Unit:
 	var rate := 1.0
 	var armor := 0.0
 	var speed := 70.0
-	var engage := 55.0
+	var engage := 55.0      # base melee reach from home; see melee_reach()
+	var linger_e: Enemy = null   # enemy waiting just outside reach (2-second rule)
+	var linger_t := 0.0
+	var switch_cd := 0.0    # time until this unit may switch targets again
 	var regen := 0.0
 	var atk_cd := 0.0
 	var target: Enemy = null
@@ -101,6 +104,8 @@ class Unit:
 	var shield := 0.0       # hero bulwark: damage absorbed before hp
 	var shield_t := 0.0
 	var skin := ""          # sprite base name (heroes)
+	var mode := ""          # hermit: "" | heal | walk | sacrifice | home
+	var pulses := 0         # hermit: heals left
 	var aim := Vector2.RIGHT
 
 
@@ -196,15 +201,22 @@ var boosts := 0                  # rewarded-ad boosts waiting: the next ability 
 var boosts_earned := 0
 var freezes_used := 0
 ## Gold spells: bought with gold during the battle. Every cast raises the price
-## of all of them by 10% (compounding); a new battle starts at the base price.
+## of all of them by 20% (compounding); a new battle starts at the base price.
+## A cast puts that spell on a 60 s cooldown and the others on a 10 s lock; a
+## rewarded ad cuts both by 80% for the rest of the battle.
 var gold_casts := 0
 var gold_spent := 0
 var gs_cd := {}                  # spell id -> seconds until it can be cast again
+var gs_cd_max := {}              # spell id -> the full wait it started from (for the dial)
+var gs_fast := false             # rewarded ad watched: cooldowns -80% this battle
 var horn_t := 0.0                # war horn: towers shoot faster and harder
 var _gs_pending: Array = []      # [delay, spell id, position]  (falling fireballs)
 var spell_stats := {}            # spell id -> battle record
 var _spell := ""                 # the gold spell dealing damage right now
 var second_chance_used := false
+var hermit_t := -1.0             # seconds to the next chance of a hermit stepping out
+var hermits_out := 0             # hermits that came out this battle
+var hermit_stats := {"healed": 0.0, "saved": 0.0, "count": 0}
 var kills := 0
 var mods := {}                   # permanent upgrades owned
 var opts := {}                   # difficulty, heroic, hero_xp
@@ -860,15 +872,11 @@ func gold_spell_allowed(id: String) -> bool:
 	return not gated or (allow["gold"] as Array).has(id)
 
 
-## Base price: the dearest tower to build plus a little (125 + 20 = 145).
 func gold_spell_base() -> int:
-	var top := 0
-	for k in defs["towers"]:
-		top = maxi(top, int(defs["towers"][k]["cost"][0]))
-	return top + int(defs["gold_spells"]["extra"])
+	return int(defs["gold_spells"]["base"])
 
 
-## Current price, the same for every gold spell: +10% per cast this battle.
+## Current price, the same for every gold spell: +20% per cast this battle.
 func gold_spell_price() -> int:
 	var raw := float(gold_spell_base()) * pow(1.0 + float(defs["gold_spells"]["price_up"]), gold_casts)
 	return int(round(raw / 5.0)) * 5
@@ -886,7 +894,12 @@ func cast_gold_spell(id: String, p: Vector2) -> bool:
 	gold -= price
 	gold_casts += 1
 	gold_spent += price
-	gs_cd[id] = float(defs["gold_spells"]["cooldown"])
+	var cut := 1.0 - float(defs["gold_spells"]["ad_cut"]) if gs_fast else 1.0
+	for k in gold_spell_ids():
+		var w := float(defs["gold_spells"]["cooldown" if k == id else "lock"]) * cut
+		if w > float(gs_cd.get(k, 0.0)):
+			gs_cd[k] = w
+			gs_cd_max[k] = w
 	var gd := gs_def(id)
 	_spell = id
 	_stat("casts", 1.0)
@@ -905,6 +918,29 @@ func cast_gold_spell(id: String, p: Vector2) -> bool:
 			_ev({"t": "sfx", "n": "horn", "p": hero.pos})
 	_spell = ""
 	_ev({"t": "gs_cast", "n": id, "price": price})
+	return true
+
+
+## Rewarded ad: every gold-spell wait is 80% shorter for the rest of the battle
+## (60 s -> 12 s, the 10 s lock -> 2 s); waits already running shrink too.
+## Current wait for "cooldown" (the spell cast) or "lock" (the others).
+func gs_wait(which: String) -> float:
+	return float(defs["gold_spells"][which]) * ((1.0 - float(defs["gold_spells"]["ad_cut"])) if gs_fast else 1.0)
+
+
+func can_speed_gold_spells() -> bool:
+	return state == State.RUNNING and not gs_fast
+
+
+func speed_gold_spells() -> bool:
+	if not can_speed_gold_spells():
+		return false
+	gs_fast = true
+	var cut := 1.0 - float(defs["gold_spells"]["ad_cut"])
+	for k in gs_cd:
+		gs_cd[k] = float(gs_cd[k]) * cut
+		gs_cd_max[k] = float(gs_cd_max.get(k, 1.0)) * cut
+	_ev({"t": "sfx", "n": "evolve", "p": hero.pos})
 	return true
 
 
@@ -988,7 +1024,7 @@ func _cast_frost(p: Vector2, gd: Dictionary) -> void:
 			e.slow_k = float(gd["slow"][0]) * (0.6 if e.boss else 1.0)
 			e.slow_t = dur + float(gd["slow"][1])
 			_stat_unique("slowed", e.id)
-	_ev({"t": "gs", "n": "frost", "p": p, "r": float(gd["r"])})
+	_ev({"t": "gs", "n": "frost", "p": p, "r": float(gd["r"]), "t2": float(gd["freeze"])})
 	_ev({"t": "sfx", "n": "freeze", "p": p})
 
 
@@ -1138,6 +1174,7 @@ func step(dt := DT) -> void:
 	_busy = true
 	_step_enemies(dt)
 	_step_units(dt)
+	_step_hermit_spawn(dt)
 	_step_towers(dt)
 	_step_shots(dt)
 	_busy = false
@@ -1555,7 +1592,9 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 		elif u.kind == "hero":
 			u.respawn_t = hero_respawn()
 		_ev({"t": "fx", "n": "fall", "p": u.pos})
-		_ev({"t": "sfx", "n": "unit_die", "p": u.pos})
+		_ev({"t": "sfx", "n": "hermit_die" if u.kind == "hermit" else "unit_die", "p": u.pos})
+		if u.kind == "hermit":
+			_ev({"t": "hermit", "n": "fell", "p": u.pos})
 	else:
 		if rng.randf() < 0.5:
 			_ev({"t": "sfx", "n": "clash", "p": u.pos})
@@ -1901,7 +1940,7 @@ func _step_units(dt: float) -> void:
 		u.attacking = maxf(0.0, u.attacking - dt)
 		u.buff_t = maxf(0.0, u.buff_t - dt)
 		if not u.alive:
-			if u.kind == "militia" or u.kind == "merc":
+			if u.kind == "militia" or u.kind == "merc" or u.kind == "hermit":
 				continue
 			u.respawn_t -= dt
 			if u.respawn_t <= 0.0:
@@ -1925,13 +1964,10 @@ func _step_units(dt: float) -> void:
 		if u == hero and is_ranged_hero():
 			_step_ranged_hero(u, dt)
 			continue
-		# Target selection.
-		if u.target != null and (not _hittable(u.target) or u.target.pos.distance_to(u.home) > u.engage + 40.0):
-			_release_target(u)
-		if u.target == null and not u.moving_order:
-			u.target = _find_melee_target(u)
-			if u.target != null and u.target.blocker == null:
-				u.target.blocker = u
+		if u.kind == "hermit":
+			_step_hermit(u, dt)
+			continue
+		_melee_targeting(u, dt)
 		if u.target != null:
 			var e := u.target
 			var side := -1.0 if u.pos.x < e.pos.x else 1.0
@@ -1954,6 +1990,164 @@ func _step_units(dt: float) -> void:
 				u.idle_t += dt
 				if u.regen > 0.0 and u.idle_t > 1.0:
 					u.hp = minf(u.max_hp, u.hp + u.regen * dt)
+
+
+# ---------------------------------------------------------------- hermit healer
+# Rarely, a hooded hermit steps out of a roadside farmhouse. He mends a
+# wounded commander or soldier a little; if nobody needs him, he runs onto the
+# road and throws himself in front of a monster: he deals no damage, but the
+# monster stops to cut him down.
+
+func hermit_rule(k: String) -> float:
+	return float(defs["rules"]["hermit"][k])
+
+
+func _step_hermit_spawn(dt: float) -> void:
+	var hr: Dictionary = defs["rules"]["hermit"]
+	var houses: Array = level.get("houses", [])
+	if houses.is_empty() or state != State.RUNNING or hermits_out >= int(hr["max"]) or wave < int(hr["min_wave"]):
+		return
+	for u in units:
+		if u.kind == "hermit" and u.alive:
+			return   # one at a time
+	if hermit_t < 0.0:
+		hermit_t = float(hr["first"])
+	hermit_t -= dt
+	if hermit_t > 0.0:
+		return
+	hermit_t = float(hr["every"])
+	if rng.randf() >= float(hr["chance"]):
+		return
+	# step out of the house with something to do nearby
+	var best := -1
+	for i in houses.size():
+		var hp2 := Vector2(houses[i][0], houses[i][1])
+		if _hermit_patient(hp2, float(hr["look"])) != null or _hermit_victim(hp2, float(hr["look"])) != null:
+			best = i
+			break
+	if best >= 0:
+		spawn_hermit(Vector2(houses[best][0], houses[best][1]))
+
+
+func spawn_hermit(door: Vector2) -> Unit:
+	var hr: Dictionary = defs["rules"]["hermit"]
+	var u := Unit.new()
+	u.id = _nid()
+	u.kind = "hermit"
+	u.pos = door + Vector2(0, 14)
+	u.home = u.pos
+	u.max_hp = float(hr["hp"])
+	u.hp = u.max_hp
+	u.dmg = Vector2i(0, 0)
+	u.speed = float(hr["speed"])
+	u.engage = 0.0
+	u.pulses = int(hr["pulses"])
+	u.respawn_t = 0.0
+	u.idle_t = 0.0
+	u.life_t = -1.0
+	units.append(u)
+	hermits_out += 1
+	hermit_stats["count"] = int(hermit_stats["count"]) + 1
+	_ev({"t": "hermit", "n": "out", "p": u.pos})
+	_ev({"t": "sfx", "n": "hermit_out", "p": u.pos})
+	return u
+
+
+## The most wounded commander or fighting man (below the "low" share of health) near p.
+func _hermit_patient(p: Vector2, r: float) -> Unit:
+	var best: Unit = null
+	var best_k := hermit_rule("low")
+	for o in units:
+		if o.alive and o.kind != "hermit" and o.pos.distance_to(p) <= r:
+			var k := o.hp / o.max_hp
+			if k < best_k:
+				best_k = k
+				best = o
+	return best
+
+
+## The nearest monster on foot that nobody holds, near p.
+func _hermit_victim(p: Vector2, r: float) -> Enemy:
+	var best: Enemy = null
+	var bd := r
+	for e in enemies:
+		if e.alive and e.blocker == null and _blockable(e):
+			var d := e.pos.distance_to(p)
+			if d < bd:
+				bd = d
+				best = e
+	return best
+
+
+func _step_hermit(u: Unit, dt: float) -> void:
+	u.atk_cd = maxf(0.0, u.atk_cd - dt)
+	var look := hermit_rule("look")
+	# 1) mend the wounded while he still has strength for it
+	if u.pulses > 0 and u.mode != "sacrifice":
+		var pat := _hermit_patient(u.pos, look)
+		if pat != null:
+			u.mode = "heal"
+			u.idle_t = 0.0
+			var at := pat.pos + Vector2(-26.0 if u.pos.x < pat.pos.x else 26.0, 6)
+			if u.pos.distance_to(pat.pos) > hermit_rule("heal_range"):
+				u.home = at
+				_move_unit(u, at, dt)
+			else:
+				u.home = u.pos
+				u.facing = 1 if pat.pos.x >= u.pos.x else -1
+				if u.atk_cd <= 0.0:
+					u.atk_cd = hermit_rule("heal_rate")
+					u.attacking = 0.45
+					u.pulses -= 1
+					var before := pat.hp
+					pat.hp = minf(pat.max_hp, pat.hp + pat.max_hp * hermit_rule("heal"))
+					hermit_stats["healed"] = float(hermit_stats["healed"]) + pat.hp - before
+					_ev({"t": "heal_beam", "from": u.pos + Vector2(u.facing * 8.0, -36), "to": pat.pos + Vector2(0, -18),
+							"p": pat.pos, "a": int(round((pat.hp - before) * SHOW))})
+					_ev({"t": "sfx", "n": "hermit_heal", "p": pat.pos})
+			return
+	# 2) nobody to mend: throw himself in front of a monster
+	if u.target == null or not u.target.alive or (u.target.blocker != null and u.target.blocker != u):
+		u.target = _hermit_victim(u.pos, look)
+	if u.target != null:
+		var e := u.target
+		if u.mode != "sacrifice":
+			u.mode = "sacrifice"
+			_ev({"t": "hermit", "n": "charge", "p": u.pos})
+		var spot := e.pos + Vector2((-1.0 if u.pos.x < e.pos.x else 1.0) * 18.0 * float(e.def["size"]), 2)
+		if u.pos.distance_to(spot) > 6.0:
+			_move_unit(u, spot, dt)
+		else:
+			u.facing = 1 if e.pos.x >= u.pos.x else -1
+			if e.blocker == null:
+				e.blocker = u
+				hermit_stats["saved"] = float(hermit_stats["saved"]) + 1.0
+			u.attacking = 0.3 if fmod(time, 1.2) < 0.3 else 0.0   # raises his staff, no blow lands
+		u.idle_t = 0.0
+		return
+	# 3) nothing to do: back inside after a while
+	u.mode = "home"
+	u.idle_t += dt
+	if u.idle_t > hermit_rule("wander"):
+		var door: Vector2 = _hermit_door(u)
+		if u.pos.distance_to(door) > 4.0:
+			u.home = door
+			_move_unit(u, door, dt)
+		else:
+			u.alive = false
+			_ev({"t": "hermit", "n": "in", "p": u.pos})
+
+
+func _hermit_door(u: Unit) -> Vector2:
+	var houses: Array = level.get("houses", [])
+	var best := u.pos
+	var bd := INF
+	for h in houses:
+		var hp2 := Vector2(h[0], h[1]) + Vector2(0, 14)
+		if hp2.distance_to(u.pos) < bd:
+			bd = hp2.distance_to(u.pos)
+			best = hp2
+	return best
 
 
 func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
@@ -1995,17 +2189,103 @@ func _move_unit(u: Unit, to: Vector2, dt: float) -> void:
 	u.anim += dt * u.speed / 20.0
 
 
+# ---------------------------------------------------------------- melee rules
+# One set of rules for every melee unit (soldiers, militia, mercenaries, the
+# melee commander and anything melee added later):
+#  1. Reach is 1.5x the unit's base engage distance, measured from its post.
+#  2. Beyond that, a zone a third wider: an enemy that stays inside it for
+#     2 seconds (stopped in a fight, stunned, slowed...) is attacked as well.
+#  3. An enemy slipping past toward the castle unblocked is more urgent than
+#     the one in hand: the unit lets go and catches it (no faster than every
+#     1.5 s, so it does not dither between two).
+const MELEE_REACH_MUL := 1.5
+const LINGER_MUL := 4.0 / 3.0
+const LINGER_TIME := 2.0
+const SWITCH_CD := 1.5
+
+
+func melee_reach(u: Unit) -> float:
+	return u.engage * MELEE_REACH_MUL
+
+
+func linger_reach(u: Unit) -> float:
+	return melee_reach(u) * LINGER_MUL
+
+
+func _blockable(e: Enemy) -> bool:
+	return _hittable(e) and not e.flying and not e.def.get("unblockable", false)
+
+
+## Road left before the castle: smaller is more urgent.
+func _left_to_go(e: Enemy) -> float:
+	return exit_dist[e.path] - e.dist
+
+
+func _melee_targeting(u: Unit, dt: float) -> void:
+	u.switch_cd = maxf(0.0, u.switch_cd - dt)
+	if u.target != null and (not _hittable(u.target) or u.target.pos.distance_to(u.home) > linger_reach(u) + 30.0):
+		_release_target(u)
+	if u.moving_order:
+		return
+	if u.target == null:
+		u.target = _find_melee_target(u)
+		if u.target == null:
+			u.target = _linger_target(u, dt)
+		if u.target != null:
+			u.linger_e = null
+			u.linger_t = 0.0
+			u.switch_cd = SWITCH_CD
+	elif u.switch_cd <= 0.0:
+		# rule 3: someone is getting away toward the castle
+		var cur := u.target
+		var run: Enemy = null
+		for e in enemies:
+			if e == cur or e.blocker != null or not _blockable(e):
+				continue
+			if e.pos.distance_to(u.home) > melee_reach(u):
+				continue
+			if _left_to_go(e) < _left_to_go(cur) - 15.0 and (run == null or _left_to_go(e) < _left_to_go(run)):
+				run = e
+		if run != null:
+			_release_target(u)
+			u.target = run
+			u.switch_cd = SWITCH_CD
+	if u.target != null and u.target.blocker == null:
+		u.target.blocker = u   # whoever fights it holds it
+
+
+## Rule 2: the nearest enemy loitering just outside reach for 2 seconds.
+func _linger_target(u: Unit, dt: float) -> Enemy:
+	var near: Enemy = null
+	var nd := linger_reach(u)
+	for e in enemies:
+		if _blockable(e):
+			var d := e.pos.distance_to(u.home)
+			if d <= nd:
+				nd = d
+				near = e
+	if near == null:
+		u.linger_e = null
+		u.linger_t = 0.0
+		return null
+	if near != u.linger_e:
+		u.linger_e = near
+		u.linger_t = 0.0
+	u.linger_t += dt
+	return near if u.linger_t >= LINGER_TIME else null
+
+
 func _find_melee_target(u: Unit) -> Enemy:
 	var best: Enemy = null
 	var best_score := INF
 	for e in enemies:
-		if not _hittable(e) or e.flying or e.def.get("unblockable", false):
+		if not _blockable(e):
 			continue
 		var d := e.pos.distance_to(u.home)
-		if d > u.engage:
+		if d > melee_reach(u):
 			continue
-		# Prefer unblocked enemies, then the one furthest along the road.
-		var score := (0.0 if e.blocker == null else 10000.0) - e.dist
+		# Prefer unblocked enemies, then the one closest to the castle.
+		var score := (0.0 if e.blocker == null else 10000.0) + _left_to_go(e)
 		if score < best_score:
 			best_score = score
 			best = e
@@ -2529,7 +2809,7 @@ func _cleanup() -> void:
 			zones.remove_at(i)
 	for i in range(units.size() - 1, -1, -1):
 		var u := units[i]
-		if (u.kind == "militia" or u.kind == "merc") and not u.alive:
+		if (u.kind == "militia" or u.kind == "merc" or u.kind == "hermit") and not u.alive:
 			units.remove_at(i)
 	for u in units:
 		if u.target != null and not u.target.alive:

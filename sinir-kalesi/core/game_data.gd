@@ -16,6 +16,8 @@ static func defs() -> Dictionary:
 static func level(n: int) -> Dictionary:
 	if not _levels.has(n):
 		_levels[n] = _load("res://data/levels/level_%02d.json" % n)
+		var hs: Dictionary = _load("res://data/houses.json")
+		_levels[n]["houses"] = hs.get(str(n), [])
 	return _levels[n]
 
 

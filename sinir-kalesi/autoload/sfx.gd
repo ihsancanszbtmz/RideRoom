@@ -20,7 +20,8 @@ const VOL := {
 	"reinforce": -6.0, "rally": -10.0, "hero_move": -10.0, "heal": -15.0, "click": -11.0, "open": -13.0,
 	"deny": -9.0, "star": -5.0, "freeze": -6.0, "victory": -4.0, "defeat": -4.0,
 	"level_up": -5.0, "warcry": -7.0, "shield_up": -9.0, "roar": -6.0, "burrow": -11.0, "raise": -9.0,
-	"teleport": -8.0, "sling": -15.0,
+	"teleport": -8.0, "sling": -15.0, "hero_unlock": -3.0, "hermit_heal": -13.0, "hermit_die": -14.0,
+	"hermit_out": -16.0,
 }
 const VARIANTS := {"bow": 3, "arrow_hit": 2, "clash": 3, "hurt": 3, "die": 3}
 const MIN_GAP := {"bow": 0.06, "bow_draw": 0.2, "arrow_hit": 0.05, "arrow_armor": 0.08, "clash": 0.08, "die": 0.09,

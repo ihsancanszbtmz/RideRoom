@@ -35,6 +35,9 @@ UNITS = {
     "merc": dict(tunic=rgb("#2a2420"), legs=rgb("#3a3430"), body="plate", body_col=rgb("#6e6a66"), surcoat=rgb("#1f1b19"),
                  helm="horned", helm_col=rgb("#7a7570"), shield=("big", rgb("#221d1a"), rgb("#d9a93c")),
                  weapon="longsword", cape=rgb("#5c1a14"), cape_trim=rgb("#d9a93c"), scale=1.12),
+    # roadside hermit healer: grey-brown hooded robe, gnarled staff, slightly stooped and small
+    "hermit": dict(tunic=rgb("#6b5f4c"), legs=rgb("#4b4236"), body="robe", body_col=rgb("#6b5f4c"),
+                   helm="hood", helm_col=rgb("#574c3d"), weapon="staff", scale=0.9),
     "militia": dict(tunic=rgb("#b07a3e"), legs=rgb("#6b4a2c"), body="cloth", helm="cap", helm_col=rgb("#7d4e2c"),
                     weapon="pitchfork"),
     "hero": dict(tunic=rgb("#23509e"), legs=DSTEEL, body="plate", body_col=rgb("#dde2e6"), surcoat=rgb("#2559b0"),

@@ -70,25 +70,30 @@ func test_wall_damage_is_a_third() -> void:
 	var full := _dmg_of("wall", {"wall_drill": true, "wall_veteran": true})
 	var third := _dmg_of("wall", {})
 	t.check(full > 0.0 and third > 0.0, "both shoot")
-	t.near(third / full, 1.0 / 3.0, 0.08, "⅓ strength deals about a third of the damage")
+	t.near(third / full, 1.0 / 3.0, 0.08, "⅓ strength hits about a third as hard")
 
 
 func _dmg_of(kind: String, mods: Dictionary) -> float:
 	var b := _b(1, mods, false)
 	b.lives = 999
+	b.hero.alive = false
+	b.hero.respawn_t = 9999.0
 	var w := b.build(b.gate_spot0, kind)
 	b.upgrade(w)
 	b.upgrade(w)
 	for k in 10:
 		b.call_wave()
+	# average per hit: total damage is capped by how much health comes down the road
 	var total := 0.0
+	var hits := 0
 	for i in 60 * 120:
 		b.step(Battle.DT)
 		for e in b.events:
-			if e["t"] == "dmg":
+			if e["t"] == "dmg" and not e.get("hero", false) and not e.get("crit", false) and e.get("c", "") == "phys":
 				total += float(e["a"])
+				hits += 1
 		b.events.clear()
-	return total
+	return total / maxf(1.0, hits)
 
 
 func test_village_burns_with_lives() -> void:

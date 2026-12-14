@@ -23,7 +23,7 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - Reklamlı güçler (isteğe bağlı): **Güçlendir** — sıradaki Ok Yağmuru alevli yağar ya da sıradaki Destek 4 asker getirir (hangisi önce kullanılırsa; diğeri için yeni reklam). **Buz Nefesi** — bütün düşmanlar birkaç saniye donar, kuleler vurmaya devam eder.
 - Kule halkası: boş alanda sol üstte kırmızı X menüyü kapatır; bir seçim onay bekliyorken (yeşil tik) yanındaki kırmızı X seçimi geri alır.
 - Boşta yıldız varken savaşa başlanırsa uyarı çıkar (Yıldızları Harca / Yine de Başla); Kule Geliştirmeleri düğmesi boşta yıldız varken parlar.
-- Bölüm zorluğu bu sürümde ~%12 düşürüldü (4. bölüm daha fazla); yapay oyuncu dört komutanla da 12 bölümü en az 12 canla bitiriyor.
+- Yapay oyuncu dört komutanla da 12 bölümün hepsini kazanıyor (en kötü bölüm 11 canla).
 - Kule geliştirmeleri: 9 dal (4 kule, Sur Okçuları, Keskin Göz, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★). Kademeler sefer ilerledikçe açılır (1. kademe kulesi/büyüsü gelince, 2. kademe 4. bölümde, 3. kademe 7. bölümde) ve **istenen sırayla** alınır; her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
 - Bölüm bölüm açılanlar (`data/defs.json` → `rules.unlocks`; seferde geçerli, Kahramanlık ve testlerde de):
 
@@ -45,7 +45,14 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
 - **Kale içindeki köy** (`render/village.gd`): kapının arkasındaki avluda evler, kuyu, saman yığınları ve gezip dolaşan köylüler; yerleşim her haritada farklıdır (bölüm numarasıyla tohumlanır). Kaybedilen her can köyün aynı payını yakar: 20 candan 6'sı giderse (%30) evlerin ve köylülerin ~%30'u, 10'u giderse yarısı. Kapıya en yakın evler önce tutuşur: alev, kıvılcım, sonra yanık ev ve tüten duman; ölen köylüler yere düşer, diğerleri birkaç saniye panikle kaçar. Can geri gelse bile yıkım geri gelmez. Görseldir, oyunu etkilemez.
 - **Altın Büyüleri** (`data/defs.json` → `gold_spells`, `tests/test_gold_spells.gd`): kule yerleri ve yükseltmeler bitince artan altın için. Sol alttaki altın düğmesi 5 büyülük tepsiyi açar:
   Gök Yıldırımı (en güçlü düşmana 2.000-2.600 büyü hasarı, 4 düşmana seker, sersemletir), Ateş Topu (gökten düşer, alanda 1.200-1.600 patlama hasarı, yakar, zemini 5 sn tutuşturur), Buz Fırtınası (alandakileri 3 sn dondurur, sonra yavaşlatır), Paralı Askerler (3 ağır zırhlı asker, 25 sn), Savaş Borusu (12 sn bütün kuleler %50 hızlı, %25 güçlü).
-  Hepsi **aynı fiyattır**: en pahalı kulenin kurulum fiyatı + 20 = **145 altın**. Hangisi kullanılırsa kullanılsın **hepsinin** fiyatı %10 artar (145 → 160 → 175 → 195 …); her yeni savaşta 145'e döner. Aynı büyü 4 sn sonra tekrar kullanılabilir. Savaş Raporu'nda her büyünün hasarı, kullanım sayısı ve harcanan altın görünür.
+  Hepsi **aynı fiyattır**: **200 altın**. Hangisi kullanılırsa kullanılsın **hepsinin** fiyatı %20 artar (200 → 240 → 290 …); her yeni savaşta 200'e döner. Kullanılan büyü **60 sn** bekler, diğerleri **10 sn** kilitlenir. Tepsinin sonundaki reklam düğmesi (isteğe bağlı) o savaş boyunca bütün bekleme sürelerini **%80** kısaltır (60 → 12 sn, 10 → 2 sn). Savaş Raporu'nda her büyünün hasarı, kullanım sayısı ve harcanan altın görünür. Yıldırım gökten çatallı iner, Buz Fırtınası yerden buz sivrileri çıkarır.
+- **Yakın dövüş kuralları** (bütün yakın dövüşçüler: askerler, milis, paralı askerler, Komutan İhsan ve sonradan eklenecekler; `core/battle.gd` → melee rules, `tests/test_melee.gd`):
+  - Kışla menzili (askerlerin kuleden ayrılabileceği mesafe) 120 / 140 / 160.
+  - Vuruşa gitme mesafesi ×1,5.
+  - Bunun üçte biri kadar geniş ikinci bir bölge: orada 2 saniyeden uzun duran düşmana da gidilir.
+  - Arkadan kimse tutmadan kaleye kaçan bir düşman varsa asker elindekini bırakıp kaleye daha yakın olanı yakalar.
+- **Münzevi Şifacı:** yol kenarındaki çiftlik evlerinden (`data/houses.json`, `tools/make_maps.py` üretir) nadiren (35 sn'de bir %35 ihtimal, 2. dalgadan sonra, savaş başına en fazla 2) kukuletalı bir şifacı çıkar. Canı yarının altındaki komutanı ya da askeri biraz iyileştirir (3 kez %15); kimse yaralı değilse yola koşup bir canavarın önüne atılır: hasar vermez, canavar onu kesene kadar durur. İşi yoksa evine döner (`tests/test_hermit.gd`).
+- **Yeni komutan gösterisi:** bir komutanı açan bölüm kazanılınca, bölüm sonu reklamından sonra tam ekran tanıtım çıkar (ışık huzmeleri, portre, yetenekler, savaş borusu fanfarı); bir kez gösterilir.
 - Durum etkileri: yanma, yavaşlama, zehir (zırh aşındırır), kanama, sersemletme, yanan zemin.
 - Her vuruşun gerçek hasarı düşmanın üstünde, kaynağının renginde sayı olarak çıkar; süreli hasar yarım saniyede bir toplanır, yoğun ateşte bir düşmandaki sayılar birleşir.
 - Tüm görseller tek atlas'tan çizilir (kare başına ~30-35 çizim çağrısı). Parçacık, iz, çarpma, ölüm ve inşa animasyonları `render/battle_view.gd` içinde; FPS 45'in altına inerse efekt yoğunluğu otomatik yarıya iner.

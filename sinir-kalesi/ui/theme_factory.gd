@@ -146,3 +146,8 @@ static func rich(text: String, size := 22, width := 520.0, color := TEXT) -> Ric
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.text = md(text)
 	return r
+
+
+## Turkish upper case: i -> İ and ı -> I (String.to_upper would give "ŞIFACI ELIF").
+static func upper(text: String) -> String:
+	return text.replace("i", "İ").replace("ı", "I").to_upper()

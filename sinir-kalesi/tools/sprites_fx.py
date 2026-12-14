@@ -602,49 +602,108 @@ def ic_rockfall(c):
         c.line([(-16 + k * 5, -16), (-12 + k * 5, -10)], ICON_FG, 1.2)
 
 
+def _arc_pts(cx, cy, r, a0, a1, n=12):
+    return [(cx + math.cos(a) * r, cy + math.sin(a) * r) for a in np.linspace(a0, a1, n)]
+
+
 def ic_bolt(c):
-    # thundercloud with a forked bolt
-    glow(c, 0, 4, 17, (150, 200, 255), 150)
-    for x, y, r_ in ((-8, -10, 7), (0, -13, 8), (8, -10, 7), (0, -7, 9)):
-        c.shaded_ellipse(x, y, r_, r_ * 0.75, rgb("#5d6878"), dark=0.5, light=1.4, ew=0.4)
-    c.poly([(3, -6), (-6, 5), (0, 5), (-4, 17), (8, 1), (2, 1), (6, -6)], rgb("#f2f8ff"))
-    c.line([(3, -6), (-6, 5), (0, 5), (-4, 17)], rgb("#8fb7e8"), 0.7)
+    """Storm: a heavy layered thundercloud and a forked, glowing bolt."""
+    glow(c, 2, 8, 18, (120, 180, 255), 170)
+    # bolt (behind the cloud's lower edge so it seems to fall out of it)
+    main = [(3, -4), (-5, 6), (1, 6), (-6, 19), (10, 1), (3, 1), (9, -4)]
+    c.poly([(x + 0.8, y + 0.8) for x, y in main], rgba(rgb("#1d3a66"), 200))
+    c.poly(main, rgb("#cfe6ff"))
+    c.poly([(4, -3), (-2, 5), (2, 5), (-3, 13), (6, 2), (2, 2), (6, -3)], rgb("#ffffff"))
+    c.line([(-5, 6), (-11, 12), (-13, 17)], rgb("#bcdcff"), 1.1)
+    c.line([(1, 9), (7, 13)], rgb("#bcdcff"), 0.9)
+    # cloud: dark underside, lit tops
+    for x, y, r_ in ((-10, -8, 7.5), (9, -8, 7.5), (-2, -13, 9), (2, -6, 9.5), (-8, -4, 6.5), (10, -3, 6)):
+        c.shaded_ellipse(x, y, r_, r_ * 0.78, rgb("#4f5b6e"), dark=0.45, light=1.55, ew=0.5)
+    c.ellipse(-3, -15, 4.5, 2.0, rgba(rgb("#c9d3e2"), 170))
+    c.ellipse(7, -11, 3.5, 1.5, rgba(rgb("#c9d3e2"), 140))
 
 
 def ic_meteor(c):
-    glow(c, 4, 4, 16, (255, 120, 40), 160)
-    for k in range(4):
-        c.line([(-16 + k * 3, -16 + k * 1), (2 + k, 0 + k)], rgba(rgb("#ff9a3a"), 200 - k * 40), 3.0 - k * 0.5)
-    c.shaded_ellipse(5, 5, 8, 7.5, rgb("#4a3a30"), dark=0.4, light=1.5, ew=0.5)
-    c.ellipse(3, 3, 3.5, 3, rgb("#ffb347"))
-    c.ellipse(2.5, 2.5, 1.6, 1.4, rgb("#fff0b0"))
+    """Fireball: a cracked boulder with molten seams and a long burning tail."""
+    glow(c, 5, 5, 17, (255, 110, 30), 190)
+    # tail from the upper left, three tapering layers
+    for w_, col, a in ((11, "#a8231a", 210), (7.5, "#f0641e", 230), (4, "#ffc04a", 240)):
+        tail = [(-19, -15), (-15, -18), (5 - w_ * 0.35, -3 - w_), (5 + w_, 5 + w_ * 0.35)]
+        c.poly([(-17, -19), (-20, -14), (5 - w_ * 0.8, 5 + w_ * 0.5), (5 + w_ * 0.5, 5 - w_ * 0.8)], rgba(rgb(col), a))
+    for x, y in ((-12, -7), (-7, -15), (-15, -12)):
+        c.ellipse(x, y, 1.2, 1.2, rgb("#ffd27a"))
+    # boulder
+    rnd = random.Random(4)
+    pts = [(6 + math.cos(a) * 9.5 * rnd.uniform(0.86, 1.06), 6 + math.sin(a) * 9 * rnd.uniform(0.86, 1.06))
+           for a in np.linspace(0, 2 * math.pi, 11, endpoint=False)]
+    tex_poly(c, pts, "stone", rgb("#4b3b32"), 7, dark=0.35, light=1.25)
+    for seg in (((1, 3), (5, 6), (4, 11)), ((8, 0), (9, 5), (13, 8)), ((5, 6), (9, 5))):
+        c.line(list(seg), rgb("#ff8a1e"), 1.5)
+        c.line(list(seg), rgb("#ffe08a"), 0.6)
+    c.ellipse(2, 2, 3, 2.2, rgba(rgb("#ffb050"), 120))
 
 
 def ic_blizzard(c):
-    glow(c, 0, 0, 17, (170, 225, 255), 150)
-    ic_frost(c)
-    for k, y in enumerate((-12, 0, 12)):
-        c.line([(-17, y + 2), (-6, y - 1), (4, y + 1), (16, y - 2)], rgba(rgb("#ffffff"), 170), 1.3)
+    """Ice storm: a cluster of sharp ice crystals with a cold halo and snow."""
+    glow(c, 0, 2, 18, (150, 215, 255), 170)
+    for ang, ln, wd in ((-90, 17, 4.2), (-35, 13, 3.4), (-145, 13, 3.4), (15, 10, 3.0), (165, 10, 3.0)):
+        a = math.radians(ang)
+        tip = (math.cos(a) * ln, 4 + math.sin(a) * ln)
+        nx, ny = -math.sin(a) * wd, math.cos(a) * wd
+        base = (math.cos(a) * 2, 4 + math.sin(a) * 2)
+        mid = (base[0] + math.cos(a) * ln * 0.55, base[1] + math.sin(a) * ln * 0.55)
+        pts = [(base[0] + nx * 0.6, base[1] + ny * 0.6), (mid[0] + nx, mid[1] + ny), tip,
+               (mid[0] - nx, mid[1] - ny), (base[0] - nx * 0.6, base[1] - ny * 0.6)]
+        c.shaded_poly(pts, rgb("#9fd6f5"), dark=0.55, light=1.45, ew=0.5)
+        c.line([base, tip], rgba(rgb("#ffffff"), 200), 0.7)
+    c.shaded_poly([(-6, 10), (6, 10), (9, 16), (-9, 16)], rgb("#7fb6d8"), dark=0.5, light=1.3, ew=0.5)
+    for x, y in ((-14, -10), (13, -12), (-16, 4), (16, 2), (-6, -16), (8, -17)):
+        c.ellipse(x, y, 1.3, 1.3, rgb("#ffffff"))
 
 
 def ic_merc(c):
+    """Sellswords: a gold-trimmed great helm over two crossed longswords."""
     for sg in (-1, 1):
-        c.line([(sg * -13, 13), (sg * 11, -13)], rgb("#e4e7ea"), 2.8)
-        c.line([(sg * -9, 5), (sg * -4, 10)], rgb("#c9a447"), 2.4)
-    c.shaded_ellipse(0, 9, 7.5, 7.5, rgb("#e8b83a"), dark=0.5, light=1.4, ew=0.6)
-    c.ellipse(0, 9, 4, 4, rgb("#b8871f"))
+        c.line([(sg * -15, 16), (sg * 14, -15)], rgb("#2a2a2e"), 3.6)
+        c.line([(sg * -15, 16), (sg * 14, -15)], rgb("#dfe3e8"), 2.4)
+        c.line([(sg * -15, 16), (sg * 2, -2)], rgb("#9aa2ab"), 1.0)
+        c.line([(sg * -13, 8), (sg * -6, 15)], rgb("#c9a447"), 2.6)
+        c.ellipse(sg * -16, 17, 1.8, 1.8, rgb("#c9a447"))
+    helm = [(-9, -9), (-6, -14), (6, -14), (9, -9), (9.5, 7), (5, 11), (-5, 11), (-9.5, 7)]
+    c.shaded_poly(helm, rgb("#8d96a1"), dark=0.4, light=1.5, ew=0.7)
+    c.poly([(-8, -3), (8, -3), (8, -0.5), (-8, -0.5)], rgb("#16181c"))           # eye slit
+    c.poly([(-1, 0.5), (1, 0.5), (1, 9), (-1, 9)], rgb("#16181c"))              # breath line
+    c.shaded_poly([(-1.6, -14), (1.6, -14), (1.6, -3), (-1.6, -3)], rgb("#d9a93c"), dark=0.5, light=1.5, ew=0.4)
+    c.line([(-9.5, 7), (-5, 11), (5, 11), (9.5, 7)], rgb("#d9a93c"), 1.3)
 
 
 def ic_horn(c):
-    glow(c, 0, 0, 16, (255, 210, 120), 110)
-    pts_top = [(-14, -4), (-6, -8), (4, -9), (12, -12)]
-    pts_bot = [(12, 4), (4, 0), (-6, 1), (-14, 2)]
-    c.shaded_poly(pts_top + pts_bot, rgb("#d9c7a0"), dark=0.45, light=1.3, ew=0.7)
-    c.shaded_poly([(10, -14), (16, -14), (16, 7), (10, 6)], rgb("#c9a447"), dark=0.4, light=1.5, ew=0.6)
-    c.line([(-6, -8), (-6, 1)], rgb("#8a6a2c"), 1.4)
-    c.line([(2, -9), (2, 0)], rgb("#8a6a2c"), 1.4)
-    for k in range(3):
-        c.line([(18, -10 + k * 7), (23, -12 + k * 8)], ICON_FG, 1.3)
+    """War horn: a curved ivory horn with gold bands and a leather strap,
+    and the call rolling out of its bell."""
+    glow(c, 8, -2, 16, (255, 200, 110), 120)
+    # centre line of the horn: from the mouthpiece (lower left) curling up to the bell
+    path = [(-15, 12), (-11, 9), (-6, 5), (-1, 1), (4, -3), (8, -7), (11, -11)]
+    top, bot = [], []
+    for i, (x, y) in enumerate(path):
+        w_ = 1.2 + i * 1.05
+        if i < len(path) - 1:
+            dx, dy = path[i + 1][0] - x, path[i + 1][1] - y
+        else:
+            dx, dy = x - path[i - 1][0], y - path[i - 1][1]
+        ln = math.hypot(dx, dy)
+        nx, ny = -dy / ln, dx / ln
+        top.append((x + nx * w_, y + ny * w_))
+        bot.append((x - nx * w_, y - ny * w_))
+    c.line([(-12, 10), (-6, 15), (3, 13), (8, 4)], rgb("#5a3520"), 1.8)   # strap
+    c.shaded_poly(top + bot[::-1], rgb("#e6d7b2"), dark=0.5, light=1.3, ew=0.6)
+    c.shaded_ellipse(11, -11, 4.0, 6.6, rgb("#d9a93c"), dark=0.45, light=1.5, ew=0.5)   # bell rim
+    c.ellipse(11.6, -11.4, 2.2, 4.4, rgb("#3a2614"))
+    for i in (2, 4):
+        (x1, y1), (x2, y2) = top[i], bot[i]
+        c.line([(x1, y1), (x2, y2)], rgb("#c9a447"), 1.8)
+    c.ellipse(-15.5, 12.5, 1.7, 1.7, rgb("#c9a447"))
+    for k, r_ in enumerate((6, 10)):
+        c.line(_arc_pts(13, -13, r_, -1.25, 0.35, 9), rgba(ICON_FG, 230 - k * 60), 1.4)
 
 
 def meteor_rock():
@@ -665,6 +724,20 @@ SKILL_ICONS = {"ic_embers": ic_embers, "ic_fire_volley": ic_fire_volley, "ic_bit
                "ic_horn": ic_horn}
 
 
+def ice_spike():
+    """A clump of ice shards bursting out of the ground (frost spell)."""
+    c = Canvas(40, 44, (20, 38), out_scale=2, ss=4)
+    glow(c, 0, -10, 16, (150, 210, 255), 110)
+    c.ellipse(0, 1, 13, 3.5, rgba(rgb("#bfe6ff"), 140))
+    for (x, h, w, lean, col) in ((-8, 18, 3.6, -4, "#9fd3f5"), (7, 20, 3.8, 4, "#a8daf8"),
+                                 (-3, 30, 4.6, -1, "#c9ecff"), (3, 25, 4.2, 2, "#b6e2fb"), (0, 14, 3.0, 0, "#e2f6ff")):
+        tip = (x + lean, -h)
+        c.shaded_poly([(x - w, 1), (x - w * 0.3, -h * 0.55), tip, (x + w * 0.4, -h * 0.5), (x + w, 1)],
+                      rgb(col), dark=0.55, light=1.7, ew=0.35)
+        c.line([(x - w * 0.15, -1), tip], rgba(rgb("#ffffff"), 200), 0.5)
+    return c.result(outline=0.6), (40, 44)
+
+
 EVO_ICONS = {"ic_fire": ic_fire, "ic_frost": ic_frost, "ic_guard": ic_guard, "ic_blade": ic_blade,
              "ic_storm": ic_storm, "ic_venom": ic_venom, "ic_naphtha": ic_naphtha, "ic_crusher": ic_crusher}
 
@@ -677,7 +750,7 @@ def all_fx():
         "d_scorch": scorch(False), "d_crack": scorch(True), "d_frost": frost_patch(), "d_goo": goo_patch(),
         "arrow": arrow(), "fire_arrow": arrow("fire"), "ice_arrow": arrow("ice"), "flask": flask(),
         "firepot": firepot(), "stone": boulder(), "boulder": boulder(6.4, 5, rgb("#77726a")), "beam": beam(),
-        "pillar": pillar(), "spot": build_spot(), "meteor": meteor_rock(),
+        "pillar": pillar(), "spot": build_spot(), "meteor": meteor_rock(), "ice_spike": ice_spike(),
     }
     for i in range(3):
         out["d_splat%d" % i] = splat(i + 1)

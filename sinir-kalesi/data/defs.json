@@ -203,8 +203,8 @@
    ],
    "range": [
     120,
-    128,
-    140
+    140,
+    160
    ],
    "soldiers": [
     3,
@@ -1456,7 +1456,24 @@
    1,
    4,
    7
-  ]
+  ],
+  "hermit": {
+   "name": "Münzevi Şifacı",
+   "first": 40.0,
+   "every": 35.0,
+   "chance": 0.35,
+   "max": 2,
+   "hp": 40,
+   "speed": 72.0,
+   "heal": 0.15,
+   "pulses": 3,
+   "heal_rate": 1.2,
+   "heal_range": 42.0,
+   "look": 300.0,
+   "low": 0.5,
+   "wander": 8.0,
+   "min_wave": 2
+  }
  },
  "upgrades": {
   "archer": {
@@ -1988,9 +2005,8 @@
   }
  },
  "gold_spells": {
-  "extra": 20,
-  "price_up": 0.1,
-  "cooldown": 4.0,
+  "price_up": 0.2,
+  "cooldown": 60.0,
   "order": [
    "bolt",
    "meteor",
@@ -2077,6 +2093,9 @@
     "rate": 1.5,
     "dmg": 1.25
    }
-  }
+  },
+  "base": 200,
+  "lock": 10.0,
+  "ad_cut": 0.8
  }
 }

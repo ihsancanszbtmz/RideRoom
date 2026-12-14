@@ -672,7 +672,7 @@ func show_heroes(id := "", back: Callable = Callable()) -> void:
 	p.add_child(v)
 	var starred := Profile.star_heroes()
 	var tmp := Battle.new(defs, GameData.level(1), Profile.mods(), 1, {"hero": hero_view, "hero_xp": Profile.xp_of(hero_view), "hero_star": starred})
-	var nm := UiTheme.title(("★ " if starred else "") + String(hd["name"]).to_upper(), 36, col.lerp(UiTheme.GOLD, 0.35))
+	var nm := UiTheme.title(("★ " if starred else "") + UiTheme.upper(String(hd["name"])), 36, col.lerp(UiTheme.GOLD, 0.35))
 	v.add_child(nm)
 	v.add_child(UiTheme.label("%s  ·  %s" % [hd["title"], "  ·  ".join(hd.get("tags", []))], 19, UiTheme.MUTED, UiTheme.bold_font()))
 	var story := UiTheme.label(String(hd.get("story", "")), 19, UiTheme.TEXT)
@@ -995,6 +995,24 @@ func start_battle(n: int, heroic := false) -> void:
 
 
 func _on_battle_exit(to: String) -> void:
+	var fresh := fresh_hero()
+	if fresh != "":
+		show_hero_unlock(fresh, func(): _go_after_battle(to))
+		return
+	_go_after_battle(to)
+
+
+## A commander that the battle just won has unlocked and that has not been shown yet.
+func fresh_hero() -> String:
+	var heroes: Dictionary = GameData.defs()["heroes"]
+	for hid in heroes:
+		var need := int(heroes[hid].get("unlock", 0))
+		if need > 0 and need == current_level and Profile.hero_unlocked(hid) and not Profile.seen.has("hero:" + hid):
+			return hid
+	return ""
+
+
+func _go_after_battle(to: String) -> void:
 	match to:
 		"retry":
 			start_battle(current_level, current_heroic)
@@ -1006,6 +1024,135 @@ func _on_battle_exit(to: String) -> void:
 
 func battle() -> BattleScreen:
 	return screen as BattleScreen
+
+
+# ---------------------------------------------------------------- new commander
+
+## Full-screen reveal after the level-end ad: a flash, light rays, the portrait
+## rising out of shadow, the name and skills, and a war-horn fanfare.
+func show_hero_unlock(hid: String, then: Callable) -> void:
+	Profile.seen["hero:" + hid] = true
+	Profile.save()
+	_clear()
+	Sfx.music("music_menu")
+	Sfx.play("hero_unlock", 0.0)
+	var hd: Dictionary = GameData.defs()["heroes"][hid]
+	var col := Color(String(hd.get("color", "#e0bb57")))
+	var root := _ui()
+	root.name = "HeroUnlock"
+	_bg.modulate = Color(0.16, 0.14, 0.13)
+	var stage := Control.new()
+	stage.set_anchors_preset(Control.PRESET_CENTER)
+	root.add_child(stage)
+	var pc := Vector2(-300, 10)   # portrait centre, relative to the screen centre
+	# light rays turning slowly behind the portrait
+	var rays := Control.new()
+	rays.size = Vector2(1400, 1400)
+	rays.position = pc - rays.size / 2
+	rays.pivot_offset = rays.size / 2
+	rays.draw.connect(func():
+		var c := rays.size / 2
+		for i in 16:
+			var a0 := TAU * i / 16.0
+			var a1 := a0 + TAU / 40.0
+			rays.draw_colored_polygon(PackedVector2Array([c, c + Vector2(cos(a0), sin(a0)) * 700.0,
+					c + Vector2(cos(a1), sin(a1)) * 700.0]), Color(col.lerp(Color.WHITE, 0.3), 0.10)))
+	rays.modulate.a = 0.0
+	stage.add_child(rays)
+	var spin := rays.create_tween().set_loops()
+	spin.tween_property(rays, "rotation", TAU, 40.0).from(0.0)
+	var glow := TextureRect.new()
+	glow.texture = Atlas.ui("glow")
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.size = Vector2(520, 520)
+	glow.position = pc - glow.size / 2
+	glow.pivot_offset = glow.size / 2
+	glow.modulate = Color(col, 0.0)
+	stage.add_child(glow)
+	var por := TextureRect.new()
+	por.name = "Portrait"
+	por.texture = load("res://assets/art/portrait_%s.png" % hid)
+	por.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	por.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	por.size = Vector2(360, 440)
+	por.position = pc - por.size / 2
+	por.pivot_offset = por.size / 2
+	por.scale = Vector2.ONE * 0.55
+	por.modulate = Color(0, 0, 0, 0)
+	stage.add_child(por)
+	# glints drifting up around the portrait
+	for i in 12:
+		var g := TextureRect.new()
+		g.texture = Atlas.ui("glow")
+		g.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		g.size = Vector2(22, 22)
+		g.pivot_offset = g.size / 2
+		g.position = pc + Vector2(randf_range(-200, 200), randf_range(-60, 230))
+		g.modulate = Color(col.lerp(Color.WHITE, 0.6), 0.0)
+		stage.add_child(g)
+		var gt := g.create_tween().set_loops()
+		gt.tween_interval(randf_range(0.2, 1.6))
+		gt.tween_property(g, "modulate:a", 0.9, 0.4)
+		gt.parallel().tween_property(g, "position:y", g.position.y - 120.0, 1.6)
+		gt.tween_property(g, "modulate:a", 0.0, 0.5)
+		gt.tween_property(g, "position:y", g.position.y, 0.01)
+	# text block
+	var v := VBoxContainer.new()
+	v.position = Vector2(-40, -230)
+	v.custom_minimum_size = Vector2(560, 0)
+	v.add_theme_constant_override("separation", 10)
+	stage.add_child(v)
+	var kick := UiTheme.outlined(UiTheme.label("YENİ KOMUTAN SANCAĞINA KATILDI", 24, UiTheme.GOLD, UiTheme.bold_font()), 5)
+	v.add_child(kick)
+	var nm := UiTheme.outlined(UiTheme.title(UiTheme.upper(String(hd["name"])), 64, col.lerp(UiTheme.GOLD, 0.35)), 10)
+	nm.name = "HeroName"
+	v.add_child(nm)
+	v.add_child(UiTheme.outlined(UiTheme.label("%s  ·  %s" % [hd["title"], "  ·  ".join(hd.get("tags", []))], 21,
+			UiTheme.TEXT, UiTheme.bold_font()), 4))
+	var story := UiTheme.outlined(UiTheme.label(String(hd.get("story", "")), 20, UiTheme.TEXT), 4)
+	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story.custom_minimum_size.x = 540
+	v.add_child(story)
+	for sk in hd["skills"]:
+		var sd: Dictionary = hd["skills"][sk]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var ic := TextureRect.new()
+		ic.texture = Atlas.ui(String(sd.get("icon", "ic_hero")))
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.custom_minimum_size = Vector2(44, 44)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(ic)
+		row.add_child(UiTheme.outlined(UiTheme.label(String(sd.get("name", sk)), 24, col.lerp(Color.WHITE, 0.5), UiTheme.bold_font()), 4))
+		v.add_child(row)
+	var bb := HBoxContainer.new()
+	bb.add_theme_constant_override("separation", 14)
+	v.add_child(bb)
+	_button(bb, "Komutanlara Bak", func():
+		Profile.choose_hero(hid)
+		show_heroes(hid, then), 260).name = "SeeHero"
+	_button(bb, "Devam", then, 220).name = "HeroUnlockOk"
+	var parts: Array = v.get_children()
+	for c in parts:
+		(c as Control).modulate.a = 0.0
+	# white flash
+	var flash := ColorRect.new()
+	flash.color = Color(1, 0.97, 0.88, 1.0)
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(flash)
+	var tw := create_tween()
+	tw.tween_property(flash, "color:a", 0.0, 0.55)
+	tw.parallel().tween_property(rays, "modulate:a", 1.0, 0.8)
+	tw.parallel().tween_property(glow, "modulate:a", 0.55, 0.8)
+	tw.parallel().tween_property(por, "scale", Vector2.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(por, "modulate", Color(0.15, 0.15, 0.18, 1.0), 0.35)
+	tw.tween_property(por, "modulate", Color.WHITE, 0.6)
+	for i in parts.size():
+		tw.parallel().tween_property(parts[i], "modulate:a", 1.0, 0.35).set_delay(0.12 * i)
+	var pulse := glow.create_tween().set_loops()
+	pulse.tween_property(glow, "scale", Vector2.ONE * 1.1, 1.4).set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(glow, "scale", Vector2.ONE * 0.94, 1.4).set_trans(Tween.TRANS_SINE)
 
 
 # ---------------------------------------------------------------- subscriptions
@@ -1104,7 +1251,7 @@ func _sub_card(t: int, cur: int) -> Control:
 		st.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		st.custom_minimum_size = Vector2(26, 26)
 		hd.add_child(st)
-	var nm := UiTheme.label(" " + String(Billing.NAMES[t - 1]).to_upper(), 24, UiTheme.GOLD, UiTheme.bold_font())
+	var nm := UiTheme.label(" " + UiTheme.upper(String(Billing.NAMES[t - 1])), 24, UiTheme.GOLD, UiTheme.bold_font())
 	hd.add_child(nm)
 	if best:
 		var tag := UiTheme.label("  EN İYİ", 16, Color("#ffe48a"), UiTheme.bold_font())

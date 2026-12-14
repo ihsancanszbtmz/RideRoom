@@ -4,6 +4,7 @@ The map covers world x -160..1440, y 0..720 (wider than 16:9 so 20:9
 phones see scenery, not black bars) at MS pixels per world pixel.
 """
 import math
+import json
 import os
 import random
 import sys
@@ -34,6 +35,9 @@ THEMES = {
     "snow": dict(g=["#c4d2e0", "#d8e3ec", "#e9f0f6", "#f8fbfd"], road="#b9a68a", road_dark="#8e7a60",
                  edge="#a9bccd", tree="#2b6150", tree2="#3a7562", rock="#8d93a0", line="#5e4b38"),
 }
+
+
+HOUSES = {}   # level -> roadside farmhouse positions (world units), for the hermit healer
 
 
 def to_px(p):
@@ -478,6 +482,7 @@ def build_map(n):
             if free(x, y, 120, 110, 40):
                 taken.append((x, y, 40))
                 sprites.append((y, houses[k % len(houses)], x, y))
+                HOUSES.setdefault(str(n), []).append([round(x / MS + X0, 1), round(y / MS, 1)])
                 break
     # tree clusters: dense forest near the map edges, sparse inside
     tries = 0
@@ -646,3 +651,7 @@ if __name__ == "__main__":
     for n in which:
         build_map(n)
         print("map", n, "ok")
+    hp = os.path.join(lg.ROOT, "data", "houses.json")
+    old = json.load(open(hp)) if os.path.exists(hp) else {}
+    old.update(HOUSES)
+    json.dump(old, open(hp, "w"), indent=1, sort_keys=True)
