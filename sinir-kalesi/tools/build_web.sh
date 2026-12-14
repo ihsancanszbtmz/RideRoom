@@ -8,6 +8,7 @@ GODOT=${GODOT:-godot}
 cd "$(dirname "$0")/.."
 STAGE=$(mktemp -d)
 "$GODOT" --headless --path . --export-release "Web" "$STAGE/index.html"
+python3 tools/web_rotate_patch.py "$STAGE/index.js"
 gzip -9 "$STAGE/index.wasm"
 split -b 20000000 -d -a 1 "$STAGE/index.pck" "$STAGE/index.pck.part"
 rm "$STAGE/index.pck"
