@@ -40,6 +40,9 @@ class Enemy:
 	var stun_t := 0.0
 	var bleed_t := 0.0
 	var bleed_dps := 0.0
+	var burn_src: Tower = null
+	var poison_src: Tower = null
+	var bleed_src: Tower = null
 	var dot_acc := 0.0      # damage-over-time not yet shown as a number
 	var dot_tick := 0.0
 	var dot_kind := ""
@@ -124,6 +127,7 @@ class Tower:
 	var bd: Dictionary = {}  # effective branch stats with skill ranks applied
 	var spec_cd := {}        # skill id -> seconds to the next special
 	var stun_t := 0.0        # silenced by the siege giant's boulder
+	var stats := {}          # battle record: see Battle.stat()
 
 
 class Shot:
@@ -144,6 +148,7 @@ class Shot:
 	var unit: Unit = null       # enemy shots at soldiers
 	var tower: Tower = null     # the giant's boulder
 	var hero := false           # fired by the hero: hits give experience
+	var src: Tower = null       # the tower that fired it (battle record)
 
 
 class Zone:
@@ -153,6 +158,7 @@ class Zone:
 	var t := 3.0
 	var max_t := 3.0
 	var kind := "fire"
+	var src: Tower = null
 
 
 var defs: Dictionary
@@ -196,12 +202,24 @@ var hero_xp := 0                 # total (persistent) hero experience
 var xp_gained := 0               # earned in this battle
 var hero_id := "alp"
 var hd: Dictionary = {}          # the chosen hero's definition
+## Gated battles (the real game) follow the level's unlocks; tests may skip them.
+var gated := false
+var allow := {}
 ## Starred commander (subscription): skills need half the power, half the respawn time.
 const STAR_POWER := 0.5
 const STAR_RESPAWN := 0.5
 var hero_star := false
 var skill_pw := {}               # hero skill id -> power gathered toward its cost
 var _hero_dmg := false           # damage being dealt right now comes from the hero
+var _src: Tower = null           # the tower whose attack is resolving right now
+var hero_stats := {}             # the commander's battle record
+
+## Health and damage are shown ten times larger than the simulation counts
+## them (an archer hits for 40-60, a bandit has 340 health): bigger, punchier
+## numbers; every ratio stays the same.
+const SHOW := 10.0
+const CRIT_CHANCE := 0.10        # every tower, soldier and the commander
+const CRIT_MUL := 2.0
 var heal_cd := 0.0               # healer hero: next heal
 var seen := {}                   # enemy kinds spawned in this battle
 
@@ -211,10 +229,64 @@ var _busy := false               # iterating the entity lists: new enemies wait 
 var _born: Array[Enemy] = []
 
 
+## Progressive unlocks: what level n allows. Each tower kind has its own
+## highest level ("caps": kind -> 1..3), raised level by level; plus
+## evolutions, specialization skills and spells. Rules in defs.rules.unlocks.
+static func unlocks_for(p_defs: Dictionary, n: int) -> Dictionary:
+	var out := {"towers": [], "caps": {}, "evolve": false, "skills": false, "spells": [], "level": n}
+	for u in p_defs["rules"].get("unlocks", []):
+		if int(u["level"]) > n:
+			continue
+		var caps: Dictionary = u.get("caps", {})
+		for k in caps:
+			if not (out["towers"] as Array).has(k):
+				out["towers"].append(k)
+			out["caps"][k] = int(caps[k])
+		for k in u.get("spells", []):
+			out["spells"].append(k)
+		for k in ["evolve", "skills"]:
+			if u.has(k):
+				out[k] = u[k]
+	return out
+
+
+## The first level that brings an unlock: "tower:mage", "cap:archer:3",
+## "evolve", "skills" or "spell:rain".
+static func unlock_level(p_defs: Dictionary, what: String) -> int:
+	for u in p_defs["rules"].get("unlocks", []):
+		var hit := false
+		var caps: Dictionary = u.get("caps", {})
+		if what.begins_with("tower:"):
+			hit = caps.has(what.substr(6))
+		elif what.begins_with("cap:"):
+			var parts := what.split(":")
+			hit = int(caps.get(parts[1], 0)) >= int(parts[2])
+		elif what.begins_with("spell:"):
+			hit = (u.get("spells", []) as Array).has(what.substr(6))
+		else:
+			hit = bool(u.get(what, false))
+		if hit:
+			return int(u["level"])
+	return 1
+
+
+## Star upgrade (line, tier index i): the level the campaign must reach first.
+## A tower or spell line opens with that tower/spell; tiers 2 and 3 open later.
+static func upgrade_need(p_defs: Dictionary, line: String, i: int) -> int:
+	var need := int((p_defs["rules"].get("upgrade_tier_levels", [1, 1, 1]) as Array)[i])
+	if p_defs["towers"].has(line):
+		need = maxi(need, unlock_level(p_defs, "tower:" + line))
+	elif p_defs["abilities"].has(line):
+		need = maxi(need, unlock_level(p_defs, "spell:" + line))
+	return need
+
+
 func _init(p_defs: Dictionary, p_level: Dictionary, p_mods := {}, seed_value := 1, p_opts := {}) -> void:
 	defs = p_defs
 	mods = p_mods
 	opts = p_opts
+	gated = bool(opts.get("gated", false))
+	allow = unlocks_for(defs, int(p_level.get("id", 1)))
 	rng.seed = seed_value
 	difficulty = String(opts.get("difficulty", "normal"))
 	heroic = bool(opts.get("heroic", false))
@@ -276,8 +348,29 @@ func tower_cost(kind: String, lvl: int) -> int:
 	return int(defs["towers"][kind]["cost"][lvl])
 
 
+func tower_allowed(kind: String) -> bool:
+	return not gated or (allow["towers"] as Array).has(kind)
+
+
+## Highest level index this battle allows for a tower kind (0 = I, 2 = III).
+func level_cap(kind: String) -> int:
+	return 2 if not gated else clampi(int((allow["caps"] as Dictionary).get(kind, 1)) - 1, 0, 2)
+
+
+func evolve_allowed() -> bool:
+	return not gated or bool(allow["evolve"])
+
+
+func skills_allowed() -> bool:
+	return not gated or bool(allow["skills"])
+
+
+func spell_allowed(id: String) -> bool:
+	return not gated or (allow["spells"] as Array).has(id)
+
+
 func can_build(spot_i: int, kind: String) -> bool:
-	return state <= State.RUNNING and spot_tower[spot_i] == null and gold >= tower_cost(kind, 0)
+	return state <= State.RUNNING and spot_tower[spot_i] == null and gold >= tower_cost(kind, 0) and tower_allowed(kind)
 
 
 func build(spot_i: int, kind: String) -> Tower:
@@ -305,7 +398,7 @@ func upgrade_cost(t: Tower) -> int:
 
 
 func can_upgrade(t: Tower) -> bool:
-	return t.level < 2 and gold >= upgrade_cost(t) and state <= State.RUNNING
+	return t.level < level_cap(t.kind) and gold >= upgrade_cost(t) and state <= State.RUNNING
 
 
 func upgrade(t: Tower) -> bool:
@@ -420,7 +513,7 @@ func skill_cost(t: Tower, i: int) -> int:
 
 
 func can_buy_skill(t: Tower, i: int) -> bool:
-	if t.level < 3 or i >= skill_defs(t).size() or state > State.RUNNING:
+	if t.level < 3 or i >= skill_defs(t).size() or state > State.RUNNING or not skills_allowed():
 		return false
 	var c := skill_cost(t, i)
 	return c > 0 and gold >= c
@@ -486,7 +579,7 @@ func evolve_cost(kind: String, branch: String) -> int:
 
 
 func can_evolve(t: Tower, branch: String) -> bool:
-	return t.level == 2 and gold >= evolve_cost(t.kind, branch) and state <= State.RUNNING
+	return t.level == 2 and gold >= evolve_cost(t.kind, branch) and state <= State.RUNNING and evolve_allowed()
 
 
 func evolve(t: Tower, branch: String) -> bool:
@@ -570,7 +663,7 @@ func move_hero(p: Vector2) -> void:
 
 
 func can_rain() -> bool:
-	return rain_cd <= 0.0 and state == State.RUNNING
+	return rain_cd <= 0.0 and state == State.RUNNING and spell_allowed("rain")
 
 
 ## Arrow rain: every arrow picks a living enemy in the circle (spread over the
@@ -598,6 +691,7 @@ func cast_rain(p: Vector2) -> bool:
 	var fx := {"burn": ab["boost_burn"]} if fire else {}
 	for i in n:
 		var s := Shot.new()
+		s.src = _src
 		s.kind = "rain"
 		s.delay = float(i) / n * 1.0
 		s.dur = 0.45
@@ -630,7 +724,7 @@ func _aim_pos(e: Enemy) -> Vector2:
 
 
 func can_reinforce() -> bool:
-	return reinforce_cd <= 0.0 and state == State.RUNNING
+	return reinforce_cd <= 0.0 and state == State.RUNNING and spell_allowed("reinforce")
 
 
 func cast_reinforce(p: Vector2) -> bool:
@@ -1047,6 +1141,7 @@ func _step_abilities(e: Enemy, d: Dictionary, dt: float) -> void:
 				e.attacking = 0.35
 				e.facing = 1 if best.pos.x >= e.pos.x else -1
 				var s := Shot.new()
+				s.src = _src
 				s.kind = "sling"
 				s.from = e.pos + Vector2(e.facing * 8.0, -26)
 				s.pos = s.from
@@ -1086,6 +1181,7 @@ func _step_abilities(e: Enemy, d: Dictionary, dt: float) -> void:
 				e.attacking = 0.9
 				e.facing = 1 if tgt.pos.x >= e.pos.x else -1
 				var s := Shot.new()
+				s.src = _src
 				s.kind = "giant_rock"
 				s.from = e.pos + Vector2(e.facing * 14.0, -84)
 				s.pos = s.from
@@ -1142,9 +1238,17 @@ func _step_status(e: Enemy, dt: float) -> void:
 		dot += e.bleed_dps
 	if dot > 0.0:
 		e.hp -= dot * dt
+		if e.burn_t > 0.0:
+			_stat_for(e.burn_src, "burn", e.burn_dps * dt)
+		if e.poison_t > 0.0:
+			_stat_for(e.poison_src, "poison", e.poison_dps * dt)
+		if e.bleed_t > 0.0:
+			_stat_for(e.bleed_src, "bleed", e.bleed_dps * dt)
 		_dot_number(e, dot * dt, "burn" if e.burn_t > 0.0 else ("poison" if e.poison_t > 0.0 else "bleed"))
 		if e.hp <= 0.0:
+			_src = e.burn_src if e.burn_t > 0.0 else (e.poison_src if e.poison_t > 0.0 else e.bleed_src)
 			_kill(e, true)
+			_src = null
 	elif e.dot_acc > 0.0:
 		e.dot_tick += dt
 		if e.dot_tick >= DOT_SHOW:
@@ -1163,10 +1267,10 @@ func _dot_number(e: Enemy, amount: float, kind: String) -> void:
 
 
 func _flush_dot(e: Enemy) -> void:
-	var n := int(round(e.dot_acc))
+	var n := int(round(e.dot_acc * SHOW))
 	if n > 0:
 		_ev({"t": "dmg", "p": e.pos, "a": n, "c": e.dot_kind, "id": e.id, "fly": e.flying, "dot": true})
-		e.dot_acc -= n
+		e.dot_acc -= n / SHOW
 	e.dot_tick = 0.0
 
 
@@ -1177,18 +1281,23 @@ func _apply_status(e: Enemy, fx: Dictionary) -> void:
 	if fx.has("burn"):
 		e.burn_dps = maxf(e.burn_dps if e.burn_t > 0.0 else 0.0, float(fx["burn"][0]))
 		e.burn_t = float(fx["burn"][1])
+		e.burn_src = _src
 	if fx.has("slow"):
 		e.slow_k = float(fx["slow"][0]) * (0.6 if e.boss else 1.0)
 		e.slow_t = float(fx["slow"][1])
+		_stat_unique("slowed", e.id)
 	if fx.has("poison"):
 		e.poison_dps = float(fx["poison"][0])
 		e.poison_t = float(fx["poison"][1])
 		e.shred = float(fx["poison"][2])
+		e.poison_src = _src
 	if fx.has("stun") and not e.flying:
 		e.stun_t = maxf(e.stun_t, float(fx["stun"]) * (0.35 if e.boss else 1.0))
+		_stat_unique("stunned", e.id)
 	if fx.has("bleed") and e.def.get("mat", "flesh") != "armor":
 		e.bleed_dps = float(fx["bleed"][0])
 		e.bleed_t = float(fx["bleed"][1])
+		e.bleed_src = _src
 
 
 func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
@@ -1206,10 +1315,15 @@ func _hit_unit(u: Unit, dmg: float, attacker: Enemy = null) -> void:
 		if dmg <= 0.0:
 			return
 	if attacker != null and u.tower != null and u.tower.level >= 3 and u.tower.bd.has("reflect"):
+		_src = u.tower
 		_damage(attacker, dmg * float(u.tower.bd["reflect"]), "true", (attacker.pos - u.pos).normalized(), "thorns")
+		_src = null
 	u.hp -= dmg * (1.0 - u.armor)
 	if u == hero:
 		hero_power(dmg * 0.5)
+		hero_stats["taken"] = float(hero_stats.get("taken", 0.0)) + dmg * (1.0 - u.armor)
+	elif u.tower != null:
+		_stat_for(u.tower, "taken", dmg * (1.0 - u.armor))
 	if u.hp <= 0.0:
 		u.alive = false
 		_release_target(u)
@@ -1308,7 +1422,9 @@ func _use_hero_skill(id: String, sk: Dictionary, ri: int, engaged: bool) -> bool
 				return false
 			for u in units:
 				if u.alive and u.pos.distance_to(h.pos) <= float(sk["r"]):
+					var hb := u.hp
 					u.hp = minf(u.max_hp, u.hp + float(sk["heal"][ri]))
+					hero_stats["healed"] = float(hero_stats.get("healed", 0.0)) + u.hp - hb
 					u.buff_t = float(sk["t"])
 					u.buff_k = float(sk["buff"][ri])
 			_ev({"t": "fx", "n": "warcry", "p": h.pos, "r": float(sk["r"])})
@@ -1397,7 +1513,9 @@ func _use_hero_skill(id: String, sk: Dictionary, ri: int, engaged: bool) -> bool
 			for u in units:
 				if u.alive and u.pos.distance_to(h.pos) <= float(sk["r"]):
 					var before := u.hp
+					var hb := u.hp
 					u.hp = minf(u.max_hp, u.hp + float(sk["heal"][ri]))
+					hero_stats["healed"] = float(hero_stats.get("healed", 0.0)) + u.hp - hb
 					u.buff_t = float(sk["t"])
 					u.buff_k = float(sk["buff"])
 					_give_xp((u.hp - before) * 0.6 * float(defs["rules"]["hero_xp_rate"]))
@@ -1449,6 +1567,7 @@ func _hero_volley(c: Vector2, n: int, dmg: float, r: float) -> void:
 			inside.append(e)
 	for i in n:
 		var s := Shot.new()
+		s.src = _src
 		s.kind = "rain"
 		s.hero = true
 		s.delay = float(i) / n * 0.7
@@ -1487,6 +1606,7 @@ func _hero_target() -> Enemy:
 
 func _hero_shot(e: Enemy, kind: String, dmg: float, dtype: String) -> Shot:
 	var s := Shot.new()
+	s.src = _src
 	s.kind = kind
 	s.hero = true
 	s.dtype = dtype
@@ -1523,12 +1643,13 @@ func _step_ranged_hero(u: Unit, dt: float) -> void:
 			var amt := float(hl["amt"]) + float(hl["grow"]) * (hero_level - 1)
 			var before := best.hp
 			best.hp = minf(best.max_hp, best.hp + amt)
+			hero_stats["healed"] = float(hero_stats.get("healed", 0.0)) + best.hp - before
 			_give_xp((best.hp - before) * 0.6 * float(defs["rules"]["hero_xp_rate"]))
 			hero_power(best.hp - before)
 			u.attacking = 0.3
 			u.facing = 1 if best.pos.x >= u.pos.x else -1
 			_ev({"t": "heal_beam", "from": u.pos + Vector2(u.facing * 10.0, -40), "to": best.pos + Vector2(0, -18),
-					"p": best.pos, "a": int(round(best.hp - before))})
+					"p": best.pos, "a": int(round((best.hp - before) * SHOW))})
 			if rng.randf() < 0.5:
 				_ev({"t": "sfx", "n": "heal", "p": best.pos})
 			u.atk_cd = maxf(u.atk_cd, 0.4)
@@ -1619,6 +1740,7 @@ func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
 		return
 	var bd := branch_def(u.tower) if u.tower != null else {}
 	_hero_dmg = u.kind == "hero"
+	_src = u.tower
 	if _hero_dmg:
 		_ev({"t": "slash", "p": u.pos, "f": u.facing, "to": _aim_pos(e)})
 	var dealt := _damage(e, amt, "phys", dir, "melee")
@@ -1631,6 +1753,7 @@ func _unit_strike(u: Unit, e: Enemy, dir: Vector2) -> void:
 				if o != e and _hittable(o) and not o.flying and o.pos.distance_to(u.pos) < 46.0:
 					_damage(o, amt, "phys", (o.pos - u.pos).normalized(), "melee")
 					_apply_status(o, bd)
+	_src = null
 	if u.kind == "hero":
 		_hero_hit_xp(e, dealt)
 
@@ -1666,30 +1789,36 @@ func _find_melee_target(u: Unit) -> Enemy:
 
 func _step_towers(dt: float) -> void:
 	for t in towers:
-		t.shot_t = maxf(0.0, t.shot_t - dt)
-		if t.stun_t > 0.0:
-			t.stun_t -= dt
-			t.has_target = false
-			continue
-		if t.level >= 3:
-			_step_specials(t, dt)
-		if t.kind == "barracks":
-			continue
-		var td: Dictionary = defs["towers"][t.kind]
-		if t.kind == "archer":
-			_step_archers(t, td, dt)
-			continue
-		t.cd -= dt
-		if t.cd > 0.35:
-			continue
-		var e := _find_tower_target(t, tower_range(t), td["air"])
-		t.has_target = e != null
-		if e == null:
-			continue
-		t.aim = (e.pos - t.pos).normalized()
-		if t.cd > 0.0:
-			continue
-		_fire(t, e, td)
+		_src = t
+		_step_tower(t, dt)
+	_src = null
+
+
+func _step_tower(t: Tower, dt: float) -> void:
+	t.shot_t = maxf(0.0, t.shot_t - dt)
+	if t.stun_t > 0.0:
+		t.stun_t -= dt
+		t.has_target = false
+		return
+	if t.level >= 3:
+		_step_specials(t, dt)
+	if t.kind == "barracks":
+		return
+	var td: Dictionary = defs["towers"][t.kind]
+	if t.kind == "archer":
+		_step_archers(t, td, dt)
+		return
+	t.cd -= dt
+	if t.cd > 0.35:
+		return
+	var e := _find_tower_target(t, tower_range(t), td["air"])
+	t.has_target = e != null
+	if e == null:
+		return
+	t.aim = (e.pos - t.pos).normalized()
+	if t.cd > 0.0:
+		return
+	_fire(t, e, td)
 
 
 ## Each archer on the roof keeps its own rhythm (staggered) and, when several
@@ -1730,6 +1859,7 @@ func _fire_arrow(t: Tower, e: Enemy, td: Dictionary, i: int, n: int) -> void:
 	var bd := branch_def(t)
 	var dr: Array = tval(t, "dmg")
 	var s := Shot.new()
+	s.src = _src
 	s.kind = bd.get("proj", "arrow")
 	s.dtype = td["dtype"]
 	s.fx = bd
@@ -1753,6 +1883,7 @@ func _fire(t: Tower, e: Enemy, td: Dictionary) -> void:
 	match t.kind:
 		"mage":
 			var s := Shot.new()
+			s.src = _src
 			s.kind = bd.get("proj", "bolt")
 			s.dtype = td["dtype"]
 			s.fx = bd
@@ -1782,6 +1913,7 @@ func _fire(t: Tower, e: Enemy, td: Dictionary) -> void:
 			var dir := paths[e.path].dir_at(e.dist)
 			for i in n:
 				var s := Shot.new()
+				s.src = _src
 				s.kind = bd.get("proj", "stone")
 				s.dtype = td["dtype"]
 				s.fx = bd
@@ -1831,6 +1963,7 @@ func _step_specials(t: Tower, dt: float) -> void:
 				for i in n:
 					var e: Enemy = tg[i % tg.size()]
 					var s := Shot.new()
+					s.src = _src
 					s.kind = bd.get("proj", "arrow")
 					s.dtype = "phys"
 					s.fx = bd
@@ -1878,6 +2011,7 @@ func _step_specials(t: Tower, dt: float) -> void:
 				for i in n:
 					var e: Enemy = tg[i % tg.size()]
 					var s := Shot.new()
+					s.src = _src
 					s.kind = sp["proj"]
 					s.dtype = "blast"
 					s.fx = bd
@@ -1905,7 +2039,9 @@ func _chain_lightning(t: Tower, first: Enemy, dmg: float, bd: Dictionary) -> voi
 			break
 		hit.append(cur)
 		pts.append(_aim_pos(cur) + Vector2(0, -14))
-		_damage(cur, amount, "magic", (cur.pos - pts[pts.size() - 2]).normalized(), "storm")
+		var got := _damage(cur, amount, "magic", (cur.pos - pts[pts.size() - 2]).normalized(), "storm")
+		if i > 0:
+			_stat("chain", got)
 		_ev({"t": "hit", "n": "storm", "p": pts[pts.size() - 1], "m": cur.def.get("mat", "flesh")})
 		amount *= float(ch[1])
 		var nxt: Enemy = null
@@ -1988,8 +2124,10 @@ func _step_shots(dt: float) -> void:
 			s.angle = (s.pos - prev).angle()
 		if k >= 1.0:
 			_hero_dmg = s.hero
+			_src = s.src
 			_impact(s)
 			_hero_dmg = false
+			_src = null
 			s.dur = -1.0   # mark done
 	for z in zones:
 		z.t -= dt
@@ -1997,6 +2135,7 @@ func _step_shots(dt: float) -> void:
 			if _hittable(e) and not e.flying and e.pos.distance_to(z.pos) <= z.r:
 				e.hp -= z.dps * dt
 				e.last_hit = time
+				_stat_for(z.src, "zone", z.dps * dt)
 				_dot_number(e, z.dps * dt, "burn" if z.kind == "fire" else "poison")
 				if z.kind == "fire":
 					e.burn_t = maxf(e.burn_t, 0.4)
@@ -2005,7 +2144,9 @@ func _step_shots(dt: float) -> void:
 					e.shred = maxf(e.shred, 0.2)
 					e.poison_t = maxf(e.poison_t, 0.4)
 				if e.hp <= 0.0:
+					_src = z.src
 					_kill(e, true)
+					_src = null
 
 
 func _impact(s: Shot) -> void:
@@ -2055,6 +2196,7 @@ func _impact(s: Shot) -> void:
 				z.t = float(s.fx["zone"][1])
 				z.max_t = z.t
 				z.r = float(s.fx["zone"][2])
+				z.src = _src
 				zones.append(z)
 		"rain", "fire_rain":
 			var fire := s.kind == "fire_rain"
@@ -2091,12 +2233,20 @@ func _damage(e: Enemy, amount: float, dtype: String, dir := Vector2.ZERO, tint :
 		"blast": red = float(e.def["armor"]) * 0.5
 		"magic": red = float(e.def["mres"])
 	red = maxf(0.0, red - e.shred)
+	# critical hits: any tower, soldier or the commander, never thorns or spells
+	var crit := false
+	if (_src != null or _hero_dmg) and tint != "thorns" and amount > 0.0 and rng.randf() < crit_chance():
+		crit = true
+		amount *= crit_mul()
 	var dealt := amount * (1.0 - red)
 	e.hp -= dealt
 	e.last_hit = time
+	_stat("dmg", dealt)
+	if crit:
+		_stat("crit", 1.0)
 	# floating number: the damage that actually landed, coloured by its source
-	_ev({"t": "dmg", "p": e.pos, "a": maxi(1, int(round(dealt))), "c": tint if tint != "" else dtype,
-			"id": e.id, "fly": e.flying, "big": dealt >= 40.0 or dealt >= e.max_hp * 0.25, "hero": _hero_dmg})
+	_ev({"t": "dmg", "p": e.pos, "a": maxi(1, int(round(dealt * SHOW))), "c": tint if tint != "" else dtype,
+			"id": e.id, "fly": e.flying, "big": crit or dealt >= 40.0 or dealt >= e.max_hp * 0.25, "hero": _hero_dmg, "crit": crit})
 	e.hit_flash = 0.12
 	e.hit_dir = dir
 	if e.hp <= 0.0:
@@ -2115,6 +2265,7 @@ func _kill(e: Enemy, reward: bool) -> void:
 		var g := int(e.def["gold"])
 		gold += g
 		kills += 1
+		_stat("kills", 1.0)
 		_ev({"t": "gold", "a": g, "p": e.pos})
 		if e.def.has("split"):
 			var sp: Array = e.def["split"]
@@ -2220,6 +2371,52 @@ func _sync_soldiers(t: Tower, keep_hp_ratio := false) -> void:
 func _slot_pos(c: Vector2, slot: int) -> Vector2:
 	var offs := [Vector2(0, -12), Vector2(-15, 8), Vector2(15, 8), Vector2(-26, -6), Vector2(26, -6)]
 	return c + offs[slot % offs.size()]
+
+
+# ---------------------------------------------------------------- battle record
+
+func crit_chance() -> float:
+	return CRIT_CHANCE + (0.05 if has_mod("crit_chance") else 0.0) + (0.05 if has_mod("crit_master") else 0.0)
+
+
+func crit_mul() -> float:
+	return CRIT_MUL + (0.5 if has_mod("crit_dmg") else 0.0) + (0.25 if has_mod("crit_master") else 0.0)
+
+
+## Adds to the record of whoever is attacking right now (a tower or the commander).
+func _stat(key: String, amount: float) -> void:
+	if _hero_dmg:
+		hero_stats[key] = float(hero_stats.get(key, 0.0)) + amount
+	elif _src != null:
+		_src.stats[key] = float(_src.stats.get(key, 0.0)) + amount
+
+
+func _stat_for(t: Tower, key: String, amount: float) -> void:
+	if t != null:
+		t.stats[key] = float(t.stats.get(key, 0.0)) + amount
+
+
+## Counts each enemy once ("slowed", "stunned"), however often it is hit.
+func _stat_unique(key: String, id: int) -> void:
+	var st: Dictionary = hero_stats if _hero_dmg else (_src.stats if _src != null else {})
+	if not st.has(key):
+		st[key] = {}
+	(st[key] as Dictionary)[id] = true
+
+
+## A tower's (or with null, the commander's) record for display: numbers
+## already in shown units, unique counts as counts.
+func stats_of(t: Tower) -> Dictionary:
+	var st: Dictionary = hero_stats if t == null else t.stats
+	var out := {}
+	for k in st:
+		if st[k] is Dictionary:
+			out[k] = (st[k] as Dictionary).size()
+		elif k == "kills" or k == "crit":
+			out[k] = int(st[k])
+		else:
+			out[k] = int(round(float(st[k]) * SHOW))
+	return out
 
 
 func _ev(e: Dictionary) -> void:

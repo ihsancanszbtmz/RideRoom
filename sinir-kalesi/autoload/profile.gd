@@ -244,16 +244,29 @@ func free_stars() -> int:
 	return total_stars() - spent_stars()
 
 
-## Tiers are bought in order: the second needs the first, the third the second.
+## Any tier can be bought in any order once the campaign has reached the
+## level that opens it and enough stars are free.
 func can_buy_upgrade(id: String) -> bool:
 	var tiers := upgrade_tiers()
 	if owned.get(id, false) or not tiers.has(id) or free_stars() < int(tiers[id]["cost"]):
 		return false
-	var i: int = tiers[id]["i"]
-	if i > 0:
-		var prev: String = GameData.defs()["upgrades"][tiers[id]["line"]]["tiers"][i - 1]["id"]
-		return owned.get(prev, false)
-	return true
+	return Battle.upgrade_need(GameData.defs(), tiers[id]["line"], tiers[id]["i"]) <= reached_level()
+
+
+## Is there a star upgrade the player could buy right now?
+func any_upgrade_buyable() -> bool:
+	for id in upgrade_tiers():
+		if can_buy_upgrade(id):
+			return true
+	return false
+
+
+## The furthest level the campaign has opened.
+func reached_level() -> int:
+	var n := 1
+	while n < GameData.LEVEL_COUNT and level_unlocked(n + 1):
+		n += 1
+	return n
 
 
 func buy_upgrade(id: String) -> bool:

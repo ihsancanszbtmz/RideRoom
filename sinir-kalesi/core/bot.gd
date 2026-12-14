@@ -23,8 +23,11 @@ func _init(battle: Battle, p_use_abilities := true) -> void:
 					cover += 1
 		scored.append([cover, i])
 	scored.sort_custom(func(x, y): return x[0] > y[0])
+	var usable: Array = kinds.filter(func(k): return b.tower_allowed(k))
+	if usable.is_empty():
+		usable = ["barracks"]
 	for k in scored.size():
-		order.append([scored[k][1], kinds[k % kinds.size()]])
+		order.append([scored[k][1], usable[k % usable.size()]])
 
 
 func update(dt: float) -> void:
@@ -79,9 +82,11 @@ func _branch_for(t: Battle.Tower) -> String:
 
 func _next_cost(t: Battle.Tower) -> int:
 	if t.level < 2:
-		return b.upgrade_cost(t)
+		return b.upgrade_cost(t) if t.level < b.level_cap(t.kind) else -1
 	if t.level == 2:
-		return b.evolve_cost(t.kind, _branch_for(t))
+		return b.evolve_cost(t.kind, _branch_for(t)) if b.evolve_allowed() else -1
+	if not b.skills_allowed():
+		return -1
 	var i := _skill_for(t)
 	return -1 if i < 0 else b.skill_cost(t, i)
 
@@ -119,17 +124,19 @@ static func play(level_n: int, abilities := true, mods := {}, seed_value := 7, m
 
 ## Star upgrades a typical player would own after earning `stars` (priority order,
 ## tiers bought in sequence). Used by balance tests to model campaign progress.
-const CAMPAIGN_PICKS := ["archer_dmg", "barracks_hp", "mage_dmg", "rain_more", "fort_gold", "catapult_splash",
+const CAMPAIGN_PICKS := ["archer_dmg", "barracks_hp", "mage_dmg", "rain_more", "fort_gold", "crit_chance", "catapult_splash",
 		"reinf_mail", "archer_rate", "barracks_dmg", "mage_rate", "rain_cd", "fort_cd", "catapult_dmg",
-		"reinf_three", "archer_range", "barracks_respawn", "rain_heavy", "fort_hero"]
+		"reinf_three", "crit_dmg", "archer_range", "barracks_respawn", "rain_heavy", "fort_hero", "crit_master"]
 
 
-static func campaign_mods(stars: int) -> Dictionary:
+static func campaign_mods(stars: int, reached := 99) -> Dictionary:
 	var defs := GameData.defs()
 	var cost := {}
-	for line in defs["upgrades"].values():
-		for tier in line["tiers"]:
-			cost[tier["id"]] = int(tier["cost"])
+	for line in defs["upgrades"]:
+		var tiers: Array = defs["upgrades"][line]["tiers"]
+		for i in tiers.size():
+			if Battle.upgrade_need(defs, line, i) <= reached:
+				cost[tiers[i]["id"]] = int(tiers[i]["cost"])
 	var owned := {}
 	var left := stars
 	for id in CAMPAIGN_PICKS:
@@ -148,10 +155,10 @@ static func campaign(last: int, seed_value := 7, opts := {}) -> Array:
 	for n in range(1, last + 1):
 		var o: Dictionary = opts.duplicate()
 		o["hero_xp"] = xp
-		var b := play(n, true, campaign_mods(stars), seed_value + n, 1800.0, o)
+		var b := play(n, true, campaign_mods(stars, n), seed_value + n, 1800.0, o)
 		var s := b.stars()
 		out.append({"level": n, "won": b.state == Battle.State.WON, "lives": b.lives, "stars": s,
-				"wave": b.wave, "waves": b.total_waves(), "hero_level": b.hero_level, "stars_in": stars})
+				"wave": b.wave, "waves": b.total_waves(), "hero_level": b.hero_level, "stars_in": stars, "gold": b.gold})
 		stars += maxi(s, 2)     # a player replays a lost level until it is won
 		xp += b.xp_gained
 	return out

@@ -11,18 +11,35 @@ Godot 4.7 ile yapılmış, özgün bir 2D kule savunması (mobil, yatay ekran).
   Bilge Kerem (büyücü; Zincir Yıldırım, Buz Halkası), Şifacı Elif (yakındaki yaralı dostu iyileştirir, yoksa saldırır; Şifa Halkası, Diriliş).
   Hilal 2., Kerem 4., Elif 6. bölüm kazanılınca katılır. Ana menüde **Komutanlar** ekranı: portre, seviye çubuğu, yetenekler, seçim ve reklamla eğitim (+600 deneyim).
 - Komutan yetenekleri güçle dolar: verdiği hasarın %35'i (iyileştirdiği can ve aldığı hasarın yarısı da sayılır) her yeteneğin kendi sayacına eklenir. 1. yetenek 100, 2. yetenek 150 güç ister. Komutanın üstündeki çubuk hazır olmaya en yakın yeteneği gösterir (solda simgesi); dolunca kırmızı parlar ve yanıp söner.
-- Komutan gücü III. seviye bir kuleye denk tutulur: Hilal bir vuruşta 15-24 (III. seviye okçu kulesi: 3 okçu × 5-8), İhsan 18-32, Kerem 38-66 büyü, Elif 20-36 kutsal hasar; her seviye biraz daha ekler. Komutanın okunun/büyüsünün izi ve kılıç savuruşunun parlayan yayı kule saldırılarından ayrı görünür, hasar sayıları daha büyük yazılır.
+- Komutan gücü III. seviye bir kuleye denk tutulur: Hilal bir vuruşta 140-220 (III. seviye okçu kulesi: 3 okçu × 50-80; 1,45 sn'de bir), İhsan 180-320 (can 4.000), Kerem 300-530 büyü (2,5 sn'de bir), Elif 170-310 kutsal hasar; menzilli komutanlar ölmediği için daha seyrek vurur, böylece dört komutan da toplam hasarın aşağı yukarı %15-25'ini verir (`tools/diag_share.gd`); her seviye biraz daha ekler. Komutanın okunun/büyüsünün izi ve kılıç savuruşunun parlayan yayı kule saldırılarından ayrı görünür, hasar sayıları daha büyük yazılır.
 - Düşman yetenekleri: kaçınma, yenilenme, ikiye/üçe bölünme, yer altından geçme, iskelet diriltme, sapanla askere ateş, öfkelenme, kuleyi kaya ile susturma, ışınlanma, savaş narası.
 - Modlar: zorluk (Acemi / Asker / Usta), Kahramanlık (3★ alınan bölümde; tek can, son 6 dalga, +1 yıldız). Yeni düşmanla ilk karşılaşmada oyun durur ve bilgi kartı çıkar (resmi, zayıf yönü kalın yazılı); düşmana dokununca bilgisi çıkar. İlk bölümde 6 adımlık eğitim.
 - III. seviyedeki her kule iki uzmanlaşmadan birine evrilir (`data/defs.json` → `branches`):
   Okçu → Alev / Ayaz, Kışla → Demir Muhafız / Pala Ustası, Büyücü → Yıldırım / Zehir Simyacısı, Mancınık → Neft / Gürz.
+- Bölüm zorluğu (`hp` çarpanı) `tools/tune_levels.gd` ile yapay oyuncuya göre ayarlanır, `tools/diag_heroes.gd --hero=ID --seed=N` her komutanla seferi kilitlerle baştan oynar.
 - Kule seviyesi sayıyı artırır, hasarı az artırır: okçu 1-2-3 okçu, kışla 3-4-5 asker, mancınık atış başına 1-2-3 gülle.
 - Komutan seçiliyken dokunulan her yere gider (kule ya da inşa alanı olsa bile), hedefte mor bayrak çıkar. Kışla toplanma yeri menzil dışına verilirse menzildeki en yakın yol noktasına düzeltilir (mavi bayrak). Bayraklar birlik varınca kalkar.
 - Harita iki parmakla yakınlaştırılır, tek parmakla kaydırılır (fareyle: tekerlek + sürükle).
 - Reklamlı güçler (isteğe bağlı): **Güçlendir** — sıradaki Ok Yağmuru alevli yağar ya da sıradaki Destek 4 asker getirir (hangisi önce kullanılırsa; diğeri için yeni reklam). **Buz Nefesi** — bütün düşmanlar birkaç saniye donar, kuleler vurmaya devam eder.
 - Kule halkası: boş alanda sol üstte kırmızı X menüyü kapatır; bir seçim onay bekliyorken (yeşil tik) yanındaki kırmızı X seçimi geri alır.
 - Boşta yıldız varken savaşa başlanırsa uyarı çıkar (Yıldızları Harca / Yine de Başla); Kule Geliştirmeleri düğmesi boşta yıldız varken parlar.
-- Kule geliştirmeleri: 7 dal (4 kule, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★), sırayla açılır, her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
+- Kule geliştirmeleri: 8 dal (4 kule, Keskin Göz, kale, Ok Yağmuru, Destek) × 3 kademe (1★, 2★, 3★). Kademeler sefer ilerledikçe açılır (1. kademe kulesi/büyüsü gelince, 2. kademe 4. bölümde, 3. kademe 7. bölümde) ve **istenen sırayla** alınır; her bölümde geçerlidir; "Sıfırla" yıldızları geri verir.
+- Bölüm bölüm açılanlar (`data/defs.json` → `rules.unlocks`; seferde geçerli, Kahramanlık ve testlerde de):
+
+  | Bölüm | Kışla | Okçu | Mancınık | Büyücü | Diğer |
+  |---|---|---|---|---|---|
+  | 1 | I | – | – | – | Destek |
+  | 2 | II | I | – | – | Ok Yağmuru |
+  | 3 | III | II | I | – | |
+  | 4 | III | III | II | I | zırhlı mızrakçılar gelir |
+  | 5 | III | III | III | II | uzmanlaşma |
+  | 6 | III | III | III | III | |
+  | 7+ | III | III | III | III | uzman yetenekleri |
+
+  Düşmanlar açık kulelere uyar: uçanlar okçu gelince (2. bölüm), ağır zırhlılar büyücü gelince (4. bölüm) gelir (`tests/test_unlocks.gd`). Kilitli düğmede kaçıncı bölümde açılacağı yazar; yeni şey açan bölümün başında bilgi kartı çıkar.
+- Can ve hasar sayıları ekranda 10 katı gösterilir (`Battle.SHOW`): okçu 40-60 vurur, haydudun canı 340. Oranlar ve denge aynıdır.
+- Kritik vuruş: her kule, asker ve komutan %10 ihtimalle ×2 vurur; büyük, kırmızı, ünlemli sayı ve kısa kırmızı parlama. Keskin Göz dalı: şans %15, kritik hasarı ×2,5, ustalıkta +%5 / +×0,25. Büyüler ve diken hasarı kritik atmaz.
+- Savaş kaydı: her kule (ve komutan) verdiği hasarı, öldürmeyi, kritiği, yakma / zehir / kanama / yanan zemin hasarını, sekme hasarını, yavaşlattığı ve sersemlettiği düşman sayısını (her düşman bir kez sayılır), kışlanın askerlerinin aldığı hasarı tutar. Kuleye dokununca bilgi kutusunda canlı görünür; duraklatma ve sonuç ekranındaki **Savaş Raporu** hepsini tablo olarak gösterir (`tests/test_record.gd`).
 - Durum etkileri: yanma, yavaşlama, zehir (zırh aşındırır), kanama, sersemletme, yanan zemin.
 - Her vuruşun gerçek hasarı düşmanın üstünde, kaynağının renginde sayı olarak çıkar; süreli hasar yarım saniyede bir toplanır, yoğun ateşte bir düşmandaki sayılar birleşir.
 - Tüm görseller tek atlas'tan çizilir (kare başına ~30-35 çizim çağrısı). Parçacık, iz, çarpma, ölüm ve inşa animasyonları `render/battle_view.gd` içinde; FPS 45'in altına inerse efekt yoğunluğu otomatik yarıya iner.

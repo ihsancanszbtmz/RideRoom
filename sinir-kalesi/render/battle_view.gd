@@ -18,6 +18,7 @@ const MAX_CORPSES := 12
 const MAX_DMG := 48
 const DMG_PER_ENEMY := 3
 const DMG_TIME := 0.85
+const CRIT_COLOR := Color(1.0, 0.1, 0.12)
 const DMG_COLORS := {"phys": Color(1.0, 0.95, 0.84), "melee": Color(0.93, 0.88, 0.78),
 	"magic": Color(0.86, 0.62, 1.0), "storm": Color(0.62, 0.86, 1.0), "fire": Color(1.0, 0.62, 0.2),
 	"burn": Color(1.0, 0.48, 0.14), "frost": Color(0.62, 0.9, 1.0), "poison": Color(0.62, 1.0, 0.34),
@@ -317,6 +318,10 @@ func _on_dmg(e: Dictionary) -> void:
 	var kind: String = e["c"]
 	var amount := int(e["a"])
 	var col: Color = DMG_COLORS.get(kind, DMG_COLORS["phys"])
+	var crit: bool = e.get("crit", false)
+	if crit:
+		_on_crit(e, amount)
+		return
 	var live := 0
 	var merge: Array = []
 	for d in _dmgs:
@@ -328,7 +333,7 @@ func _on_dmg(e: Dictionary) -> void:
 		merge[6] += amount
 		merge[0] = str(merge[6])
 		merge[8] = 0.0   # re-pop; its age keeps running, so it still fades on time
-		merge[4] = mini(26, maxi(merge[4], 23 if merge[6] >= 40 else 18))
+		merge[4] = mini(26, maxi(merge[4], 23 if merge[6] >= 400 else 18))
 		return
 	var slot := 0
 	var last: Array = _dmg_slot.get(id, [-9.0, 0])
@@ -347,6 +352,22 @@ func _on_dmg(e: Dictionary) -> void:
 	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
 	if _dmgs.size() > cap:
 		_dmgs.remove_at(0)
+
+
+## A critical hit: a large red number with a bang, never merged with others,
+## and a short red flash on the enemy.
+func _on_crit(e: Dictionary, amount: int) -> void:
+	var top := -92.0 if e.get("fly", false) else -78.0   # above the ordinary numbers
+	var p: Vector2 = e["p"] + Vector2(randf_range(-10, 10), top)
+	var size := 33 if e.get("hero", false) else 30
+	_dmgs.append(["%d!" % amount, p, 0.0, CRIT_COLOR, size, randf_range(-4, 4), amount, -1, 0.0])
+	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
+	if _dmgs.size() > cap:
+		_dmgs.remove_at(0)
+	var at: Vector2 = e["p"] + Vector2(0, -22 if not e.get("fly", false) else -40)
+	_part("glow", at, Vector2.ZERO, 0.22, 0.6, 1.1, Color(1.0, 0.2, 0.1, 0.8), 0.0, 0.0, true)
+	if quality >= 1.0:
+		_burst("p_glint", at, 6, 120.0, 0.3, 0.9, 0.2, Color(1.0, 0.35, 0.2), 0.0, 0.0, 10.0)
 
 
 func _branch_color(b: String) -> Color:
@@ -795,6 +816,8 @@ func _draw_all() -> void:
 		var k: float = d[2] / DMG_TIME
 		var rise := 1.0 - pow(1.0 - minf(k * 1.6, 1.0), 3.0)
 		var fs: int = d[4] + (5 if d[8] < 0.08 else 0)   # brief pop when the number appears or grows
+		if d[3] == CRIT_COLOR and d[2] < 0.12:
+			fs += 10 - int(d[2] * 60.0)               # a crit slams in large, then settles
 		var a4 := clampf((1.0 - k) / 0.35, 0.0, 1.0)
 		_texts.append([fs, d[1] + Vector2(d[5] * k - 40.0, -30.0 * rise), d[0], d[3], a4, 80])
 	for p in _pops:

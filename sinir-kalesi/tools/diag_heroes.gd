@@ -16,9 +16,17 @@ func _initialize() -> void:
 		var sk: Dictionary = hd["skills"][sid]
 		if sk.has("dmg"):
 			sk["dmg"] = sk["dmg"].map(func(x): return float(x) * k)
-	var res := BattleBot.campaign(GameData.LEVEL_COUNT, 11, {"hero": id})
+	var last := GameData.LEVEL_COUNT
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--last="):
+			last = int(a.get_slice("=", 1))
+	var seed := 11
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			seed = int(a.get_slice("=", 1))
+	var res := BattleBot.campaign(last, seed, {"hero": id, "gated": not OS.get_cmdline_user_args().has("--free")})
 	var line := "%s k=%.2f:" % [id, k]
 	for r in res:
-		line += " %d:%s/%d(L%d)" % [r["level"], "W" if r["won"] else "x", r["lives"], r["hero_level"]]
+		line += " %d:%s/%d(L%d,%dg)" % [r["level"], "W" if r["won"] else "x", r["lives"], r["hero_level"], r["gold"]]
 	print(line)
 	quit()

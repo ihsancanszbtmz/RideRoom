@@ -107,7 +107,7 @@ func show_menu() -> void:
 	var ubm := _button(bb, "Kule Geliştirmeleri" + ("  (%d★ boşta)" % Profile.free_stars() if Profile.free_stars() > 0 else ""),
 			func(): show_upgrades(show_menu), 420)
 	ubm.name = "UpgradesBtn"
-	_attention(ubm, Profile.free_stars() > 0)
+	_attention(ubm, Profile.any_upgrade_buyable())
 	_button(bb, "Ayarlar", show_settings, 420)
 	for b in bb.get_children():
 		(b as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -444,7 +444,7 @@ func show_campaign() -> void:
 	bottom.offset_bottom = -12
 	root.add_child(bottom)
 	var ub := _button(bottom, "Kule Geliştirmeleri  (%d★ boşta)" % Profile.free_stars(), func(): show_upgrades(show_campaign), 420)
-	_attention(ub, Profile.free_stars() > 0)
+	_attention(ub, Profile.any_upgrade_buyable())
 	var tmp := Battle.new(GameData.defs(), GameData.level(1), {}, 1, {"hero_xp": Profile.hero_xp, "hero": Profile.hero})
 	_button(bottom, "%s  ·  %d. seviye" % [tmp.hd["name"], tmp.hero_level], func(): show_heroes(Profile.hero, show_campaign), 360)
 	var diff: Dictionary = GameData.defs()["rules"]["difficulty"]
@@ -556,6 +556,19 @@ func show_level(n: int) -> void:
 	info.add_child(l)
 	var l2 := UiTheme.label("%d dalga  ·  başlangıç %d altın  ·  20 can" % [(lv["waves"] as Array).size(), lv["start_gold"]], 20, UiTheme.MUTED)
 	info.add_child(l2)
+	var al := Battle.unlocks_for(defs, n)
+	var tn := []
+	for k in ["barracks", "archer", "catapult", "mage"]:
+		if (al["towers"] as Array).has(k):
+			tn.append("%s %s" % [defs["towers"][k]["name"], ["I", "II", "III"][int(al["caps"][k]) - 1]])
+	var extra := ""
+	if al["skills"]:
+		extra = "  (uzmanlaşma + yetenekler)"
+	elif al["evolve"]:
+		extra = "  (uzmanlaşma)"
+	var lt := UiTheme.rich("Kuleler: **%s**%s" % [", ".join(tn), extra], 20, 380.0)
+	lt.name = "LevelTowers"
+	info.add_child(lt)
 	var diff: Dictionary = defs["rules"]["difficulty"]
 	var l3 := UiTheme.label("Zorluk: %s (düşman canı ×%.2f)" % [diff[Profile.difficulty]["name"], diff[Profile.difficulty]["hp"]], 20, UiTheme.MUTED)
 	info.add_child(l3)
@@ -691,12 +704,12 @@ func show_heroes(id := "", back: Callable = Callable()) -> void:
 	var h := tmp.hero
 	var reach := "yakın dövüş" if String(hd["role"]) == "melee" else "menzil %d" % int(hd["range"])
 	var dtype: String = {"phys": "fiziksel", "magic": "büyü"}.get(String(hd.get("dtype", "phys")), "fiziksel")
-	v.add_child(UiTheme.rich("Can **%d**  ·  Hasar **%d-%d** (%s)  ·  Zırh **%%%d**  ·  %s" % [int(h.max_hp), h.dmg.x, h.dmg.y,
+	v.add_child(UiTheme.rich("Can **%d**  ·  Hasar **%d-%d** (%s)  ·  Zırh **%%%d**  ·  %s" % [int(h.max_hp * Battle.SHOW), int(h.dmg.x * Battle.SHOW), int(h.dmg.y * Battle.SHOW),
 			dtype, int(h.armor * 100), reach], 19, 470.0))
 	if hd.has("heal"):
 		var hl: Dictionary = hd["heal"]
 		v.add_child(UiTheme.rich("Yakındaki yaralı dosta her %.1f sn'de **%d can** basar; iyileştireceği kimse yoksa **saldırır**." % [
-				float(hl["every"]), int(float(hl["amt"]) + float(hl["grow"]) * (lv - 1))], 18, 470.0, UiTheme.MUTED))
+				float(hl["every"]), int((float(hl["amt"]) + float(hl["grow"]) * (lv - 1)) * Battle.SHOW)], 18, 470.0, UiTheme.MUTED))
 	for sid in hd["skills"]:
 		var sk: Dictionary = hd["skills"][sid]
 		var r := tmp.hero_skill_rank(sid)
@@ -810,7 +823,7 @@ func show_upgrades(back: Callable = Callable()) -> void:
 		var b := _up_back
 		_up_back = Callable()
 		b.call(), free)
-	var hint := UiTheme.outlined(UiTheme.label("Yıldızlarını kulelerine harca. Kademeler sırayla açılır (1★ → 2★ → 3★); her bölümde geçerli.", 20, UiTheme.TEXT), 5)
+	var hint := UiTheme.outlined(UiTheme.label("Yıldızlarını harca: kademeler bölüm ilerledikçe açılır, istediğin sırayla alınır; her bölümde geçerli.", 20, UiTheme.TEXT), 5)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	hint.offset_top = 84
 	hint.offset_bottom = 112
@@ -828,13 +841,13 @@ func show_upgrades(back: Callable = Callable()) -> void:
 	root.add_child(sc)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 4)
 	sc.add_child(v)
 	var ups: Dictionary = GameData.defs()["upgrades"]
 	for line in ups:
 		var u: Dictionary = ups[line]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 5))
+		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.08, 0.06, 0.92), UiTheme.BRONZE, 2, 6, 4))
 		p.mouse_filter = Control.MOUSE_FILTER_PASS
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
@@ -843,7 +856,7 @@ func show_upgrades(back: Callable = Callable()) -> void:
 		ic.texture = Atlas.ui(u.get("icon", "ic_star"))
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(46, 46)
+		ic.custom_minimum_size = Vector2(42, 42)
 		h.add_child(ic)
 		var nm := UiTheme.label(u["name"], 22, UiTheme.GOLD, UiTheme.bold_font())
 		nm.custom_minimum_size = Vector2(150, 0)
@@ -877,7 +890,7 @@ func _tier_card(tier: Dictionary) -> Control:
 	var id: String = tier["id"]
 	var have: bool = Profile.owned.get(id, false)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(250, 50)
+	b.custom_minimum_size = Vector2(250, 46)
 	b.clip_text = true
 	b.add_theme_font_size_override("font_size", 17)
 	b.add_theme_constant_override("line_spacing", -3)
@@ -886,8 +899,8 @@ func _tier_card(tier: Dictionary) -> Control:
 		var th := UiTheme.make_theme()
 		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 			var sb := (th.get_stylebox(st, "Button") as StyleBoxFlat).duplicate() as StyleBoxFlat
-			sb.content_margin_top = 4
-			sb.content_margin_bottom = 4
+			sb.content_margin_top = 3
+			sb.content_margin_bottom = 3
 			sb.content_margin_left = 10
 			sb.content_margin_right = 10
 			_card_styles[st] = sb
@@ -898,6 +911,13 @@ func _tier_card(tier: Dictionary) -> Control:
 		b.text = "✓ %s\n%s" % [tier["name"], tier["desc"]]
 		b.disabled = true
 		b.add_theme_color_override("font_disabled_color", Color("#9be07a"))
+	elif Battle.upgrade_need(GameData.defs(), String(Profile.upgrade_tiers()[id]["line"]), int(Profile.upgrade_tiers()[id]["i"])) > Profile.reached_level():
+		var need := Battle.upgrade_need(GameData.defs(), String(Profile.upgrade_tiers()[id]["line"]), int(Profile.upgrade_tiers()[id]["i"]))
+		b.text = "%s %s\n%d. bölümde açılır" % [stars, tier["name"], need]
+		b.icon = Atlas.ui("ic_lock")
+		b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width", 22)
+		b.disabled = true
 	else:
 		b.text = "%s %s\n%s" % [stars, tier["name"], tier["desc"]]
 		b.disabled = not Profile.can_buy_upgrade(id)

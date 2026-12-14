@@ -210,7 +210,7 @@ func test_damage_numbers_match_hp_loss() -> void:
 		if x["t"] == "dmg":
 			ev = x
 	t.check(not ev.is_empty(), "damage number event emitted")
-	t.eq(int(ev.get("a", -1)), int(round(before - e.hp)), "number shows the damage that landed")
+	t.eq(int(ev.get("a", -1)), int(round((before - e.hp) * Battle.SHOW)), "number shows the damage that landed (×10)")
 	t.eq(ev.get("c", ""), "storm", "number carries its source colour")
 	# damage over time is summed, not shown every frame
 	b.events.clear()
@@ -223,7 +223,7 @@ func test_damage_numbers_match_hp_loss() -> void:
 	var total := 0
 	for x in dots:
 		total += int(x["a"])
-	t.near(total + e.dot_acc, 10.0, 0.6, "shown + pending burn equals the burn damage")
+	t.near(total / Battle.SHOW + e.dot_acc, 10.0, 0.6, "shown + pending burn equals the burn damage")
 
 
 func test_level_adds_archers_soldiers_and_stones() -> void:
@@ -428,8 +428,8 @@ func test_enemy_abilities() -> void:
 func test_difficulty_and_heroic() -> void:
 	var easy := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"difficulty": "easy"})
 	var hard := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"difficulty": "hard"})
-	t.check(easy.hp_mul < 1.0 and hard.hp_mul > 1.0, "difficulty scales enemy health")
 	var normal := _b()
+	t.check(easy.hp_mul < normal.hp_mul and hard.hp_mul > normal.hp_mul, "difficulty scales enemy health")
 	var her := Battle.new(GameData.defs(), GameData.level(1), {}, 3, {"heroic": true})
 	t.eq(her.total_waves(), 6, "heroic: six waves")
 	t.eq(her.lives, 1, "heroic: one life")

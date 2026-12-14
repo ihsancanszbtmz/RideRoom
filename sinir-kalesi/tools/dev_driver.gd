@@ -12,6 +12,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	for a in OS.get_cmdline_user_args():
+		BattleScreen.ungated = a != "--selftest"   # captures and perf build every tower
 		if a.begins_with("--capture"):
 			var dir := a.get_slice("=", 1) if a.contains("=") else "user://shots"
 			await _capture(dir)
@@ -204,6 +205,18 @@ func _capture(dir: String) -> void:
 	await _shot(dir, "06b_evolved")
 	await _wait(1.3)
 	await _shot(dir, "06c_evolved")
+	# a tower's battle record, live in its info box, and the whole report
+	bs.tap_world(b1.towers[0].pos)
+	await _wait(0.6)
+	await _shot(dir, "06j_tower_record")
+	bs._close_menus()
+	bs._open_report()
+	await _wait(0.4)
+	await _shot(dir, "06k_report")
+	var rpt: Node = bs.find_child("Report", true, false)
+	if rpt != null:
+		rpt.queue_free()
+	await _wait(0.2)
 	# orders: purple flag where the hero goes, blue flag where the guards rally
 	b1.move_hero(b1.hero.pos + Vector2(-260, 120))
 	for t in b1.towers:
@@ -269,6 +282,33 @@ func _capture(dir: String) -> void:
 	await _ff(bs, 400.0)
 	await _wait(3.0)
 	await _shot(dir, "08_result")
+	# level 2 as a player meets it: barracks up to II, archer I, the rest locked
+	BattleScreen.ungated = false
+	Profile.seen["unlock:2"] = true
+	main.start_battle(2)
+	await _wait(0.4)
+	bs = main.battle()
+	for i in bs.battle.spots.size():
+		if bs.battle.spot_tower[i] == null:
+			bs.tap_world(bs.battle.spots[i])
+			break
+	await _wait(0.4)
+	await _shot(dir, "05d_locked_ring")
+	bs._close_menus()
+	Profile.seen.erase("unlock:3")
+	main.start_battle(3)
+	await _wait(1.2)
+	bs = main.battle()
+	await _shot(dir, "05e_unlock_card")
+	for i in 3:
+		if bs.card_open:
+			bs._next_card()
+			await _wait(0.3)
+	await _shot(dir, "05f_unlock_card2")
+	while bs.card_open:
+		bs._next_card()
+		await _wait(0.2)
+	BattleScreen.ungated = true
 	# subscriptions and a starred commander
 	main.show_menu()
 	await _wait(0.5)
@@ -495,6 +535,19 @@ func _selftest() -> void:
 	await _click(sp)
 	await _wait(0.3)
 	check(bs._ring != null and bs._ring_btns.size() == 4, "build ring opens")
+	# level 1 only has barracks: the other three are locked with their level
+	var locked := bs._ring_btns.filter(func(x): return x.key.begins_with("lock:"))
+	check(locked.size() == 3 and bs._ring_btns[1].key == "barracks", "level 1: only barracks, others locked")
+	await _press(bs._ring_btns[0])
+	await _wait(0.1)
+	check(b.towers.is_empty() and bs.info_body.text.contains("2. bölümde"), "locked archer says it opens at level 2")
+	check(not b.can_rain() and b.spell_allowed("reinforce"), "level 1: rain locked, reinforcements open")
+	# the rest of the test drives every tower: lift the gates
+	b.gated = false
+	BattleScreen.ungated = true
+	bs._close_menus()
+	await _click(sp)
+	await _wait(0.3)
 	var archer_btn: MedalButton = bs._ring_btns[0]
 	await _press(archer_btn)
 	await _wait(0.2)
@@ -634,6 +687,20 @@ func _selftest() -> void:
 	check(Profile.level_stars(1) > 0, "stars saved")
 	check(Profile.level_unlocked(2), "level 2 unlocked")
 	check(Profile.hero_xp > 0, "hero gained experience (%d xp)" % Profile.hero_xp)
+	var rep_btn: Button = bs.find_child("ReportBtn", true, false)
+	check(rep_btn != null, "result screen offers the battle report")
+	if rep_btn != null:
+		await _press(rep_btn)
+		await _wait(0.3)
+		var grid: GridContainer = bs.find_child("ReportGrid", true, false)
+		check(grid != null and grid.get_child_count() >= 10, "report lists the towers (%d cells)" % (grid.get_child_count() if grid != null else 0))
+		var tot := 0
+		for tw in b.towers:
+			tot += int(b.stats_of(tw).get("dmg", 0))
+		check(tot > 0, "towers recorded their damage (%d)" % tot)
+		await _press(bs.find_child("ReportClose", true, false))
+		await _wait(0.2)
+		check(bs.find_child("ReportGrid", true, false) == null and bs.find_child("HomeBtn", true, false) != null, "report closes back to the result")
 	var home: Button = bs.find_child("HomeBtn", true, false)
 	check(home != null, "result screen offers Ana Sayfa")
 	if home != null:
@@ -743,9 +810,9 @@ func _selftest() -> void:
 			"upgrade screen fits with back and close buttons")
 	var rows := sc.get_child(0) as Control
 	check(rows.size.y <= sc.size.y + 1.0, "all upgrade rows fit without scrolling (%.0f / %.0f)" % [rows.size.y, sc.size.y])
-	check(not Profile.can_buy_upgrade("archer_rate"), "tier 2 locked before tier 1")
-	check(Profile.buy_upgrade("archer_dmg") and Profile.free_stars() == Profile.total_stars() - 1, "tier 1 costs one star")
-	check(Profile.can_buy_upgrade("archer_rate") == (Profile.free_stars() >= 2), "tier 2 opens after tier 1")
+	var r4 := Profile.reached_level() >= 4
+	check(Profile.can_buy_upgrade("barracks_dmg") == (r4 and Profile.free_stars() >= 2), "tier 2 needs level 4, not tier 1")
+	check(Profile.buy_upgrade("barracks_hp") and Profile.free_stars() == Profile.total_stars() - 1, "tier 1 costs one star")
 	Profile.reset_upgrades()
 	main.show_upgrades()
 	await _wait(0.2)

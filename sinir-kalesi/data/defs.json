@@ -459,7 +459,7 @@
       {
        "id": "static",
        "name": "Statik Alan",
-       "desc": "Her 10/9/8 sn'de menzildeki herkese 25/40/55 hasar ve sersemletme.",
+       "desc": "Her 10/9/8 sn'de menzildeki herkese 250/400/550 hasar ve sersemletme.",
        "cost": [
         180,
         160,
@@ -1339,7 +1339,67 @@
    20000
   ],
   "hero_xp_rate": 0.3,
-  "hero_power_rate": 0.35
+  "hero_power_rate": 0.35,
+  "unlocks": [
+   {
+    "level": 1,
+    "caps": {
+     "barracks": 1
+    },
+    "spells": [
+     "reinforce"
+    ]
+   },
+   {
+    "level": 2,
+    "caps": {
+     "barracks": 2,
+     "archer": 1
+    },
+    "spells": [
+     "rain"
+    ]
+   },
+   {
+    "level": 3,
+    "caps": {
+     "barracks": 3,
+     "archer": 2,
+     "catapult": 1
+    }
+   },
+   {
+    "level": 4,
+    "caps": {
+     "archer": 3,
+     "catapult": 2,
+     "mage": 1
+    }
+   },
+   {
+    "level": 5,
+    "caps": {
+     "catapult": 3,
+     "mage": 2
+    },
+    "evolve": true
+   },
+   {
+    "level": 6,
+    "caps": {
+     "mage": 3
+    }
+   },
+   {
+    "level": 7,
+    "skills": true
+   }
+  ],
+  "upgrade_tier_levels": [
+   1,
+   4,
+   7
+  ]
  },
  "upgrades": {
   "archer": {
@@ -1438,6 +1498,30 @@
     }
    ]
   },
+  "crit": {
+   "name": "Keskin Göz",
+   "icon": "ic_star",
+   "tiers": [
+    {
+     "id": "crit_chance",
+     "name": "İsabetli Nişan",
+     "desc": "Kritik vuruş şansı %10 → %15",
+     "cost": 1
+    },
+    {
+     "id": "crit_dmg",
+     "name": "Ölümcül Darbe",
+     "desc": "Kritik hasarı ×2 → ×2,5",
+     "cost": 2
+    },
+    {
+     "id": "crit_master",
+     "name": "Usta Savaşçı",
+     "desc": "Kritik şansı +%5, hasarı +×0,25",
+     "cost": 3
+    }
+   ]
+  },
   "fort": {
    "name": "Kale",
    "icon": "ic_lives",
@@ -1514,7 +1598,7 @@
  "heroes": {
   "alp": {
    "name": "Komutan İhsan",
-   "hp": 340,
+   "hp": 400,
    "dmg": [
     18,
     32
@@ -1522,7 +1606,7 @@
    "rate": 0.9,
    "armor": 0.35,
    "speed": 95,
-   "regen": 7.0,
+   "regen": 9.0,
    "respawn": 20,
    "engage": 72,
    "grow": {
@@ -1600,10 +1684,10 @@
    ],
    "hp": 210,
    "dmg": [
-    15,
-    24
+    14,
+    22
    ],
-   "rate": 1.0,
+   "rate": 1.45,
    "armor": 0.15,
    "speed": 105,
    "regen": 6.0,
@@ -1615,7 +1699,7 @@
    "dtype": "phys",
    "grow": {
     "hp": 14,
-    "dmg": 1.6,
+    "dmg": 0.8,
     "armor": 0.01
    },
    "skills": {
@@ -1627,9 +1711,9 @@
       8
      ],
      "dmg": [
-      90,
-      140,
-      200
+      60,
+      95,
+      130
      ],
      "desc": "Menzildeki **en güçlü** düşmana dev bir ok atar; **zırh işlemez** (gerçek hasar).",
      "cost": 100,
@@ -1648,9 +1732,9 @@
       16
      ],
      "dmg": [
-      14,
-      18,
-      22
+      9,
+      11,
+      14
      ],
      "r": 70,
      "desc": "En kalabalık düşman grubunun üstüne **ok yağdırır**.",
@@ -1659,7 +1743,7 @@
     }
    },
    "unlock": 2,
-   "xp_mul": 0.42
+   "xp_mul": 0.65
   },
   "kerem": {
    "name": "Bilge Kerem",
@@ -1675,10 +1759,10 @@
    ],
    "hp": 190,
    "dmg": [
-    38,
-    66
+    30,
+    53
    ],
-   "rate": 1.9,
+   "rate": 2.5,
    "armor": 0.1,
    "speed": 90,
    "regen": 5.0,
@@ -1690,7 +1774,7 @@
    "dtype": "magic",
    "grow": {
     "hp": 12,
-    "dmg": 3.5,
+    "dmg": 1.5,
     "armor": 0.01
    },
    "skills": {
@@ -1707,9 +1791,9 @@
       5
      ],
      "dmg": [
-      55,
-      80,
-      110
+      32,
+      46,
+      62
      ],
      "desc": "Düşmandan düşmana **sıçrayan yıldırım** (büyü hasarı).",
      "cost": 100,
@@ -1724,14 +1808,14 @@
      ],
      "r": 100,
      "dmg": [
-      35,
-      55,
-      80
+      20,
+      32,
+      46
      ],
      "stun": [
+      0.5,
       0.8,
-      1.2,
-      1.6
+      1.1
      ],
      "desc": "Çevresindeki düşmanları **dondurur** ve hasar verir.",
      "cost": 150,
@@ -1739,7 +1823,7 @@
     }
    },
    "unlock": 4,
-   "xp_mul": 0.38
+   "xp_mul": 0.5
   },
   "ayla": {
    "name": "Şifacı Elif",
@@ -1755,8 +1839,8 @@
    ],
    "hp": 240,
    "dmg": [
-    20,
-    36
+    17,
+    31
    ],
    "rate": 1.6,
    "armor": 0.2,
@@ -1770,14 +1854,14 @@
    "dtype": "magic",
    "heal": {
     "every": 1.6,
-    "amt": 24,
+    "amt": 20,
     "grow": 3.0,
     "r": 170,
     "below": 0.92
    },
    "grow": {
     "hp": 16,
-    "dmg": 2.0,
+    "dmg": 1.7,
     "armor": 0.012
    },
    "skills": {
