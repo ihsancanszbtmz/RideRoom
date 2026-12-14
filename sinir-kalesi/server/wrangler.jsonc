@@ -7,6 +7,8 @@
   // its own subdomain; the other sites on icsteknoloji.net are not touched
   "routes": [{ "pattern": "sinirkalesi.icsteknoloji.net", "custom_domain": true }],
   // the web build: files put there by tools/deploy_web.sh (see serveWeb)
+  // accounts allowed into the admin panel (names, comma separated)
+  "vars": { "ADMINS": "ihsan" },
   "kv_namespaces": [{ "binding": "WEB", "id": "261b2707e19e4d40bddf45998c761ac2" }],
   "d1_databases": [
     { "binding": "DB", "database_name": "sinir-kalesi-db", "database_id": "7654e805-aeaa-4b0b-8f42-b02dd7a5cb95" }

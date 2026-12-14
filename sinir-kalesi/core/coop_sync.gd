@@ -71,6 +71,9 @@ class Mirror:
 		b.hero.alive = false
 		b.units.clear()
 
+	func enemy_count() -> int:
+		return _enemy.size()
+
 	func apply(d: Dictionary) -> void:
 		age = 0.0
 		gold = int(d.get("g", 0))

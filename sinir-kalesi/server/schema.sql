@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS players (
   seen       INTEGER NOT NULL DEFAULT 0,   -- last heartbeat (ms)
   state      TEXT NOT NULL DEFAULT '',     -- menu | lobby | match | watch
   room       TEXT NOT NULL DEFAULT '',
-  updated    INTEGER NOT NULL DEFAULT 0
+  updated    INTEGER NOT NULL DEFAULT 0,
+  notice     TEXT NOT NULL DEFAULT '',     -- a message for the player (an admin's change)
+  forced     INTEGER NOT NULL DEFAULT 0    -- 1: the cloud save was edited; the device must take it
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_name ON players (name_lc);
 CREATE INDEX IF NOT EXISTS idx_stars ON players (stars DESC, stars_secs ASC);

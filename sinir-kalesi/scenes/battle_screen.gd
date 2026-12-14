@@ -2319,7 +2319,11 @@ func _on_coop_msg(m: Dictionary) -> void:
 		"snap":
 			var mm: CoopSync.Mirror = mirrors.get(int(m.get("s", 0)))
 			if mm != null and m.get("d") is Dictionary:
+				var k0 := mm.kills
+				var w0 := mm.wave
 				mm.apply(m["d"])
+				if int(m.get("s", 0)) == view_slot and (spectating or view_slot != me) and not finished:
+					_mirror_sounds(mm, k0, w0)
 		"wave":
 			var n := int(m.get("n", 0))
 			var by := int(m.get("by", 0))
@@ -2408,6 +2412,26 @@ func _on_coop_cleared() -> void:
 	Sfx.play("star")
 	_flash_announce("HARİTAN TEMİZ!", UiTheme.GREEN, 2.0)
 	_coop_toast("Diğerleri bekleniyor — altın gönder ya da büyü hediye et.", UiTheme.GREEN)
+
+
+## The map on screen is another player's: its battle is heard, built from
+## its snapshots (5 a second): deaths, a new wave, and the clash of a fight.
+func _mirror_sounds(mm: CoopSync.Mirror, k0: int, w0: int) -> void:
+	var mu := Sfx.world_muted
+	Sfx.world_muted = false
+	if mm.wave > w0:
+		Sfx.play("horn")
+	if mm.kills > k0:
+		Sfx.play("die")
+	if mm.enemy_count() > 0:
+		var r := randf()
+		if r < 0.45:
+			Sfx.play("bow", 0.08, -4.0)
+		elif r < 0.7:
+			Sfx.play("clash", 0.08, -5.0)
+		elif r < 0.85:
+			Sfx.play("arrow_hit", 0.08, -6.0)
+	Sfx.world_muted = mu
 
 
 ## The connection is gone: a cleared map still ends the battle on this

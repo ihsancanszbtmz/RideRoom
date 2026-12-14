@@ -25,6 +25,7 @@ func _ready() -> void:
 			show_menu()
 			return
 	Net.invited.connect(_on_invited)
+	Net.notice.connect(_notice_card)
 	Net.cloud_loaded.connect(func():
 		if find_child("PlayBtn", true, false) != null:
 			show_menu()
@@ -37,20 +38,26 @@ func _ready() -> void:
 
 
 ## Phone browsers (iPhone Safari above all) do not always open the keyboard for
-## the game's canvas: a text box asks through the browser's own input dialog.
+## the game's canvas: a text box opens a real web input over the game (a
+## password one for passwords); a tap on it brings the keyboard up.
+var _asking := false
+
 func _web_text_input(c: Control) -> void:
-	if not (c is LineEdit) or not (OS.has_feature("web_ios") or OS.has_feature("web_android")):
+	if _asking or not (c is LineEdit) or not (OS.has_feature("web_ios") or OS.has_feature("web_android")):
 		return
 	var le := c as LineEdit
-	var cur := "" if le.secret else le.text
-	var res: Variant = JavaScriptBridge.eval("window.prompt(%s, %s)" % [JSON.stringify(le.placeholder_text), JSON.stringify(cur)], true)
 	le.release_focus()
-	if res is String:
-		var t := String(res)
-		if le.max_length > 0:
-			t = t.substr(0, le.max_length)
-		le.text = t
-		le.text_changed.emit(t)
+	_asking = true
+	JavaScriptBridge.eval("skAsk(%s, %s, %s, %d)" % [JSON.stringify(le.placeholder_text if le.placeholder_text != "" else "Yaz"),
+			JSON.stringify("" if le.secret else le.text), "true" if le.secret else "false", le.max_length], true)
+	var res: Variant = null
+	while res == null:
+		await get_tree().process_frame
+		res = JavaScriptBridge.eval("window.skAns", true)
+	_asking = false
+	if res is String and is_instance_valid(le):
+		le.text = String(res)
+		le.text_changed.emit(le.text)
 
 
 func _clear() -> void:
@@ -712,6 +719,43 @@ func _on_ranks_changed(changes: Array) -> void:
 		var txt := "%s %s sıralaman: %d. → %d." % ["▲" if up else "▼", Net.BOARD_NAMES[c[0]], int(c[1]), int(c[2])]
 		_toast(txt, Color("#6fe07a") if up else Color("#ff6a5a"), i * 0.6)
 		i += 1
+
+
+## A message the server kept for me (an admin's change): a card to read and close.
+func _notice_card(text: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 70
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(c)
+	var p := PanelContainer.new()
+	p.name = "NoticeCard"
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.07, 0.05, 0.97), UiTheme.GOLD, 3, 12, 22))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	v.add_child(UiTheme.label("BİLDİRİM", 30, UiTheme.GOLD, UiTheme.title_font()))
+	var l := UiTheme.label(text, 24, UiTheme.TEXT)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 560
+	v.add_child(l)
+	var ok := Button.new()
+	ok.text = "Tamam"
+	ok.custom_minimum_size = Vector2(220, 58)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func():
+		Sfx.play("click")
+		layer.queue_free()
+		if find_child("PlayBtn", true, false) != null:
+			show_menu())
+	v.add_child(ok)
+	Sfx.play("star")
 
 
 func _toast(text: String, col: Color, delay := 0.0) -> void:
@@ -1925,6 +1969,10 @@ func show_settings() -> void:
 	_button(v, "Komutan adı: " + Profile.player_name, func(): show_rename(show_settings), 520).name = "RenameBtn"
 	if Profile.account:
 		_button(v, "Başka hesapla giriş yap", func(): show_account(show_settings, false, true), 520).name = "SwitchAccount"
+		if Net.is_admin:
+			var ab := _button(v, "Yönetici Paneli", func(): AdminPanel.new(self).show_list(), 520)
+			ab.name = "AdminBtn"
+			ab.add_theme_color_override("font_color", AdminPanel.RED)
 	else:
 		_button(v, "Hesap oluştur / giriş yap (bulut kayıt)", func(): show_account(show_settings), 520).name = "AccountBtn"
 	if AdService.privacy_options_required():

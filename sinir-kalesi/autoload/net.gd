@@ -9,6 +9,9 @@ signal board_loaded(data: Dictionary)
 signal ranks_changed(changes: Array)      # [[board, old_rank, new_rank], ...]
 signal invited(from: String, room: String)
 signal cloud_loaded                      # a newer save came down from the account
+signal notice(text: String)              # a message for me (an admin changed my game)
+
+var is_admin := false                    # this account may open the admin panel
 
 const DEFAULT_SERVER := "https://sinirkalesi.icsteknoloji.net"
 const BOARDS := ["stars", "level", "hero"]
@@ -169,6 +172,7 @@ func login(n: String, pw: String, done: Callable) -> void:
 			Profile.player_token = String(d["token"])
 			Profile.player_name = String(d["name"])
 			Profile.account = true
+			is_admin = bool(d.get("admin", false))
 			var took := _take_cloud(String(d.get("save", "")), int(d.get("secs", 0)))
 			d["took_cloud"] = took
 			Profile.save()
@@ -178,13 +182,13 @@ func login(n: String, pw: String, done: Callable) -> void:
 		done.call(d))
 
 
-func _take_cloud(txt: String, secs: int) -> bool:
+func _take_cloud(txt: String, secs: int, forced := false) -> bool:
 	if txt == "":
 		return false
 	var cd: Variant = JSON.parse_string(txt)
 	if not (cd is Dictionary) or (cd as Dictionary).is_empty():
 		return false
-	if secs + 5 < int(Profile.play_secs):
+	if secs + 5 < int(Profile.play_secs) and not forced:
 		return false
 	Profile.apply_cloud(cd)
 	return true
@@ -200,9 +204,42 @@ func cloud_pull() -> void:
 				Profile.account = false   # the account is gone or the token changed: ask again
 				Profile.save()
 			return
-		if int(d.get("secs", 0)) > int(Profile.play_secs) + 5 and _take_cloud(String(d.get("save", "")), int(d.get("secs", 0))):
+		is_admin = bool(d.get("admin", false))
+		var forced := bool(d.get("forced", false))
+		var took := false
+		if forced or int(d.get("secs", 0)) > int(Profile.play_secs) + 5:
+			took = _take_cloud(String(d.get("save", "")), int(d.get("secs", 0)), forced)
+		# the account's name is the server's (an admin may have changed it)
+		var nm := String(d.get("name", ""))
+		if nm != "" and nm != Profile.player_name:
+			Profile.player_name = nm
+			took = true
+		if took:
 			Profile.save()
-			cloud_loaded.emit())
+			cloud_loaded.emit()
+		var note := String(d.get("notice", ""))
+		if note != "":
+			notice.emit(note)
+		if forced or note != "":
+			call_api("/api/notice-ack", _me(), func(_r: Dictionary) -> void: pass))
+
+
+## Admin panel: every player, one player's whole save, and an edit.
+func admin_players(done: Callable) -> void:
+	call_api("/api/admin/players", _me(), done)
+
+
+func admin_player(target: String, done: Callable) -> void:
+	var b := _me()
+	b["target"] = target
+	call_api("/api/admin/player", b, done)
+
+
+func admin_edit(target: String, changes: Dictionary, done: Callable) -> void:
+	var b := _me()
+	b.merge(changes)
+	b["target"] = target
+	call_api("/api/admin/edit", b, done)
 
 
 func cloud_push(force := false) -> void:
@@ -211,7 +248,9 @@ func cloud_push(force := false) -> void:
 		return
 	var body := _me()
 	body.merge({"save": JSON.stringify(Profile.cloud_dict()), "secs": int(Profile.play_secs), "force": force})
-	call_api("/api/save", body, func(_d: Dictionary) -> void: pass)
+	call_api("/api/save", body, func(d: Dictionary) -> void:
+		if String(d.get("error", "")) == "forced":
+			cloud_pull())   # an admin's edit waits in the cloud: take it first
 
 
 func rename(n: String, done: Callable) -> void:

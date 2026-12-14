@@ -164,7 +164,8 @@ async function login(req, env) {
     return json({ ok: false, error: "Ad ya da şifre yanlış." });
   }
   await env.DB.prepare("UPDATE players SET fails = 0 WHERE id = ?").bind(row.id).run();
-  return json({ ok: true, id: row.id, token: row.token, name: row.name, save: row.save ?? "", secs: row.save_secs });
+  return json({ ok: true, id: row.id, token: row.token, name: row.name, save: row.save ?? "", secs: row.save_secs,
+    admin: isAdmin(env, row) });
 }
 
 async function saveGame(req, env) {
@@ -176,6 +177,8 @@ async function saveGame(req, env) {
   if (save === null) return json({ ok: false, error: "Kayıt çok büyük." }, 413);
   const secs = int(b.secs, 0, 1e9);
   // never let a fresh device wipe a longer save by accident
+  // an admin edited this save: the device must take it before writing again
+  if (row.forced) return json({ ok: false, error: "forced" });
   if (secs + 120 < row.save_secs && !b.force) return json({ ok: false, error: "older", secs: row.save_secs });
   await env.DB.prepare("UPDATE players SET save = ?, save_secs = ?, save_t = ? WHERE id = ?")
     .bind(save, secs, Date.now(), row.id).run();
@@ -186,8 +189,84 @@ async function loadGame(req, env) {
   const b = await body(req);
   const row = await auth(env, b);
   if (!row) return json({ ok: false, error: "Oturum geçersiz." }, 403);
-  return json({ ok: true, save: row.save ?? "", secs: row.save_secs, name: row.name });
+  return json({ ok: true, save: row.save ?? "", secs: row.save_secs, name: row.name,
+    admin: isAdmin(env, row), notice: row.notice ?? "", forced: !!row.forced });
 }
+
+// ---------------------------------------------------------------- admin
+
+// Admins are named in the worker's ADMINS variable (account names, comma
+// separated); they sign in with their own account like everyone else.
+function isAdmin(env, row) {
+  if (!row?.pass_hash) return false;
+  return String(env.ADMINS ?? "").split(",").map((x) => lc(x.trim())).filter(Boolean).includes(row.name_lc);
+}
+
+async function adminRow(req, env) {
+  const b = await body(req);
+  const row = await auth(env, b);
+  if (!row || !isAdmin(env, row)) return [b, null];
+  return [b, row];
+}
+
+async function noticeAck(req, env) {
+  const b = await body(req);
+  const row = await auth(env, b);
+  if (!row) return json({ ok: false, error: "Oturum geçersiz." }, 403);
+  await env.DB.prepare("UPDATE players SET notice = '', forced = 0 WHERE id = ?").bind(row.id).run();
+  return json({ ok: true });
+}
+
+async function adminPlayers(req, env) {
+  const [, me] = await adminRow(req, env);
+  if (!me) return json({ ok: false, error: "Yetki yok." }, 403);
+  const r = await env.DB.prepare(
+    "SELECT id, name, stars, level, hero_pts, hero, play_secs, seen, state, platform, pass_hash IS NOT NULL AS account " +
+    "FROM players ORDER BY play_secs DESC LIMIT 1000").all();
+  return json({ ok: true, players: r.results ?? [] });
+}
+
+async function adminPlayer(req, env) {
+  const [b, me] = await adminRow(req, env);
+  if (!me) return json({ ok: false, error: "Yetki yok." }, 403);
+  const t = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(String(b.target ?? "")).first();
+  if (!t) return json({ ok: false, error: "Oyuncu yok." });
+  return json({ ok: true, player: { id: t.id, name: t.name, stars: t.stars, level: t.level, hero_pts: t.hero_pts,
+    hero: t.hero, play_secs: t.play_secs, seen: t.seen, state: t.state, platform: t.platform,
+    account: !!t.pass_hash, save: t.save ?? "", save_secs: t.save_secs } });
+}
+
+async function adminEdit(req, env) {
+  const [b, me] = await adminRow(req, env);
+  if (!me) return json({ ok: false, error: "Yetki yok." }, 403);
+  const t = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(String(b.target ?? "")).first();
+  if (!t) return json({ ok: false, error: "Oyuncu yok." });
+  const notes = [];
+  let name = t.name;
+  if (b.name !== undefined && cleanName(b.name) !== t.name) {
+    name = cleanName(b.name);
+    const problem = nameProblem(name);
+    if (problem) return json({ ok: false, error: problem });
+    const taken = await env.DB.prepare("SELECT id FROM players WHERE name_lc = ? AND id != ?").bind(lc(name), t.id).first();
+    if (taken) return json({ ok: false, error: "Bu ad alınmış." });
+    notes.push(`Komutan adın "${name}" olarak değiştirildi.`);
+  }
+  let save = t.save, forced = t.forced;
+  if (b.save !== undefined) {
+    save = readSave(b);
+    if (save === null) return json({ ok: false, error: "Kayıt çok büyük." }, 413);
+    forced = 1;
+    notes.push(String(b.note ?? "Oyun kaydın düzenlendi."));
+  }
+  if (!notes.length) return json({ ok: true, changed: false });
+  const stars = b.stars !== undefined ? int(b.stars, 0, 1000) : t.stars;
+  const level = b.level !== undefined ? int(b.level, 0, 1000) : t.level;
+  const notice = ("Yönetici: " + notes.join(" ")).slice(0, 400);
+  await env.DB.prepare("UPDATE players SET name = ?, name_lc = ?, save = ?, forced = ?, notice = ?, stars = ?, level = ? WHERE id = ?")
+    .bind(name, t.pass_hash || t.name_lc ? lc(name) : t.name_lc, save, forced, notice, stars, level, t.id).run();
+  return json({ ok: true, changed: true, name });
+}
+
 
 async function rename(req, env) {
   const b = await body(req);
@@ -804,6 +883,10 @@ const ROUTES = {
   "/api/friends/add": friendAdd,
   "/api/friends/remove": friendRemove,
   "/api/invite": invite,
+  "/api/notice-ack": noticeAck,
+  "/api/admin/players": adminPlayers,
+  "/api/admin/player": adminPlayer,
+  "/api/admin/edit": adminEdit,
 };
 
 export default {
