@@ -90,8 +90,15 @@ func _setup_buses() -> void:
 	AudioServer.add_bus_effect(AudioServer.get_bus_index("SFX"), comp)
 
 
+## Online, while I look at another player's map my own battle stays quiet;
+## the buttons still click.
+var world_muted := false
+const UI_SOUNDS := ["click", "deny", "star", "coin", "victory", "defeat"]
+
 func play(name: String, pitch_var := 0.05, vol_add := 0.0) -> void:
 	if not Profile.sfx_on:
+		return
+	if world_muted and not UI_SOUNDS.has(name):
 		return
 	var key := name
 	if VARIANTS.has(name):

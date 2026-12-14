@@ -15,6 +15,7 @@ func _ready() -> void:
 	Billing.purchase_failed.connect(_on_purchase_failed)
 	Online.started.connect(_on_coop_started)
 	Online.watch_started.connect(_on_watch_started)
+	get_viewport().gui_focus_changed.connect(_web_text_input)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf" or a.begins_with("--coop="):
@@ -33,6 +34,23 @@ func _ready() -> void:
 	else:
 		show_menu()
 		Net.cloud_pull()
+
+
+## Phone browsers (iPhone Safari above all) do not always open the keyboard for
+## the game's canvas: a text box asks through the browser's own input dialog.
+func _web_text_input(c: Control) -> void:
+	if not (c is LineEdit) or not (OS.has_feature("web_ios") or OS.has_feature("web_android")):
+		return
+	var le := c as LineEdit
+	var cur := "" if le.secret else le.text
+	var res: Variant = JavaScriptBridge.eval("window.prompt(%s, %s)" % [JSON.stringify(le.placeholder_text), JSON.stringify(cur)], true)
+	le.release_focus()
+	if res is String:
+		var t := String(res)
+		if le.max_length > 0:
+			t = t.substr(0, le.max_length)
+		le.text = t
+		le.text_changed.emit(t)
 
 
 func _clear() -> void:

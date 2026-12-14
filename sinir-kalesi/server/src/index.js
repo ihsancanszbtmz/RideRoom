@@ -561,6 +561,13 @@ export class Room {
 
   onMessage(p, ws, raw) {
     if (typeof raw !== "string" || raw.length > 65536) return;
+    p.seen = Date.now();
+    // a phone that lost its network can leave its socket half-open for minutes:
+    // look for silent players every few seconds so the others can still finish
+    if (this.started && p.seen - (this.lastCheck ?? 0) > 3000) {
+      this.lastCheck = p.seen;
+      this.checkWin();
+    }
     let m;
     try {
       m = JSON.parse(raw);
@@ -680,6 +687,9 @@ export class Room {
         this.broadcast({ t: "chat", s: p.slot, bs: p.st === "match" ? p.bs : 0, name: p.name, m: text });
         break;
       }
+      case "speed":   // one player's 2x is everyone's 2x: the waves stay together
+        if (fighter) this.toMatch({ t: "speed", s: p.bs, x: m.x === 2 ? 2 : 1, name: p.name }, p.bs);
+        break;
       case "emote":
         if (fighter) this.toMatch({ t: "emote", s: p.bs, e: int(m.e, 0, 9) });
         break;
@@ -693,7 +703,10 @@ export class Room {
       this.end(false, true);
       return;
     }
-    if (this.fighters.every((x) => x.done)) this.end(true);
+    // a fighter silent for 20 s (lost network) no longer holds the battle up
+    const now = Date.now();
+    const out = (x) => x.done || !x.on || (x.seen && now - x.seen > 20000);
+    if (this.fighters.some((x) => x.done) && this.fighters.every(out)) this.end(true);
   }
 
   end(won, empty = false) {

@@ -77,7 +77,7 @@ var overlay: Control
 
 # ---- co-op (2-4 players): every map stacked top to bottom, mine in my slot
 const STRIDE := 800.0            # world units from one player's map to the next
-const IDLE_HOME := 6.0           # seconds without touching before the camera returns home
+const IDLE_HOME := 12.0          # seconds without touching before the camera returns home
 var coop := {}                   # the room's start message; empty in a solo battle
 var me := 1                      # my slot (1..4)
 var n_players := 1
@@ -91,6 +91,11 @@ var coop_gates: Array = []       # leaks per gate (one gate per player)
 var coop_down: Array = []        # walls that fell
 var lbl_gates: Label
 var btn_home: MedalButton        # back to my own map
+var view_slot := 1                 # online: whose map fills the screen (1 = top)
+var _gliding := false
+var btn_up: Button
+var btn_down: Button
+var view_lbl: Label
 var btn_trade: MedalButton       # gold to / from the others
 var _snap_t := 0.0
 var _idle_t := 0.0
@@ -152,6 +157,7 @@ func setup(n: int, p_heroic := false, p_coop := {}, p_watch := false) -> void:
 	if is_coop():
 		_build_coop_hud()
 		Online.message.connect(_on_coop_msg)
+		Online.closed.connect(_on_coop_closed)
 		Online.note("Savaş başladı: %d harita, ortak kale %d can. İlk dalga %d sn sonra ya da biri BAŞLAT deyince." % [n_players, battle.max_lives, int(COOP_PREP)])
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -194,7 +200,10 @@ func _home_offset() -> Vector2:
 func _map_rect() -> Rect2:
 	if not is_coop():
 		return MAP_RECT
-	return Rect2(MAP_RECT.position, Vector2(MAP_RECT.size.x, STRIDE * (n_players - 1) + MAP_RECT.size.y))
+	if _gliding:   # on the way from one map to the next
+		return Rect2(MAP_RECT.position, Vector2(MAP_RECT.size.x, STRIDE * (n_players - 1) + MAP_RECT.size.y))
+	# one map fills the screen, as in a solo battle; the arrows change it
+	return Rect2(MAP_RECT.position + Vector2(0, STRIDE * (view_slot - 1)), MAP_RECT.size)
 
 
 ## Keep the painted map covering the whole screen at any zoom/pan.
@@ -210,7 +219,7 @@ func _clamp_camera() -> void:
 
 
 func _zoom_at(screen_p: Vector2, z: float) -> void:
-	var nz := clampf(z, ZOOM_MIN if not is_coop() else 0.45, ZOOM_MAX)
+	var nz := clampf(z, ZOOM_MIN, ZOOM_MAX)
 	var wp := _stack_pos(screen_p)
 	_zoom = nz
 	_offset = screen_p - wp * _zoom
@@ -1573,6 +1582,8 @@ func _toggle_speed() -> void:
 	speed = 2 if speed == 1 else 1
 	btn_speed.icon_rect.texture = Atlas.ui("ic_speed2" if speed == 2 else "ic_speed1")
 	Sfx.play("click")
+	if is_coop() and not spectating:
+		Online.send({"t": "speed", "x": speed})   # the whole room runs at one speed
 
 
 func _on_wave(n: int, boss: bool) -> void:
@@ -1932,6 +1943,7 @@ func _second_chance() -> void:
 
 
 func _exit_tree() -> void:
+	Sfx.world_muted = false
 	Sfx.ambience("")
 	get_tree().paused = false
 
@@ -2058,13 +2070,42 @@ class MapFrames extends Node2D:
 
 func _build_coop_hud() -> void:
 	var root: Control = hud.get_child(0)
-	btn_speed.visible = false          # every map runs at the same pace
+	btn_speed.visible = not spectating   # a 2x reaches the whole room
 	btn_home = MedalButton.new().setup("ic_star", 64.0, "BEN" if not spectating else "İZLE")
 	btn_home.name = "CoopHome"
 	btn_home.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	btn_home.position = Vector2(-148, 8)
 	btn_home.tapped.connect(func(_b): _go_home(true))
 	root.add_child(btn_home)
+	# one map at a time: arrows to the map above and below, named
+	for up in [true, false]:
+		var b := Button.new()
+		b.name = "CoopUp" if up else "CoopDown"
+		b.custom_minimum_size = Vector2(190, 58)
+		b.add_theme_font_size_override("font_size", 24)
+		b.clip_text = true
+		b.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+		b.position = Vector2(10, -132 if up else 74)
+		b.pressed.connect(func():
+			Sfx.play("click")
+			_idle_t = 0.0
+			_view(view_slot + (-1 if up else 1)))
+		root.add_child(b)
+		if up:
+			btn_up = b
+		else:
+			btn_down = b
+	view_lbl = UiTheme.outlined(UiTheme.label("", 24, UiTheme.GOLD, UiTheme.bold_font()), 6)
+	view_lbl.name = "CoopViewName"
+	view_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	view_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	view_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	view_lbl.position.y = 10
+	view_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view_lbl.visible = false   # the map's own name plate already shows at the top
+	root.add_child(view_lbl)
+	view_slot = me
+	_refresh_view_ui()
 	if not spectating:
 		btn_trade = MedalButton.new().setup("ic_gold", 64.0, "TİCARET")
 		btn_trade.name = "CoopTrade"
@@ -2161,27 +2202,58 @@ func _coop_process(delta: float) -> void:
 	if _idle_t > IDLE_HOME and not _pressing and _touches.is_empty():
 		_idle_t = 0.0
 		_go_home(false)
-	btn_home.visible = _offset.distance_to(_home_offset()) > 40.0 or not is_equal_approx(_zoom, 1.0)
+	btn_home.visible = view_slot != me or _offset.distance_to(_home_offset()) > 40.0 or not is_equal_approx(_zoom, 1.0)
 
 
 ## Glides the camera back to my own map.
 func _go_home(tapped: bool) -> void:
 	if tapped:
 		Sfx.play("click")
-	var target_zoom := 1.0 if tapped else _zoom
+	_view(me, 1.0 if tapped else _zoom)
+
+
+## Online: shows one player's map (1 = top of the stack), gliding to it.
+func _view(slot: int, target_zoom := -1.0) -> void:
+	slot = clampi(slot, 1, maxi(n_players, 1))
+	if target_zoom < 0.0:
+		target_zoom = _zoom
 	var z0 := _zoom
 	var o0 := _offset
 	var vs := get_viewport_rect().size
-	var goal := ((vs - WORLD * target_zoom) / 2.0).floor() - own_root.position * target_zoom
-	if o0.distance_to(goal) < 2.0 and is_equal_approx(z0, target_zoom):
+	var goal := ((vs - WORLD * target_zoom) / 2.0).floor() - Vector2(0, (slot - 1) * STRIDE) * target_zoom
+	var same := slot == view_slot
+	view_slot = slot
+	Sfx.world_muted = is_coop() and not spectating and view_slot != me
+	_refresh_view_ui()
+	if same and o0.distance_to(goal) < 2.0 and is_equal_approx(z0, target_zoom):
 		return
 	if _cam_tw != null and _cam_tw.is_valid():
 		_cam_tw.kill()
+	_gliding = true
 	_cam_tw = create_tween()
 	_cam_tw.tween_method(func(k: float):
 		_zoom = lerpf(z0, target_zoom, k)
 		_offset = o0.lerp(goal, k)
-		_clamp_camera(), 0.0, 1.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		_clamp_camera(), 0.0, 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_cam_tw.tween_callback(func():
+		_gliding = false
+		_clamp_camera())
+
+
+## The arrows name the map above and below; the top line names this one.
+func _refresh_view_ui() -> void:
+	if btn_up == null:
+		return
+	btn_up.visible = view_slot > 1
+	btn_down.visible = view_slot < n_players
+	if btn_up.visible:
+		btn_up.text = "▲  " + _coop_name(view_slot - 1)
+	if btn_down.visible:
+		btn_down.text = "▼  " + _coop_name(view_slot + 1)
+	if view_lbl != null:
+		view_lbl.text = ("SENİN HARİTAN" if view_slot == me and not spectating else
+				UiTheme.upper(NameRules.genitive(_coop_name(view_slot))) + " HARİTASI")
+		view_lbl.add_theme_color_override("font_color", UiTheme.GOLD if view_slot == me and not spectating else Color("#9fe6ff"))
 
 
 ## A tap on another player's map: gold spells may be cast there, as a gift.
@@ -2239,6 +2311,11 @@ func _on_coop_msg(m: Dictionary) -> void:
 	var from := int(m.get("from", m.get("s", 0)))
 	var to := int(m.get("to", 0))
 	match t:
+		"speed":
+			speed = 2 if int(m.get("x", 1)) == 2 else 1
+			speed_unlocked = true
+			btn_speed.icon_rect.texture = Atlas.ui("ic_speed2" if speed == 2 else "ic_speed1")
+			_coop_toast("%s hızı %d× yaptı (herkes için)." % [String(m.get("name", "")), speed], UiTheme.GOLD)
 		"snap":
 			var mm: CoopSync.Mirror = mirrors.get(int(m.get("s", 0)))
 			if mm != null and m.get("d") is Dictionary:
@@ -2325,9 +2402,28 @@ func _on_coop_cleared() -> void:
 		return
 	coop_cleared = true
 	Online.send({"t": "done"})
+	if not Online.connected:
+		_coop_end_offline()
+		return
 	Sfx.play("star")
 	_flash_announce("HARİTAN TEMİZ!", UiTheme.GREEN, 2.0)
 	_coop_toast("Diğerleri bekleniyor — altın gönder ya da büyü hediye et.", UiTheme.GREEN)
+
+
+## The connection is gone: a cleared map still ends the battle on this
+## device, with its stars, so nobody is stuck on a frozen screen.
+func _coop_end_offline() -> void:
+	if finished or not is_coop() or spectating:
+		return
+	_coop_toast("Bağlantı yok: savaş bu cihazda bitirildi.", UiTheme.GOLD)
+	_coop_end(battle.lives > 0, battle.lives, maxi(battle.lives, int(coop.get("max", battle.lives))))
+
+
+func _on_coop_closed() -> void:
+	if coop_cleared:
+		_coop_end_offline()
+	else:
+		_coop_toast("Bağlantı koptu. Haritanı temizlersen savaş burada biter.", UiTheme.RED)
 
 
 func _coop_end(won: bool, lives: int, max_lives: int) -> void:
@@ -2338,6 +2434,8 @@ func _coop_end(won: bool, lives: int, max_lives: int) -> void:
 	for c in overlay.get_children():
 		c.queue_free()
 	Online.message.disconnect(_on_coop_msg)
+	if Online.closed.is_connected(_on_coop_closed):
+		Online.closed.disconnect(_on_coop_closed)
 	var s := 0
 	if not spectating:
 		# stars from the share of the castle that still stands, on the solo scale
