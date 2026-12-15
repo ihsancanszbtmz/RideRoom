@@ -28,6 +28,8 @@ var hero_xp: int:
 var adfree_until := 0.0    # unix time: no level-end ads until then
 var adfree_progress := 0   # ads watched toward the next ad-free hour
 var tutorial_done := false
+var tutorial_full := false # read to the end at least once (not skipped): one of the ways into online play
+var tutorial_forced := false # the next level 1 shows the tutorial without a skip button
 var sub_tier := 0          # highest active subscription Google Play reported
 var sub_seen := 0.0        # unix time of that report
 var difficulty := "normal" # easy | normal | hard
@@ -63,7 +65,7 @@ func to_dict() -> Dictionary:
 	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
 		"ads": ads, "battles": battles, "heroic": heroic, "hero": hero, "hero_xps": hero_xps,
 		"difficulty": difficulty, "seen": seen, "adfree_until": adfree_until, "adfree_progress": adfree_progress,
-		"tutorial_done": tutorial_done, "sub_tier": sub_tier, "sub_seen": sub_seen,
+		"tutorial_done": tutorial_done, "tutorial_full": tutorial_full, "tutorial_forced": tutorial_forced, "sub_tier": sub_tier, "sub_seen": sub_seen,
 		"player_name": player_name, "player_id": player_id, "player_token": player_token, "play_secs": play_secs,
 		"account": account,
 		"stars_secs": stars_secs, "level_secs": level_secs, "hero_secs": hero_secs, "last_ranks": last_ranks, "best": _best}
@@ -89,6 +91,8 @@ func from_dict(d: Dictionary) -> void:
 	sub_seen = float(d.get("sub_seen", 0.0))
 	# an existing save has seen the first battle already
 	tutorial_done = bool(d.get("tutorial_done", not d.get("stars", {}).is_empty()))
+	tutorial_full = bool(d.get("tutorial_full", false))
+	tutorial_forced = bool(d.get("tutorial_forced", false))
 	difficulty = String(d.get("difficulty", "normal"))
 	seen = d.get("seen", {})
 	# saves from before the tiered upgrades: map the old single upgrades over
@@ -195,6 +199,17 @@ func _track_best() -> void:
 func set_player_name(n: String) -> void:
 	player_name = n.strip_edges().left(16)
 	save()
+
+
+## Online play needs some footing: 2 stars on level 1, or 1 star and the
+## tutorial read to the end. "" when allowed, otherwise what is missing.
+func online_block() -> String:
+	var s1 := level_stars(1)
+	if s1 >= 2 or (s1 >= 1 and tutorial_full):
+		return ""
+	if s1 >= 1:
+		return "tutorial"
+	return "level1"
 
 
 func level_stars(n: int) -> int:

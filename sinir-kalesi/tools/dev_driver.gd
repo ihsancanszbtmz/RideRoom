@@ -80,6 +80,9 @@ func _ff(bs: BattleScreen, secs: float, with_bot := true) -> void:
 		bs.bot = BattleBot.new(bs.battle)
 	var t := 0.0
 	while t < secs and not bs.finished:
+		if bs._holding():   # co-op: someone's connection is gone, every map waits
+			await _frames(1)
+			continue
 		for i in 60:
 			if bs.bot != null:
 				bs.bot.update(Battle.DT)
@@ -948,7 +951,76 @@ func _selftest() -> void:
 	check(main.find_child("PlayBtn", true, false) != null, "close returns to the menu")
 	await _subs_test()
 	await _hero_unlock_test()
+	await _online_gate_test()
+	await _rank_badge_test()
 	print("SELFTEST %d checks, %d failed" % [checks, fails])
+
+
+## Online needs 2 stars on level 1, or 1 star and the whole tutorial.
+func _online_gate_test() -> void:
+	var keep_stars: Dictionary = Profile.stars.duplicate(true)
+	var keep_acc := Profile.account
+	Profile.account = true
+	Profile.stars = {}
+	Profile.tutorial_full = false
+	Profile.tutorial_forced = false
+	main.show_online()
+	await _wait(0.2)
+	check(main.find_child("OnlineGate", true, false) != null and main.find_child("CreateRoom", true, false) == null,
+			"online: shut without level 1")
+	Profile.stars = {"1": 1}
+	main.show_online()
+	await _wait(0.2)
+	check(Profile.online_block() == "tutorial" and main.find_child("OnlineGate", true, false) != null,
+			"online: 1 star with a skipped tutorial is not enough")
+	await _press(main.find_child("GateGo", true, false))
+	await _wait(0.5)
+	var bs = main.battle()
+	check(bs != null and Profile.tutorial_forced and bs.card_open, "online: the gate starts level 1 with the tutorial")
+	var skip_btn := false
+	for b in (bs.find_children("*", "Button", true, false) if bs != null else []):
+		if (b as Button).text == "Eğitimi geç" and (b as Button).is_visible_in_tree():
+			skip_btn = true
+	check(not skip_btn, "online: this tutorial cannot be skipped")
+	var steps := 0
+	while bs != null and bs.card_open and steps < 10:
+		await _press(bs.find_child("CardOk", true, false))
+		await _wait(0.25)
+		steps += 1
+	check(Profile.tutorial_full and not Profile.tutorial_forced and Profile.online_block() == "", "online: tutorial read through opens online play")
+	Profile.stars = {"1": 2}
+	Profile.tutorial_full = false
+	check(Profile.online_block() == "", "online: 2 stars open it without the tutorial")
+	main.show_online()
+	await _wait(0.2)
+	check(main.find_child("CreateRoom", true, false) != null, "online: the room screen opens")
+	Profile.stars = keep_stars
+	Profile.account = keep_acc
+	Profile.tutorial_full = true
+	main.show_menu()
+	await _wait(0.2)
+
+
+## The global-rank badge sits right of the war-chest button and fits the bar.
+func _rank_badge_test() -> void:
+	var keep: Dictionary = Net.ranks.duplicate()
+	Net.ranks = {"stars": 3, "level": 2, "hero": 1}
+	main.start_battle(1)
+	await _wait(1.4)
+	var bs = main.battle()
+	var rb: Control = bs.find_child("RankBanner", true, false) if bs != null else null
+	check(rb != null and rb.visible, "rank badge shows before the first wave")
+	if rb != null:
+		var r := rb.get_global_rect()
+		var fr: Rect2 = bs.funds_btn.get_global_rect()
+		var ok: bool = r.position.x >= (fr.end.x if bs.funds_btn.visible else 300.0) - 1.0 and r.end.x < bs.btn_speed.get_global_rect().position.x
+		check(ok and r.position.y < 40.0, "rank badge beside the war chest, clear of the buttons (%s / %s)" % [r, fr])
+		var txt: Label = rb.find_child("RankText", true, false)
+		check(txt != null and txt.text == "GLOBAL 1.", "rank badge says GLOBAL 1.")
+	await _shot(OS.get_user_data_dir(), "rank_badge")
+	Net.ranks = keep
+	main.show_menu()
+	await _wait(0.2)
 
 
 ## Winning the level that frees a commander shows the reveal once, after the ad.
@@ -1116,6 +1188,32 @@ func _until(cond: Callable, secs: float) -> bool:
 	return cond.call()
 
 
+var _hold_seen: Array = []
+
+
+## Host side of the drop test: the guest's link goes, my battle pauses, then resumes.
+func _watch_hold(bs: BattleScreen, shots: String) -> void:
+	if not await _until(func(): return bs.coop_hold, 240.0):
+		return
+	_hold_seen.append("pause")
+	await _wait(0.4)
+	if bs.find_child("HoldCard", true, false) != null:
+		_hold_seen.append("card")
+	if shots != "":
+		await _shot(shots, "c09_host_paused")
+	# after 10 s the vote: I choose to wait for him
+	if await _until(func(): return bs.find_child("VoteKick2", true, false) != null, 20.0):
+		_hold_seen.append("vote")
+		await _wait(0.3)
+		if shots != "":
+			await _shot(shots, "c10_host_vote")
+		var wb: Button = bs.find_child("VoteWait2", true, false)
+		if wb != null:
+			wb.pressed.emit()
+	if await _until(func(): return not bs.coop_hold, 40.0):
+		_hold_seen.append("resume")
+
+
 ## Plays one co-op battle against the local server: --coop=host|guest|watch
 ## --server=http://127.0.0.1:8787 --room-file=PATH (--shots=DIR for pictures).
 func _coop_test(role: String) -> void:
@@ -1190,6 +1288,8 @@ func _coop_test(role: String) -> void:
 	check(bs.chat != null, role + ": chat box in battle")
 	bs.bot = BattleBot.new(bs.battle)
 	await _ff(bs, 6.0)
+	if role == "host":
+		_watch_hold(bs, shots)
 	var other := 2 if me == 1 else 1
 	var om: CoopSync.Mirror = bs.mirrors[other]
 	check(await _until(func(): return om.age < 1.0 and om.b.towers.size() > 0, 15.0), role + ": the other map streams in with its towers")
@@ -1234,8 +1334,32 @@ func _coop_test(role: String) -> void:
 		check(Online.chat_log.any(func(l): return String(l["text"]).contains("erken başlattı")), "guest: 'erken başlattı' note")
 		if shots != "":
 			await _shot(shots, "c04_guest_battle")
+		# the connection drops mid-battle: the room waits, I come back where I was
+		var wv := bs.battle.wave
+		var gold_before := bs.battle.gold
+		Online.test_block = true   # stay away long enough for the vote to open
+		Online.ws.close()
+		check(await _until(func(): return Online.lost, 6.0), "guest: knows the connection is gone")
+		check(await _until(func(): return bs.find_child("HoldCard", true, false) != null, 3.0), "guest: 'BAĞLANTI KOPTU' card")
+		var t_frozen := bs.battle.time
+		var moved := false
+		for i in 8:   # it reconnects within a second or so on a local server
+			await _frames(1)
+			if Online.lost and not is_equal_approx(bs.battle.time, t_frozen):
+				moved = true
+		check(not moved, "guest: my map holds still while the link is down")
+		if shots != "":
+			await _shot(shots, "c08_guest_lost")
+		await _wait(14.0)
+		Online.test_block = false
+		check(await _until(func(): return not Online.lost and Online.connected, 25.0), "guest: reconnected by itself (%d tries)" % Online.tries)
+		check(await _until(func(): return bs.find_child("HoldCard", true, false) == null, 10.0), "guest: the card goes, the battle goes on")
+		check(bs.battle.wave >= wv and bs.battle.gold >= gold_before - 1, "guest: my map is where I left it")
+		check(Online.chat_log.any(func(l): return String(l["text"]).contains("yeniden bağlandın")), "guest: 'yeniden bağlandın' note")
 	var waves_seen := bs.battle.wave
 	await _ff(bs, 900.0)
+	if role == "host":
+		check(_hold_seen.size() >= 4, "host: saw the room pause for Melih and go on (%s)" % str(_hold_seen))
 	check(await _until(func(): return bs.finished, 120.0), role + ": the battle ended for both")
 	check(bs.battle.wave >= waves_seen, role + ": waves only go forward")
 	await _wait(1.6)

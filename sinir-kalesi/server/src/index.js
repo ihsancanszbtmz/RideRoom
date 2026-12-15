@@ -19,6 +19,9 @@ const MAX_MEMBERS = 10;     // people in a room (the rest wait or watch)
 const MAX_STARS = 48;       // 12 levels x 3 stars + 12 heroic stars
 const MAX_LEVEL = 12;
 const ROOM_TTL_MS = 3 * 3600 * 1000;
+const LOST_MS = 6000;          // a fighter silent this long has lost the connection
+const VOTE_AFTER_MS = 10000;   // then, after this long, the others may vote to go on without them
+const ALL_LOST_MS = 120000;    // everyone gone this long: the battle is over
 const ONLINE_MS = 75 * 1000; // a heartbeat this recent means "online"
 const MAX_SAVE = 256 * 1024;
 const PBKDF2_ITER = 100000;
@@ -479,6 +482,8 @@ export class Room {
     this.host = 0;          // member slot
     this.level = 1;
     this.last = [];         // ids of the last battle's players (for "4/6 back in the lobby")
+    this.kicked = new Set(); // ids voted out of a battle, told so when they come back
+    this.timer = null;
     this.resetBattle();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.code = (await ctx.storage.get("code")) ?? "";
@@ -498,6 +503,8 @@ export class Room {
     this.wave = 0;
     this.seed = 0;
     this.snaps = {};        // battle slot -> last snapshot (for people who start watching)
+    this.paused = false;    // someone lost the connection: every map waits
+    this.allLostT = 0;
   }
 
   async fetch(req) {
@@ -591,16 +598,20 @@ export class Room {
     if (nameProblem(name)) name = "Komutan";
     const hero = String(q.get("hero") ?? "alp").replace(/[^a-z]/g, "").slice(0, 16) || "alp";
     const watch = q.get("watch") === "1";
+    if (this.kicked.has(id)) {
+      // voted out while the connection was gone: say so once, then the door is open again
+      this.kicked.delete(id);
+      this.send(ws, { t: "kicked" });
+      try { ws.close(1000, "kicked"); } catch {}
+      return;
+    }
     let p = this.members.find((x) => x && x.id === id);
+    let rejoin = false;
     if (p) {
       if (p.ws && p.ws !== ws) try { p.ws.close(1000, "replaced"); } catch {}
-      // back after a drop: a map that was lost with the connection cannot be resumed
-      if (p.st === "match") {
-        p.done = true;
-        p.st = "lobby";
-        this.checkWin();
-      }
-      Object.assign(p, { ws, on: true, name, hero });
+      // back after a drop: the map waited (paused) and goes on where it stopped
+      rejoin = p.st === "match" && this.started && !this.ended && !p.dropped;
+      Object.assign(p, { ws, on: true, name, hero, seen: Date.now() });
     } else {
       if (this.live().length >= MAX_MEMBERS) return fail(`Oda dolu (${MAX_MEMBERS} kişi)`);
       let free = this.members.findIndex((x) => !x);
@@ -617,6 +628,13 @@ export class Room {
     this.send(ws, { t: "you", s: p.slot });
     this.broadcast(this.roomMsg());
     if (p.st === "watch") this.sendWatch(p);
+    if (rejoin) {
+      this.send(ws, this.battleInfo("rejoin"));
+      for (const [bs, d] of Object.entries(this.snaps)) if (Number(bs) !== p.bs) this.send(ws, { t: "snap", s: Number(bs), d });
+      this.toMatch({ t: "back_in", s: p.bs, name: p.name }, p.bs);
+      this.tick();
+      if (this.paused) this.sendPause();   // tell the one who came back who is still missing
+    }
   }
 
   sendWatch(p) {
@@ -627,15 +645,88 @@ export class Room {
   onClose(p, ws) {
     if (p.ws !== ws || !p.on) return;
     p.on = false;
-    const fighting = this.started && p.st === "match";
+    const fighting = this.started && !this.ended && p.st === "match";
     if (!fighting) this.members[p.slot - 1] = null;
     this.pickHost();
     this.broadcast(this.roomMsg());
-    if (fighting) {
-      p.done = true;
-      this.toMatch({ t: "left", s: p.bs, name: p.name });
-      this.checkWin();
+    // a fighter's slot waits for them: the battle pauses until they are back or voted out
+    if (fighting) this.tick();
+  }
+
+  // ---- lost connections: pause, wait, vote
+
+  isLost(x, now) {
+    return x.st === "match" && !x.done && !x.dropped && (!x.on || (x.seen && now - x.seen > LOST_MS));
+  }
+
+  // who may vote on a lost player: the others still in the battle and connected
+  voters(x) {
+    return this.fighters.filter((y) => y !== x && y.st === "match" && !y.dropped && !y.lostAt && y.on);
+  }
+
+  need(x) {
+    return Math.max(1, Math.ceil(this.voters(x).length / 2));
+  }
+
+  sendPause() {
+    const now = Date.now();
+    const lost = this.fighters.filter((x) => x.lostAt).map((x) => ({
+      s: x.bs, name: x.name, ms: now - x.lostAt, vote: !!x.voteOpen, yes: x.votes ? x.votes.size : 0, need: this.need(x),
+      by: x.votes ? [...x.votes] : [],
+    }));
+    const was = this.paused;
+    this.paused = lost.length > 0;
+    if (this.paused) this.toMatch({ t: "pause", lost });
+    else if (was) this.toMatch({ t: "resume" });
+  }
+
+  tick() {
+    if (!this.started || this.ended) {
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+      return;
     }
+    const now = Date.now();
+    let changed = false;
+    for (const x of this.fighters) {
+      const lost = this.isLost(x, now);
+      if (lost && !x.lostAt) {
+        Object.assign(x, { lostAt: now, votes: new Set(), voteOpen: false });
+        changed = true;
+      } else if (!lost && x.lostAt) {
+        Object.assign(x, { lostAt: 0, votes: null, voteOpen: false });
+        changed = true;
+      }
+      if (x.lostAt && !x.voteOpen && now - x.lostAt >= VOTE_AFTER_MS) {
+        x.voteOpen = true;
+        changed = true;
+      }
+    }
+    if (changed) this.sendPause();
+    const here = this.fighters.filter((x) => x.st === "match" && !x.dropped && !x.lostAt);
+    if (here.length) this.allLostT = 0;
+    else if (!this.allLostT) this.allLostT = now;
+    else if (now - this.allLostT > ALL_LOST_MS) return this.end(false, true);
+    this.checkWin();
+  }
+
+  // voted out: the battle goes on without them; they are told when they come back
+  drop(x) {
+    Object.assign(x, { dropped: true, done: true, lostAt: 0, votes: null, voteOpen: false });
+    this.kicked.add(x.id);
+    this.toMatch({ t: "dropped", s: x.bs, name: x.name });
+    if (x.on && x.ws) {
+      this.send(x.ws, { t: "kicked" });
+      this.kicked.delete(x.id);
+      x.on = false;
+      try { x.ws.close(1000, "kicked"); } catch {}
+    }
+    x.st = "gone";
+    this.members[x.slot - 1] = null;
+    this.pickHost();
+    this.broadcast(this.roomMsg());
+    this.sendPause();
+    this.checkWin();
   }
 
   onMessage(p, ws, raw) {
@@ -688,6 +779,9 @@ export class Room {
         this.started = true;
         this.seed = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff;
         this.last = ready.map((x) => x.id);
+        for (const x of ready) Object.assign(x, { dropped: false, lostAt: 0, votes: null, voteOpen: false, seen: Date.now() });
+        if (this.timer) clearInterval(this.timer);
+        this.timer = setInterval(() => this.tick(), 1000);
         const info = JSON.stringify(this.battleInfo("start"));
         for (const x of ready) this.send(x.ws, info);
         this.broadcast(this.roomMsg());
@@ -772,29 +866,43 @@ export class Room {
       case "emote":
         if (fighter) this.toMatch({ t: "emote", s: p.bs, e: int(m.e, 0, 9) });
         break;
+      case "kick": {   // vote on a player whose connection is gone
+        if (!fighter || p.lostAt || !target || target === p || !target.voteOpen) return;
+        if (m.yes) target.votes.add(p.slot);
+        else target.votes.delete(p.slot);
+        if (target.votes.size >= this.need(target)) this.drop(target);
+        else this.sendPause();
+        break;
+      }
+      case "quit":     // my map is clear: I take my stars and go, the others play on
+        if (!fighter || !p.done) return;
+        p.st = "result";
+        this.toMatch({ t: "quit", s: p.bs, name: p.name });
+        this.broadcast(this.roomMsg());
+        this.sendPause();
+        this.checkWin();
+        break;
     }
   }
 
   checkWin() {
     if (!this.started || this.ended) return;
-    const on = this.fighters.filter((x) => x.on && x.st === "match");
-    if (on.length === 0) {
-      this.end(false, true);
-      return;
-    }
-    // a fighter silent for 20 s (lost network) no longer holds the battle up
-    const now = Date.now();
-    const out = (x) => x.done || !x.on || (x.seen && now - x.seen > 20000);
-    if (this.fighters.some((x) => x.done) && this.fighters.every(out)) this.end(true);
+    // won when every map is clear (or its player was voted out); a lost
+    // connection holds the battle (paused) until it is back or voted out
+    if (this.fighters.some((x) => x.done && !x.dropped) && this.fighters.every((x) => x.done)) this.end(true);
   }
 
   end(won, empty = false) {
     if (this.ended) return;
     this.ended = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.paused = false;
     if (!empty) this.toMatch({ t: "end", won, lives: this.lives, max: this.max, gates: this.gates, down: this.down });
     this.started = false;
     for (const x of this.live()) {
       if (x.st === "match" || x.st === "watch") x.st = "result";
+      x.lostAt = 0;
       x.bs = 0;
       x.done = false;
     }

@@ -17,7 +17,9 @@ signal watch_started(info: Dictionary)    # I am watching the running battle
 signal message(m: Dictionary)             # in-battle: snap, wave, gold, ask, nope, spell, lives, wall, done, left, end, emote
 signal chat_line(line: Dictionary)        # {name, text, color, sys}
 signal failed(text: String)
-signal closed
+signal closed                             # gone for good (left, or gave up reconnecting)
+signal link_changed(up: bool)             # lost the room / back in it (it keeps trying meanwhile)
+signal kicked                             # the others voted to go on without me
 
 const MAX_PLAYERS := 6      # maps in one battle
 const MAX_MEMBERS := 10     # people in a room
@@ -39,10 +41,20 @@ var connected := false
 var _was_open := false
 var _ping_t := 0.0
 var _create_busy := false
+var test_block := false     # dev tests: keep the connection down for a while
+var lost := false           # the connection dropped: trying again every few seconds
+var lost_secs := 0.0
+var tries := 0
+var _retry_t := 0.0
+var _try_t := 0.0
+var _rx_t := 0.0            # time since the server last said anything
+const RETRY_EVERY := 2.0
+const GIVE_UP := 240.0
+const SILENT := 7.0         # in battle the server answers a ping every 2 s
 
 
 func in_room() -> bool:
-	return ws != null
+	return ws != null or lost
 
 
 func is_host() -> bool:
@@ -116,6 +128,11 @@ func join(room_code: String, watch_now := false) -> void:
 		failed.emit("Oda kodu 4 harf/rakam olmalı.")
 		code = ""
 		return
+	chat_log.clear()
+	_open_socket(watch_now)
+
+
+func _open_socket(watch_now := false) -> void:
 	ws = WebSocketPeer.new()
 	ws.inbound_buffer_size = 1 << 21
 	ws.outbound_buffer_size = 1 << 20
@@ -128,13 +145,14 @@ func join(room_code: String, watch_now := false) -> void:
 		return
 	_was_open = false
 	connected = false
-	chat_log.clear()
+	_rx_t = 0.0
 
 
 func leave() -> void:
 	if ws != null:
 		ws.close(1000, "bye")
 	ws = null
+	lost = false
 	code = ""
 	me = 0
 	host = 0
@@ -190,6 +208,27 @@ func _add_line(line: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if lost:
+		lost_secs += delta
+		if lost_secs > GIVE_UP:
+			leave()
+			closed.emit()
+			return
+		if ws == null:
+			if test_block:
+				return
+			_retry_t -= delta
+			if _retry_t <= 0.0:
+				_retry_t = RETRY_EVERY
+				tries += 1
+				_try_t = 0.0
+				_open_socket()
+			return
+		_try_t += delta
+		if ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING and _try_t > 6.0:
+			ws.close()
+			ws = null   # a try that hangs: give the next one its chance
+			return
 	if ws == null:
 		return
 	ws.poll()
@@ -198,22 +237,49 @@ func _process(delta: float) -> void:
 		if not _was_open:
 			_was_open = true
 			connected = true
+			_rx_t = 0.0
+			if lost:
+				lost = false
+				link_changed.emit(true)
 		_ping_t += delta
-		if _ping_t > 10.0:
+		_rx_t += delta
+		var fighting := started_flag and my_state() == "match"
+		if _ping_t > (2.0 if fighting else 10.0):
 			_ping_t = 0.0
 			send({"t": "ping"})
 		while ws != null and ws.get_available_packet_count() > 0:
+			_rx_t = 0.0
 			var txt := ws.get_packet().get_string_from_utf8()
 			var m: Variant = JSON.parse_string(txt)
 			if m is Dictionary:
 				_on_message(m)
+		# a phone that lost its network can keep a dead socket "open" for minutes
+		if ws != null and fighting and _rx_t > SILENT:
+			ws.close(1000, "silent")
+			_drop()
 	elif st == WebSocketPeer.STATE_CLOSED:
-		var was := _was_open
-		ws = null
-		connected = false
-		if not was:
+		if lost:
+			ws = null   # this try failed: the next one comes in a moment
+		elif not _was_open:
+			ws = null
 			failed.emit("Odaya bağlanılamadı.")
+			closed.emit()
+		else:
+			_drop()
+
+
+## The room connection broke: keep my place (slot, battle) and try again.
+func _drop() -> void:
+	ws = null
+	connected = false
+	if code == "":
 		closed.emit()
+		return
+	lost = true
+	lost_secs = 0.0
+	tries = 0
+	_retry_t = 0.5
+	link_changed.emit(false)
 
 
 func _on_message(m: Dictionary) -> void:
@@ -231,6 +297,15 @@ func _on_message(m: Dictionary) -> void:
 			room_changed.emit()
 		"err":
 			failed.emit(String(m.get("m", "Hata")))
+			if lost:   # the room is gone: stop trying
+				leave()
+				closed.emit()
+		"kicked":
+			leave()
+			kicked.emit()
+		"rejoin":
+			info = m
+			message.emit(m)
 		"start":
 			info = m
 			started.emit(m)

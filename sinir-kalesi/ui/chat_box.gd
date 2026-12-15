@@ -17,7 +17,7 @@ func setup(p_compact: bool, w: float, h: float) -> ChatBox:
 	compact = p_compact
 	name = "Chat"
 	custom_minimum_size = Vector2(w, 0)
-	add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.05, 0.04, 0.72 if compact else 0.9), UiTheme.BRONZE, 2, 8, 8))
+	add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.05, 0.04, 0.55 if compact else 0.9), UiTheme.BRONZE, 2, 8, 8))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	add_child(v)
@@ -45,6 +45,10 @@ func setup(p_compact: bool, w: float, h: float) -> ChatBox:
 	log_box.add_theme_font_size_override("normal_font_size", 18 if compact else 20)
 	log_box.add_theme_font_size_override("bold_font_size", 18 if compact else 20)
 	log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE if compact else Control.MOUSE_FILTER_STOP
+	# the box may be see-through over the map, the words never are
+	log_box.add_theme_constant_override("outline_size", 6)
+	log_box.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	log_box.add_theme_color_override("default_color", Color("#fff6e2"))
 	v.add_child(log_box)
 	var row := HBoxContainer.new()
 	_row = row
@@ -106,6 +110,7 @@ func _send() -> void:
 
 func _add(line: Dictionary) -> void:
 	var col: Color = line.get("color", UiTheme.TEXT)
+	col = Color(col, 1.0).lightened(0.15 if col.get_luminance() < 0.55 else 0.0)   # no faded lines
 	var text := _esc(String(line.get("text", "")))
 	if bool(line.get("sys", false)):
 		log_box.append_text("[color=#%s]• %s[/color]\n" % [col.to_html(false), text])

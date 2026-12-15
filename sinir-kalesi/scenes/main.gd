@@ -15,6 +15,8 @@ func _ready() -> void:
 	Billing.purchase_failed.connect(_on_purchase_failed)
 	Online.started.connect(_on_coop_started)
 	Online.watch_started.connect(_on_watch_started)
+	Online.link_changed.connect(_on_link_changed)
+	Online.kicked.connect(_on_kicked)
 	get_viewport().gui_focus_changed.connect(_web_text_input)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
@@ -889,11 +891,51 @@ func _need_account(back: Callable) -> bool:
 	return true
 
 
+## Online play needs 2 stars on level 1, or 1 star and the whole tutorial.
+## Shows what is missing and leads there; true when the way is shut.
+func _online_gate(back: Callable) -> bool:
+	var why := Profile.online_block()
+	if why == "":
+		return false
+	_clear()
+	var root := _ui()
+	root.name = "OnlineGate"
+	_top_bar(root, "ONLINE OYUN", back)
+	var v := _center_box(root, 680)
+	var t := UiTheme.title("ÖNCE HAZIRLIK", 44)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var text := ("Online savaşa katılmak için 1. bölümü en az 2 yıldızla bitir, ya da 1 yıldızla bitirip "
+			+ "eğitimi baştan sona tamamla.")
+	if why == "tutorial":
+		text += "\n\n1. bölümü 1 yıldızla bitirdin ama eğitimi geçmiştin. Eğitimi tamamla (bu sefer atlanamaz) ya da 2 yıldız al."
+	var l := UiTheme.outlined(UiTheme.label(text, 24, UiTheme.TEXT), 5)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 680
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	var go := _button(v, "Eğitimle 1. Bölümü Oyna" if not Profile.tutorial_full else "1. Bölümü Oyna", func():
+		if not Profile.tutorial_full:
+			Profile.tutorial_forced = true
+			Profile.save()
+		start_battle(1), 680)
+	go.name = "GateGo"
+	go.add_theme_font_size_override("font_size", 28)
+	var st := UiTheme.label("1. bölüm: %d / 3 yıldız  ·  Eğitim: %s" % [Profile.level_stars(1), "tamamlandı" if Profile.tutorial_full else "tamamlanmadı"],
+			20, UiTheme.MUTED)
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(st)
+	_fade_in(root)
+	return true
+
+
 func show_online() -> void:
 	if Online.in_room():
 		show_lobby()
 		return
 	if _need_account(show_menu):
+		return
+	if _online_gate(show_menu):
 		return
 	_clear()
 	var root := _ui()
@@ -980,7 +1022,54 @@ func _on_online_failed(text: String) -> void:
 		_toast(text, Color("#ff8a7a"))
 
 
+## Outside a battle: a strip at the top while the room connection is being
+## tried again (the battle screen has its own pause card).
+var _link_layer: CanvasLayer
+var _link_lbl: Label
+
+
+func _on_link_changed(up: bool) -> void:
+	if _link_layer != null:
+		_link_layer.queue_free()
+		_link_layer = null
+		_link_lbl = null
+	if screen != null and (screen is BattleScreen):
+		return
+	if up:
+		_toast("Odaya yeniden bağlandın.", UiTheme.GREEN)
+		return
+	_link_layer = CanvasLayer.new()
+	_link_layer.layer = 61
+	add_child(_link_layer)
+	_link_lbl = UiTheme.label("", 24, Color("#ffcf6a"), UiTheme.bold_font())
+	_link_lbl.name = "LinkBanner"
+	_link_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_link_lbl.add_theme_stylebox_override("normal", UiTheme.box(Color(0.1, 0.05, 0.04, 0.95), Color("#e0554a"), 3, 10, 10))
+	_link_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_link_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_link_lbl.position.y = 8
+	_link_layer.add_child(_link_lbl)
+
+
+func _process(_delta: float) -> void:
+	if _link_lbl != null:
+		_link_lbl.text = "  Bağlantı koptu — yeniden bağlanılıyor…  %d. deneme · %d sn  " % [maxi(1, Online.tries), int(Online.lost_secs)]
+
+
+func _on_kicked() -> void:
+	if screen != null and (screen is BattleScreen):
+		return
+	_online_msg = "Odadan ayrıldın: bağlantın uzun süre gelmedi."
+	_toast("Odadan ayrıldın: bağlantın uzun süre gelmedi.", Color("#ff8a7a"))
+	if find_child("Lobby", true, false) != null:
+		show_online()
+
+
 func _on_online_closed() -> void:
+	if _link_layer != null:
+		_link_layer.queue_free()
+		_link_layer = null
+		_link_lbl = null
 	if screen != null and (screen is BattleScreen):
 		return
 	if find_child("Lobby", true, false) != null:
@@ -1222,6 +1311,8 @@ func _on_invited(from: String, room: String) -> void:
 	yes.pressed.connect(func():
 		Sfx.play("click")
 		layer.queue_free()
+		if _online_gate(show_menu):
+			return
 		_hook_online()
 		_joining = true
 		show_friends(show_online)
@@ -1378,6 +1469,8 @@ func _fill_friends(list: VBoxContainer, msg: Label) -> void:
 				w2.name = "Watch_" + fname
 			if st == "lobby" and room != "" and room != Online.code:
 				_button(row, "Katıl", func():
+					if _online_gate(show_menu):
+						return
 					_hook_online()
 					_joining = true
 					Online.join(room), 120).name = "Join_" + fname

@@ -87,6 +87,14 @@ var mirror_views := {}           # slot -> BattleView
 var mirror_roots := {}           # slot -> Node2D
 var strip_lbls := {}             # slot -> Label over that map
 var coop_cleared := false        # my map is clean, waiting for the others
+var coop_hold := false           # someone's connection is gone: every map waits
+var _hold_info: Array = []       # [{s, name, ms, vote, yes, need, by}] from the room
+var _hold_at := 0                # ticks when _hold_info arrived
+var _hold_box: Control
+var _hold_key := ""              # what the box shows, to rebuild only on change
+var _hold_time: Label
+var _coop_gone := {}             # battle slot -> true: voted out of the battle
+var _exit_shown := false
 var coop_gates: Array = []       # leaks per gate (one gate per player)
 var coop_down: Array = []        # walls that fell
 var lbl_gates: Label
@@ -158,6 +166,8 @@ func setup(n: int, p_heroic := false, p_coop := {}, p_watch := false) -> void:
 		_build_coop_hud()
 		Online.message.connect(_on_coop_msg)
 		Online.closed.connect(_on_coop_closed)
+		Online.link_changed.connect(_on_link_changed)
+		Online.kicked.connect(_on_kicked)
 		Online.note("Savaş başladı: %d harita, ortak kale %d can. İlk dalga %d sn sonra ya da biri BAŞLAT deyince." % [n_players, battle.max_lives, int(COOP_PREP)])
 	get_viewport().size_changed.connect(_layout)
 	_layout()
@@ -250,9 +260,12 @@ func _process(delta: float) -> void:
 		return
 	if AdService.showing:
 		return   # the world holds still while a rewarded ad is on screen
-	if not finished and not spectating and battle.state == Battle.State.RUNNING:
+	var hold := _holding()
+	if hold:
+		_refresh_hold()
+	if not finished and not spectating and not hold and battle.state == Battle.State.RUNNING:
 		Profile.play_secs += delta
-	if not finished and not spectating:
+	if not finished and not spectating and not hold:
 		_acc += minf(delta, 0.1) * speed
 		var steps := 0
 		while _acc >= Battle.DT and steps < MAX_STEPS:
@@ -264,7 +277,7 @@ func _process(delta: float) -> void:
 			_handle_events()
 			if finished:
 				break
-	view.step_visuals(delta * (speed if not finished else 1))
+	view.step_visuals(0.0 if hold else delta * (speed if not finished else 1))
 	if view.shake_request > 0.0:
 		_shake = maxf(_shake, view.shake_request)
 		view.shake_request = 0.0
@@ -537,13 +550,14 @@ const TUTORIAL := [
 
 
 func _start_tutorial() -> void:
-	if bot != null or Profile.tutorial_done or level_n != 1 or heroic:
+	if bot != null or level_n != 1 or heroic or (Profile.tutorial_done and not Profile.tutorial_forced):
 		return
+	var forced := Profile.tutorial_forced   # needed for online play: no skipping this time
 	for i in TUTORIAL.size():
 		var st: Array = TUTORIAL[i]
 		_queue_card({"kicker": "EĞİTİM  %d / %d" % [i + 1, TUTORIAL.size()], "title": st[1], "sprite": st[0],
 				"body": st[2], "button": "Başla" if i == TUTORIAL.size() - 1 else "İleri",
-				"skip": i < TUTORIAL.size() - 1, "tutorial": true})
+				"skip": i < TUTORIAL.size() - 1 and not forced, "tutorial": true})
 
 
 ## A level that opens something new says so once, with a card per unlock.
@@ -666,6 +680,9 @@ func _next_card() -> void:
 func _finish_card(c: Dictionary, skipped := false) -> void:
 	if c.get("tutorial", false) and (skipped or c.get("button", "") == "Başla"):
 		Profile.tutorial_done = true
+		if not skipped:
+			Profile.tutorial_full = true
+			Profile.tutorial_forced = false
 		Profile.save()
 	_next_card()
 
@@ -1271,9 +1288,8 @@ func _build_hud() -> void:
 	funds_btn = Button.new()
 	funds_btn.text = "Savaş Hazinesi: +%d altın  (reklam)" % FUNDS
 	funds_btn.add_theme_font_size_override("font_size", 22)
-	funds_btn.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	funds_btn.position = Vector2(-190, 14)
-	funds_btn.size = Vector2(380, 52)
+	funds_btn.position = Vector2(FUNDS_X, 12)
+	funds_btn.size = Vector2(360, 52)
 	funds_btn.pressed.connect(_on_funds)
 	funds_btn.visible = AdService.can_show("war_funds")
 	root.add_child(funds_btn)
@@ -1329,8 +1345,19 @@ func _refresh_hud() -> void:
 		btn_hero.cooldown.value = h.respawn_t / battle.hero_respawn()
 		btn_hero.caption.text = str(ceili(h.respawn_t))
 	btn_hero.set_selected(_hero_sel)
+	if is_coop() and coop_cleared and not finished and not spectating:
+		# my map is clear: the horn becomes a door out, with my stars
+		for b in _wave_btns:
+			b.visible = true
+			if not _exit_shown:
+				b.icon_rect.texture = Atlas.ui("ic_exit")
+				b.caption.text = "ÇIK"
+			b.scale = Vector2.ONE * (1.0 + 0.06 * sin(view.time * 4.0))
+		_exit_shown = true
 	var can := battle.can_call_wave() and not finished and not spectating and not _wave_pending
 	for b in _wave_btns:
+		if _exit_shown:
+			break
 		b.visible = can
 		if can:
 			b.caption.text = "BAŞLAT" if battle.state == Battle.State.PREP else "+%d" % battle.early_bonus()
@@ -1485,6 +1512,9 @@ func _build_wave_buttons() -> void:
 
 
 func _call_wave() -> void:
+	if is_coop() and coop_cleared:
+		_coop_quit()
+		return
 	if is_coop():
 		# the room starts it on every map; whoever calls it early gets the bonus
 		if spectating or _wave_pending or not battle.call_wave():
@@ -1774,6 +1804,7 @@ func _close_pause() -> void:
 
 
 const RANK_TITLES := {"stars": "YILDIZ", "level": "BÖLÜM", "hero": "KOMUTAN PUANI"}
+const FUNDS_X := 352.0   # the war-chest button, right of the resource bar; the rank badge sits right of it
 
 ## Until the first wave: "GLOBAL KOMUTAN PUANI BİRİNCİSİ" (or a top-5 place)
 ## under the top bar, in gold. It fades out when the battle begins.
@@ -1792,34 +1823,34 @@ func _build_rank_banner(root: Control) -> void:
 		return
 	var first := not firsts.is_empty()
 	var col := UiTheme.GOLD if first else Color("#d8dde3")
+	var line1 := "GLOBAL 1." if first else "GLOBAL %d." % int(best[1])
+	var line2 := (" · ".join(firsts) if first else String(RANK_TITLES[best[0]])) + " SIRALAMASI"
 	rank_banner = PanelContainer.new()
 	rank_banner.name = "RankBanner"
 	rank_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rank_banner.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.06, 0.03, 0.9), col, 3, 10, 10))
+	rank_banner.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.06, 0.03, 0.94), col, 2, 8, 6))
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
+	h.add_theme_constant_override("separation", 8)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rank_banner.add_child(h)
-	for side in 2:
-		var ic := TextureRect.new()
-		ic.texture = Atlas.ui("ic_star")
-		ic.custom_minimum_size = Vector2(34, 34)
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if side == 0:
-			h.add_child(ic)
-			var l := UiTheme.label(text, 26, col, UiTheme.title_font() if first else UiTheme.bold_font())
-			l.name = "RankText"
-			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-			l.add_theme_constant_override("outline_size", 6)
-			h.add_child(l)
-		else:
-			h.add_child(ic)
+	var ic := TextureRect.new()
+	ic.texture = Atlas.ui("ic_star")
+	ic.custom_minimum_size = Vector2(36, 36)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(ic)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", -6)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(tv)
+	var l := UiTheme.label(line1, 22, col, UiTheme.title_font() if first else UiTheme.bold_font())
+	l.name = "RankText"
+	tv.add_child(l)
+	tv.add_child(UiTheme.label(line2, 15, UiTheme.TEXT, UiTheme.bold_font()))
 	root.add_child(rank_banner)
-	rank_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	rank_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	rank_banner.position.y = 64 if not is_coop() else 74
+	# right of the war-chest button (or in its place once it is gone)
+	rank_banner.position = Vector2(FUNDS_X + (372.0 if AdService.can_show("war_funds") and not spectating else 0.0), 10)
 	rank_banner.pivot_offset = rank_banner.size / 2.0
 	rank_banner.modulate.a = 0.0
 	var tw := rank_banner.create_tween()
@@ -1943,6 +1974,10 @@ func _second_chance() -> void:
 
 
 func _exit_tree() -> void:
+	for sig in [Online.message, Online.closed, Online.link_changed, Online.kicked]:
+		for cb in [_on_coop_msg, _on_coop_closed, _on_link_changed, _on_kicked]:
+			if (sig as Signal).is_connected(cb):
+				(sig as Signal).disconnect(cb)
 	Sfx.world_muted = false
 	Sfx.ambience("")
 	get_tree().paused = false
@@ -1997,6 +2032,7 @@ func _setup_watch(n: int) -> void:
 	_build_hud()
 	_build_coop_hud()
 	Online.message.connect(_on_coop_msg)
+	Online.link_changed.connect(_on_link_changed)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	Sfx.music("music_battle")
@@ -2161,7 +2197,7 @@ func _refresh_gates() -> void:
 
 
 func _coop_process(delta: float) -> void:
-	if not spectating and not finished:
+	if not spectating and not finished and not _holding():
 		_snap_t += delta
 		if _snap_t >= CoopSync.RATE:
 			_snap_t = 0.0
@@ -2192,7 +2228,11 @@ func _coop_process(delta: float) -> void:
 		if mirrors.has(slot) and (slot != me or spectating):
 			var m2: CoopSync.Mirror = mirrors[slot]
 			extra = "   ·   %d altın   ·   dalga %d/%d" % [m2.gold, m2.wave, maxi(m2.waves, 1)]
-			if m2.age > 6.0:
+			if _coop_gone.has(slot):
+				extra = "   ·   ODADAN AYRILDI"
+			elif _lost_name(slot) != "":
+				extra += "   ·   BAĞLANTI KOPTU"
+			elif m2.age > 6.0:
 				extra += "   ·   bağlantı bekleniyor…"
 		if coop_down[slot - 1]:
 			extra += "   ·   SUR YIKILDI"
@@ -2264,6 +2304,10 @@ func _tap_other(slot: int, p: Vector2) -> void:
 	var gid := _aim.substr(3)
 	var price := battle.gold_spell_price()
 	_set_aim("")
+	if not Online.connected:
+		Sfx.play("deny")
+		_coop_toast("Bağlantı yok: büyü gönderilemedi, altının duruyor.", Color("#ff8a6a"))
+		return
 	if not battle.pay_gold_spell(gid):
 		Sfx.play("deny")
 		return
@@ -2397,6 +2441,52 @@ func _on_coop_msg(m: Dictionary) -> void:
 			Online.note("%s haritasını temizledi." % _coop_name(s2), UiTheme.GREEN)
 		"left":
 			Online.note("%s oyundan ayrıldı." % String(m.get("name", "Bir oyuncu")), UiTheme.MUTED)
+		"pause":
+			var fresh: Array[String] = []
+			for x in m.get("lost", []):
+				if _lost_name(int(x.get("s", 0))) == "":
+					fresh.append(String(x.get("name", "")))
+			_hold_info = m.get("lost", [])
+			_hold_at = Time.get_ticks_msec()
+			if not coop_hold:
+				Sfx.play("deny")
+			coop_hold = true
+			for nm in fresh:
+				Online.note("%s: bağlantı koptu. Oyun herkes için duraklatıldı." % nm, Color("#ffb44a"))
+			_refresh_hold()
+		"resume":
+			coop_hold = false
+			_hold_info = []
+			_refresh_hold()
+			Sfx.play("horn")
+			_flash_announce("SAVAŞ DEVAM EDİYOR", UiTheme.GOLD, 1.6)
+		"back_in":
+			Online.note("%s geri bağlandı." % String(m.get("name", "")), UiTheme.GREEN)
+		"dropped":
+			_coop_gone[int(m.get("s", 0))] = true
+			Online.note("%s odadan ayrıldı: oyuna onsuz devam ediliyor." % String(m.get("name", "")), Color("#ff8a6a"))
+			_coop_toast("%s odadan ayrıldı." % String(m.get("name", "")), Color("#ff8a6a"))
+		"quit":
+			Online.note("%s yıldızlarını alıp savaştan çıktı." % String(m.get("name", "")), UiTheme.GREEN)
+		"rejoin":
+			# back in after a drop: catch up with what the room did meanwhile
+			coop_hold = false
+			_hold_info = []
+			_wave_pending = false
+			if not spectating:
+				var n := int(m.get("wave", 0))
+				if n > battle.wave:
+					battle.room_wave(n, false)
+					_handle_events()
+				battle.lives = int(m.get("lives", battle.lives))
+			var gs2: Array = m.get("gates", [])
+			for i in mini(gs2.size(), n_players):
+				coop_gates[i] = int(gs2[i])
+			var dn: Array = m.get("down", [])
+			for i in mini(dn.size(), n_players):
+				coop_down[i] = bool(dn[i])
+			_refresh_gates()
+			_refresh_hold()
 		"end":
 			_coop_end(bool(m.get("won", false)), int(m.get("lives", battle.lives)), int(m.get("max", battle.max_lives)))
 
@@ -2406,12 +2496,12 @@ func _on_coop_cleared() -> void:
 		return
 	coop_cleared = true
 	Online.send({"t": "done"})
-	if not Online.connected:
+	if not Online.in_room():
 		_coop_end_offline()
 		return
 	Sfx.play("star")
 	_flash_announce("HARİTAN TEMİZ!", UiTheme.GREEN, 2.0)
-	_coop_toast("Diğerleri bekleniyor — altın gönder ya da büyü hediye et.", UiTheme.GREEN)
+	_coop_toast("Soldaki ÇIK kapısıyla yıldızlarını alıp çıkabilir ya da arkadaşlarına yardım edebilirsin.", UiTheme.GREEN)
 
 
 ## The map on screen is another player's: its battle is heard, built from
@@ -2443,17 +2533,185 @@ func _coop_end_offline() -> void:
 	_coop_end(battle.lives > 0, battle.lives, maxi(battle.lives, int(coop.get("max", battle.lives))))
 
 
+## Reconnecting failed for minutes (or the room is gone): the battle ends here.
 func _on_coop_closed() -> void:
+	if finished:
+		return
 	if coop_cleared:
 		_coop_end_offline()
+		return
+	_end_card("BAĞLANTI KURULAMADI", "Odaya uzun süre yeniden bağlanılamadı. Savaş bu cihazda sona erdi.")
+
+
+func _on_kicked() -> void:
+	if finished:
+		return
+	_end_card("ODADAN AYRILDIN", "Bağlantın uzun süre gelmediği için takım arkadaşların oylamayla oyuna sensiz devam etti.")
+
+
+func _end_card(title: String, text: String) -> void:
+	finished = true
+	coop_hold = false
+	_refresh_hold()
+	Sfx.music("")
+	Sfx.play("defeat")
+	var v := _panel(title, Color("#e0554a"))
+	var l := UiTheme.label(text, 24)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(520, 0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	_btn(v, "Ana Menü", func():
+		Online.leave()
+		exit_requested.emit("home")).name = "HomeBtn"
+
+
+func _on_link_changed(up: bool) -> void:
+	if finished:
+		return
+	if up:
+		Online.note("Odaya yeniden bağlandın.", UiTheme.GREEN)
+		if spectating:
+			Online.watch(true)
+	_refresh_hold()
+
+
+func _holding() -> bool:
+	return is_coop() and not finished and (coop_hold or Online.lost)
+
+
+func _lost_name(slot: int) -> String:
+	for x in _hold_info:
+		if int(x.get("s", 0)) == slot:
+			return String(x.get("name", ""))
+	return ""
+
+
+## The pause card: "connection lost, reconnecting" on my side; "X's
+## connection is gone" for the others, with a vote after 10 seconds.
+func _refresh_hold() -> void:
+	if not _holding():
+		if _hold_box != null:
+			_hold_box.queue_free()
+			_hold_box = null
+			_hold_time = null
+			_hold_key = ""
+		return
+	var since := float(Time.get_ticks_msec() - _hold_at) / 1000.0
+	var key := "lost" if Online.lost else JSON.stringify(_hold_info)
+	if key != _hold_key or _hold_box == null:
+		_build_hold(key)
+	if _hold_time == null:
+		return
+	if Online.lost:
+		_hold_time.text = "Yeniden bağlanılıyor…  %d. deneme  ·  %d sn" % [maxi(1, Online.tries), int(Online.lost_secs)]
+		return
+	var parts: Array[String] = []
+	for x in _hold_info:
+		var secs := int(float(x.get("ms", 0)) / 1000.0 + since)
+		var nm := String(x.get("name", ""))
+		if bool(x.get("vote", false)):
+			parts.append("%s  ·  %d sn  ·  ayırma oyu: %d / %d" % [nm, secs, int(x.get("yes", 0)), int(x.get("need", 1))])
+		else:
+			parts.append("%s  ·  %d sn  (oylama %d sn sonra)" % [nm, secs, maxi(0, 10 - secs)])
+	_hold_time.text = "\n".join(parts)
+
+
+func _build_hold(key: String) -> void:
+	_hold_key = key
+	if _hold_box != null:
+		_hold_box.queue_free()
+	var root: Control = hud.get_child(0)
+	var d := ColorRect.new()
+	d.name = "HoldCard"
+	d.color = Color(0, 0, 0, 0.6)
+	d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	d.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(d)
+	_hold_box = d
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.07, 0.05, 0.97),
+			Color("#e0554a") if Online.lost else UiTheme.GOLD, 3, 12, 22))
+	d.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(v)
+	var title := UiTheme.title("BAĞLANTI KOPTU" if Online.lost else "OYUN DURAKLATILDI", 44,
+			Color("#ff7a6a") if Online.lost else UiTheme.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var body := UiTheme.label("", 22)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(600, 0)
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(body)
+	_hold_time = UiTheme.label("", 22, Color("#ffcf6a"), UiTheme.bold_font())
+	_hold_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hold_time.name = "HoldTime"
+	v.add_child(_hold_time)
+	if Online.lost:
+		body.text = "Oyun herkes için duraklatıldı; takım arkadaşların seni bekliyor. Bağlantın gelince kaldığın yerden devam edersin."
+		_btn(v, "Savaştan Çık", func():
+			Online.leave()
+			exit_requested.emit("home")).name = "HoldLeave"
 	else:
-		_coop_toast("Bağlantı koptu. Haritanı temizlersen savaş burada biter.", UiTheme.RED)
+		var names: Array[String] = []
+		for x in _hold_info:
+			names.append(String(x.get("name", "")))
+		body.text = "%s: bağlantı koptu. Yeniden bağlanması bekleniyor; savaş herkes için durdu." % ", ".join(names)
+		if not spectating:
+			_vote_rows(v)
+	_center_hold.call_deferred(p)
 
 
-func _coop_end(won: bool, lives: int, max_lives: int) -> void:
+func _center_hold(p: Control) -> void:
+	if is_instance_valid(p):
+		p.position = ((get_viewport_rect().size - p.size) / 2.0).floor()
+
+
+func _vote_rows(v: VBoxContainer) -> void:
+	for x in _hold_info:
+		if not bool(x.get("vote", false)):
+			continue
+		var slot := int(x.get("s", 0))
+		var by: Array = x.get("by", [])
+		var mine := by.has(Online.me) or by.has(float(Online.me))
+		var q := UiTheme.label("%s olmadan devam edilsin mi?" % String(x.get("name", "")), 22, UiTheme.TEXT, UiTheme.bold_font())
+		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(q)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 14)
+		v.add_child(row)
+		for yes in [true, false]:
+			var b := Button.new()
+			b.name = ("VoteKick%d" if yes else "VoteWait%d") % slot
+			b.text = ("✓ " if mine == yes else "") + ("Odadan ayır, devam et" if yes else "Bekle")
+			b.custom_minimum_size = Vector2(300 if yes else 200, 60)
+			if yes:
+				b.add_theme_color_override("font_color", Color("#ff9a7a"))
+			b.pressed.connect(func():
+				Sfx.play("click")
+				Online.send({"t": "kick", "to": slot, "yes": yes}))
+			row.add_child(b)
+
+
+## My map is clear: take my stars and leave; the others play on.
+func _coop_quit() -> void:
+	if finished or not coop_cleared:
+		return
+	Sfx.play("click")
+	Online.send({"t": "quit"})
+	_coop_end(true, battle.lives, maxi(battle.lives, battle.max_lives), true)
+
+
+func _coop_end(won: bool, lives: int, max_lives: int, quit := false) -> void:
 	if finished:
 		return
 	finished = true
+	coop_hold = false
+	_refresh_hold()
 	_close_menus()
 	for c in overlay.get_children():
 		c.queue_free()
@@ -2477,7 +2735,7 @@ func _coop_end(won: bool, lives: int, max_lives: int) -> void:
 	Sfx.music("")
 	Sfx.play("victory" if won else "defeat")
 	await get_tree().create_timer(1.0).timeout
-	var v := _panel("ORTAK ZAFER" if won else "KALE DÜŞTÜ", UiTheme.GOLD if won else Color("#e0554a"))
+	var v := _panel(("HARİTAN TEMİZ" if quit else "ORTAK ZAFER") if won else "KALE DÜŞTÜ", UiTheme.GOLD if won else Color("#e0554a"))
 	if won and not spectating:
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2488,7 +2746,8 @@ func _coop_end(won: bool, lives: int, max_lives: int) -> void:
 			st.custom_minimum_size = Vector2(72, 72)
 			st.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			row.add_child(st)
-	var info := UiTheme.label("Ortak kale: %d / %d can  ·  %d oyuncu" % [maxi(0, lives), max_lives, n_players], 24)
+	var info := UiTheme.label("Ortak kale: %d / %d can  ·  %d oyuncu%s" % [maxi(0, lives), max_lives, n_players,
+			"\nYıldızların kaydedildi; savaş arkadaşların için sürüyor." if quit else ""], 24)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(info)
 	var g := UiTheme.label("", 20, UiTheme.MUTED)
@@ -2609,7 +2868,7 @@ func _open_trade() -> void:
 
 
 func _send_gold(slot: int, a: int, upd: Callable) -> void:
-	if battle.gold < a or finished:
+	if battle.gold < a or finished or not Online.connected:
 		Sfx.play("deny")
 		return
 	battle.gold -= a

@@ -706,6 +706,27 @@ def ic_horn(c):
         c.line(_arc_pts(13, -13, r_, -1.25, 0.35, 9), rgba(ICON_FG, 230 - k * 60), 1.4)
 
 
+def ic_exit(c):
+    """Leave the battle: an open oak door in a stone arch, the way out lit,
+    a gold arrow stepping through it."""
+    arch = [(-12, 15), (-12, -6), (-9, -12), (-4, -15), (4, -15), (9, -12), (12, -6), (12, 15)]
+    c.shaded_poly(arch, rgb("#8f8a80"), dark=0.45, light=1.35, ew=0.8)
+    inner = [(-8, 15), (-8, -5), (-5, -10), (0, -11.5), (5, -10), (8, -5), (8, 15)]
+    c.poly(inner, rgb("#ffe3a0"))
+    glow(c, 0, 2, 10, (255, 220, 140), 150)
+    # the door swung open towards us, hinged on the left
+    door = [(-8, 15), (-8, -5), (-14, -8), (-14, 17)]
+    c.shaded_poly(door, rgb("#7a4a26"), dark=0.5, light=1.3, ew=0.6)
+    for y in (-1, 6, 12):
+        c.line([(-13.5, y - 1.5), (-8.5, y)], rgb("#3e2412"), 1.0)
+    c.ellipse(-12.5, 5, 0.9, 0.9, rgb("#d9a93c"))
+    # the way out
+    c.line([(-3, 4), (9, 4)], rgb("#3a2614"), 4.6)
+    c.poly([(16, 4), (7, -4), (7, 12)], rgb("#3a2614"))
+    c.line([(-3, 4), (9, 4)], rgb("#d9a93c"), 2.6)
+    c.poly([(14.5, 4), (8, -2), (8, 10)], rgb("#f1c45a"))
+
+
 def meteor_rock():
     c = Canvas(40, 40, (20, 20), out_scale=2, ss=4)
     glow(c, 0, 0, 18, (255, 130, 40), 190)
@@ -721,7 +742,7 @@ SKILL_ICONS = {"ic_embers": ic_embers, "ic_fire_volley": ic_fire_volley, "ic_bit
                "ic_corrode": ic_corrode, "ic_miasma": ic_miasma, "ic_sticky": ic_sticky, "ic_hellrain": ic_hellrain,
                "ic_quake": ic_quake, "ic_rockfall": ic_rockfall,
                "ic_bolt": ic_bolt, "ic_meteor": ic_meteor, "ic_blizzard": ic_blizzard, "ic_merc": ic_merc,
-               "ic_horn": ic_horn}
+               "ic_horn": ic_horn, "ic_exit": ic_exit}
 
 
 def ice_spike():
