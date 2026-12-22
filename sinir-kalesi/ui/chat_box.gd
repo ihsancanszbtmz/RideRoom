@@ -32,6 +32,7 @@ func setup(p_compact: bool, w: float, h: float) -> ChatBox:
 		toggle_btn.text = "Yaz"
 		toggle_btn.custom_minimum_size = Vector2(70, 36)
 		toggle_btn.add_theme_font_size_override("font_size", 18)
+		toggle_btn.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS   # lets the page open the keyboard with this touch
 		toggle_btn.pressed.connect(func(): _set_open(not _open, true))
 		head.add_child(toggle_btn)
 	log_box = RichTextLabel.new()
@@ -57,6 +58,7 @@ func setup(p_compact: bool, w: float, h: float) -> ChatBox:
 	v.add_child(row)
 	input = LineEdit.new()
 	input.name = "ChatInput"
+	input.set_meta("web_send", true)   # a phone's web text box sends at once
 	input.max_length = 140
 	input.placeholder_text = "Mesaj yaz..."
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -41,6 +41,7 @@ var connected := false
 var _was_open := false
 var _ping_t := 0.0
 var _create_busy := false
+var _create_n := 0          # which request may still open its room
 var test_block := false     # dev tests: keep the connection down for a while
 var lost := false           # the connection dropped: trying again every few seconds
 var lost_secs := 0.0
@@ -99,12 +100,16 @@ func create_room() -> void:
 	if _create_busy:
 		return
 	_create_busy = true
+	_create_n += 1
+	var mine := _create_n
 	var h := HTTPRequest.new()
 	h.accept_gzip = not OS.has_feature("web")   # the browser already unpacks gzip
 	h.timeout = 8.0
 	add_child(h)
 	h.request_completed.connect(func(result: int, rcode: int, _hd: PackedStringArray, data: PackedByteArray) -> void:
 		h.queue_free()
+		if mine != _create_n:
+			return   # the player went back before the room was ready
 		_create_busy = false
 		if result != HTTPRequest.RESULT_SUCCESS or rcode != 200:
 			failed.emit("Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.")
@@ -149,6 +154,8 @@ func _open_socket(watch_now := false) -> void:
 
 
 func leave() -> void:
+	_create_busy = false
+	_create_n += 1
 	if ws != null:
 		ws.close(1000, "bye")
 	ws = null

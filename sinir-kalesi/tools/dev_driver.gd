@@ -22,6 +22,8 @@ func _ready() -> void:
 			await _capture_fx(a.get_slice("=", 1))
 		elif a == "--selftest":
 			await _selftest()
+		elif a.begins_with("--buttons"):
+			await _button_audit(a.get_slice("=", 1))
 		elif a == "--perf":
 			await _perf()
 		elif a.begins_with("--coop="):
@@ -1402,3 +1404,151 @@ func _coop_test(role: String) -> void:
 		check(await _until(func(): return main.find_child("Lobby", true, false) != null, 5.0), role + ": back in the lobby")
 		await _wait(6.0)
 	print("COOP %s: %d checks, %d failed" % [role, checks, fails])
+
+
+# ---------------------------------------------------------------- every button
+
+## What a finger would hit at `p`: the control on top, and the parents it
+## passes the touch on to.
+func _hits(p: Vector2) -> Array:
+	var m := InputEventMouseMotion.new()
+	m.position = p
+	m.global_position = p
+	Input.parse_input_event(m)
+	await _frames(2)
+	var out := []
+	var c: Node = get_viewport().gui_get_hovered_control()
+	while c is Control:
+		out.append(c)
+		if (c as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+			break
+		c = c.get_parent()
+	return out
+
+
+## Every visible button and text box under `scope` must be on the screen and
+## must be what a finger hits: nothing may lie over it, seen or unseen.
+func _audit(where: String, scope: Node) -> void:
+	await _wait(0.55)
+	if scope == null:
+		check(false, where + ": screen is there")
+		return
+	var view := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var n := 0
+	var bad := []
+	for found in scope.find_children("*", "Control", true, false):
+		if not is_instance_valid(found):   # the list was filled anew meanwhile
+			continue
+		var c: Control = found
+		if not (c is BaseButton or c is LineEdit or c is Slider) or not c.is_visible_in_tree() or c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+			continue
+		var r := c.get_global_rect()
+		var clip := view
+		var scrolls := false
+		var a := c.get_parent()
+		while a is Control:
+			if a is ScrollContainer:
+				clip = clip.intersection((a as Control).get_global_rect())
+				scrolls = true
+			a = a.get_parent()
+		var label := "%s '%s'" % [c.name, String(c.get("text")) if c.get("text") != null else ""]
+		if scrolls and not clip.has_point(r.get_center()):
+			continue
+		n += 1
+		if not scrolls and not view.grow(1).encloses(r):
+			bad.append(label + " off screen " + str(r))
+			continue
+		var hit: Array = await _hits(r.get_center())
+		if not is_instance_valid(c):
+			continue
+		if not hit.has(c):
+			bad.append(label + " covered by " + (str(hit[0].get_path()).right(60) if not hit.is_empty() else "nothing"))
+	check(bad.is_empty() and n > 0, "%s: %d buttons can be pressed %s" % [where, n, "" if bad.is_empty() else str(bad)])
+
+
+## Presses the back arrow and expects to land on the screen named `want`.
+func _back_to(where: String, want: String) -> void:
+	var b: Control = main.find_child("BackBtn", true, false)
+	if b == null:
+		check(false, where + ": has a back arrow")
+		return
+	await _press(b)
+	await _wait(0.3)
+	check(main.find_child(want, true, false) != null, "%s: back arrow leads to %s" % [where, want])
+
+
+func _button_audit(size: String) -> void:
+	Profile.wipe()
+	AdService.mock_seconds = 0.2
+	AdService.interstitial_mock_seconds = 0.2
+	for ratio in [Vector2i(int(size.get_slice("x", 0)), int(size.get_slice("x", 1)))]:
+		get_window().size = ratio
+		await _wait(0.3)
+		var z := "[%dx%d] " % [ratio.x, ratio.y]
+		Profile.account = false
+		Profile.stars = {}
+		main.show_account(main.show_menu, true)
+		await _audit(z + "account (new)", main.ui_root)
+		main.show_account(main.show_menu, false, true)
+		await _audit(z + "account (login)", main.ui_root)
+		Profile.account = true
+		Profile.player_name = "Atakan"
+		main.show_menu()
+		await _audit(z + "menu", main.ui_root)
+		await _press(main.find_child("OnlineBtn", true, false))
+		await _audit(z + "online gate", main.ui_root)
+		await _back_to(z + "online gate", "PlayBtn")
+		Profile.stars = {"1": 3, "2": 3, "3": 2, "4": 2, "5": 1}
+		Profile.tutorial_done = true
+		main.show_menu()
+		await _wait(0.5)
+		await _press(main.find_child("OnlineBtn", true, false))
+		await _audit(z + "online", main.ui_root)
+		await _back_to(z + "online", "PlayBtn")
+		main.show_online()
+		main.show_friends(main.show_online)
+		await _audit(z + "friends", main.ui_root)
+		await _back_to(z + "friends", "OnlineMenu")
+		Online.lost = true   # looks like a room without a server
+		Online.lost_secs = 0.0
+		Online.test_block = true
+		Online.code = "ABCD"
+		Online.me = 1
+		Online.host = 1
+		Online.players = [{"s": 1, "name": "Atakan", "hero": "alp", "st": "lobby", "bs": 0},
+				{"s": 2, "name": "Melih", "hero": "sena", "st": "lobby", "bs": 0}]
+		main.show_lobby()
+		await _audit(z + "lobby", main.ui_root)
+		await _back_to(z + "lobby", "OnlineMenu")
+		check(not Online.in_room(), z + "lobby: back arrow leaves the room")
+		Online.test_block = false
+		main.show_board()
+		await _audit(z + "leaderboard", main.ui_root)
+		await _back_to(z + "leaderboard", "PlayBtn")
+		main.show_heroes("", main.show_menu)
+		await _audit(z + "commanders", main.ui_root)
+		await _back_to(z + "commanders", "PlayBtn")
+		main.show_upgrades(main.show_menu)
+		await _audit(z + "upgrades", main.ui_root)
+		await _back_to(z + "upgrades", "PlayBtn")
+		main.show_subs(main.show_menu)
+		await _audit(z + "subscriptions", main.ui_root)
+		await _back_to(z + "subscriptions", "PlayBtn")
+		main.show_campaign()
+		await _audit(z + "campaign", main.ui_root)
+		main.show_level(2)
+		await _audit(z + "level", main.ui_root)
+		main.show_settings()
+		await _audit(z + "settings", main.ui_root)
+		main.show_credits()
+		await _audit(z + "credits", main.ui_root)
+		main.show_rename(main.show_menu)
+		await _audit(z + "rename", main.ui_root)
+		main.start_battle(5)
+		await _wait(0.4)
+		var bs: BattleScreen = main.battle()
+		await _audit(z + "battle", bs)
+		bs._open_pause()
+		await _audit(z + "battle pause", bs.overlay)
+	main.show_menu()
+	print("BUTTONS %d checks, %d failed" % [checks, fails])

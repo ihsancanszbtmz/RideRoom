@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>$GODOT_PROJECT_NAME</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sınır Kalesi">
+<meta name="theme-color" content="#120e0a">
+$GODOT_HEAD_INCLUDE
+<style>
+@font-face { font-family: SKTitle; src: url(data:font/woff2;base64,@@FONT@@) format("woff2"); }
+html, body { margin: 0; padding: 0; border: 0; height: 100%; background: #120e0a; overflow: hidden; }
+body { color: #f3e6c4; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none;
+	-webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+
+/* The game and everything laid over it share one box (window.skBox): inside
+   the safe area, and turned 90 degrees while a phone is held upright. */
+/* !important: the engine writes its own position on the canvas */
+#canvas, #sk-over { position: fixed !important; left: var(--sk-x, 0) !important; top: var(--sk-y, 0) !important; transform-origin: 0 0; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#sk-over { width: var(--sk-w, 100vw); height: var(--sk-h, 100vh); z-index: 20; pointer-events: none; }
+body.sk-rot #canvas, body.sk-rot #sk-over { transform: rotate(90deg); }
+#sk-safe { position: fixed; visibility: hidden; pointer-events: none;
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+
+/* Loading screen */
+#sk-back { position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 50% 45%, #3a2817 0%, #1d140c 45%, #0c0906 100%); transition: opacity .5s; }
+#sk-load { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center;
+	justify-content: center; text-align: center; transition: opacity .5s; }
+.sk-gone { opacity: 0; }
+#sk-load .mark { position: absolute; left: 50%; top: 50%; height: 150%; transform: translate(-50%, -50%); opacity: .05; }
+#sk-load .crest { position: relative; height: min(38%, 220px); filter: drop-shadow(0 6px 14px #000c); animation: skpulse 2.4s ease-in-out infinite; }
+@keyframes skpulse { 50% { transform: scale(1.035); filter: drop-shadow(0 0 16px #e8a83a88); } }
+#sk-load h1 { position: relative; margin: 10px 0 14px; font: 400 clamp(26px, 5.5vmax, 60px)/1 SKTitle, Georgia, serif; color: #e3b750;
+	letter-spacing: .03em; text-shadow: 0 2px 0 #3b2608, 0 4px 14px #000; }
+#sk-bar { position: relative; width: min(56%, 460px); height: 14px; border: 2px solid #b98a3c; border-radius: 9px; background: #0b0806;
+	box-shadow: 0 0 0 2px #0008, inset 0 2px 5px #000; overflow: hidden; }
+#sk-fill { height: 100%; width: 0; background: linear-gradient(#ffe08a, #d99a2b 55%, #a96a17); transition: width .25s; }
+#sk-text { position: relative; margin-top: 10px; font-size: 15px; font-weight: 600; color: #e8d6ae; }
+#sk-tip { position: relative; margin-top: 6px; font-size: 13px; color: #b9a582; min-height: 1.2em; }
+#sk-load.bad #sk-bar, #sk-load.bad #sk-tip { display: none; }
+#sk-retry { display: none; position: relative; margin-top: 14px; pointer-events: auto; }
+#sk-load.bad #sk-retry { display: inline-block; }
+
+.sk-btn { font: 700 16px -apple-system, "Segoe UI", Roboto, sans-serif; border: 0; border-radius: 9px; padding: 11px 18px;
+	background: #e8c766; color: #2a1d10; touch-action: manipulation; }
+.sk-btn.dim { background: #5a4630; color: #f3e6c4; }
+
+/* "Add to home screen": a small card in the corner of the menu */
+#sk-inst { position: absolute; left: 10px; bottom: 10px; width: min(23%, 260px); box-sizing: border-box; display: none; pointer-events: auto;
+	background: #2a1d10f2; border: 2px solid #b98a3c; border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.35; }
+#sk-inst.on { display: block; }
+#sk-inst b { color: #e8c766; }
+#sk-inst .x { position: absolute; right: -10px; top: -16px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #b98a3c;
+	background: #3a2817; color: #f3e6c4; font: 700 15px sans-serif; padding: 0; }
+#sk-inst .go { display: block; width: 100%; margin-top: 7px; padding: 8px 4px; font-size: 13px; }
+
+/* The text box: always upright, always above the keyboard */
+#sk-ask { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 100; background: #000c; display: flex;
+	align-items: center; justify-content: center; touch-action: none; }
+#sk-ask form { margin: 0; background: #2a1d10; border: 2px solid #e8c766; border-radius: 12px; padding: 12px 14px; width: min(440px, 92vw);
+	box-sizing: border-box; box-shadow: 0 8px 30px #000; }
+#sk-ask label { display: block; font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+#sk-ask .line { display: flex; gap: 8px; }
+#sk-ask input { flex: 1; min-width: 0; box-sizing: border-box; font-size: 19px; padding: 10px 12px; border-radius: 9px; border: 2px solid #e8c766;
+	background: #120e0a; color: #fff; outline: none; -webkit-appearance: none; -webkit-user-select: text; user-select: text; }
+#sk-ask input::placeholder { color: #a08c68; }
+#sk-ask .acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+#sk-ask .sk-btn { min-height: 44px; }
+#sk-ask.low form { width: min(620px, 94vw); padding: 8px 10px; }
+#sk-ask.low label { font-size: 14px; margin-bottom: 4px; }
+#sk-ask.low form { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
+#sk-ask.low label { grid-column: 1 / 3; }
+#sk-ask.low .acts { margin: 0; gap: 8px; }
+</style>
+<script>
+(function () {
+"use strict";
+var W = window, D = document;
+var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+W.skTouch = ios || (W.matchMedia && matchMedia("(pointer: coarse)").matches);
+
+// ---------------------------------------------------------------- where the game sits
+var box = null, boxAt = 0, holdUntil = 0;
+function inset(side) {
+	var s = D.getElementById("sk-safe");
+	return s ? parseFloat(getComputedStyle(s)["padding" + side]) || 0 : 0;
+}
+// {rot, w, h}: the game's size in CSS pixels. The engine asks every frame.
+W.skBox = function () {
+	var now = Date.now();
+	// the keyboard shrinks the window: the game behind the text box keeps still
+	if (box && (D.getElementById("sk-ask") || now < holdUntil)) return box;
+	var iw = W.innerWidth, ih = W.innerHeight;
+	if (box && box.iw === iw && box.ih === ih && now - boxAt < 500) return box;
+	boxAt = now;
+	var rot = !!W.skTouch && ih > iw;
+	var t = inset("Top"), r = inset("Right"), b = inset("Bottom"), l = inset("Left");
+	var n = rot ? { rot: true, w: ih - t - b / 2, h: iw - l - r, x: iw - r, y: t }
+		: { rot: false, w: iw - l - r, h: ih - t, x: l, y: t };
+	n.iw = iw; n.ih = ih;
+	var s = D.documentElement.style;
+	s.setProperty("--sk-x", n.x + "px"); s.setProperty("--sk-y", n.y + "px");
+	s.setProperty("--sk-w", n.w + "px"); s.setProperty("--sk-h", n.h + "px");
+	if (D.body) D.body.classList.toggle("sk-rot", rot);
+	box = n;
+	return n;
+};
+W.addEventListener("resize", W.skBox);
+
+// ---------------------------------------------------------------- typing on a phone
+// The game calls skAsk while the finger is still down on one of its text
+// boxes; the box here opens as the finger lifts, inside that touch, because
+// iPhone only brings the keyboard up for a focus() made in one.
+var down = 0, waiting = null;
+W.skAns = null;
+W.skAsk = function (label, val, secret, max, okText) {
+	W.skAns = null;
+	waiting = { label: label, val: val, secret: secret, max: max, ok: okText || "Tamam" };
+	if (down === 0) open();
+};
+W.skAskClose = function () {
+	waiting = null;
+	var o = D.getElementById("sk-ask");
+	if (o) finish(o, false);
+};
+function touches(e) {
+	down = e.touches.length;
+	if (e.type !== "touchstart" && down === 0 && waiting) open();
+}
+["touchstart", "touchend", "touchcancel"].forEach(function (n) { W.addEventListener(n, touches, { capture: true, passive: true }); });
+
+function finish(o, v) {
+	W.skAns = v;
+	holdUntil = Date.now() + 450;   // until the keyboard has slid away
+	if (W.visualViewport) {
+		visualViewport.removeEventListener("resize", o.place);
+		visualViewport.removeEventListener("scroll", o.place);
+	}
+	o.querySelector("input").blur();
+	o.remove();
+	W.scrollTo(0, 0);
+	setTimeout(function () { W.scrollTo(0, 0); W.dispatchEvent(new Event("resize")); }, 480);
+}
+function open() {
+	var a = waiting;
+	waiting = null;
+	if (!a || D.getElementById("sk-ask")) return;
+	W.skBox();
+	var o = D.createElement("div");
+	o.id = "sk-ask";
+	o.innerHTML = "<form novalidate><label for=sk-in></label><div class=line>" +
+		"<input id=sk-in autocomplete=off autocapitalize=off autocorrect=off spellcheck=false enterkeyhint=done placeholder='Yazmak için dokun'>" +
+		"<button type=button class='sk-btn dim eye'>Göster</button></div>" +
+		"<div class=acts><button type=button class='sk-btn dim no'>Vazgeç</button><button type=submit class='sk-btn yes'></button></div></form>";
+	o.querySelector("label").textContent = a.label;
+	o.querySelector(".yes").textContent = a.ok;
+	var i = o.querySelector("input"), eye = o.querySelector(".eye");
+	i.type = a.secret ? "password" : "text";
+	i.value = a.val;
+	if (a.max > 0) i.maxLength = a.max;
+	if (a.secret) {
+		// showing the password must not drop the keyboard
+		eye.addEventListener("pointerdown", function (e) { e.preventDefault(); });
+		eye.onclick = function () {
+			var hidden = i.type === "password";
+			i.type = hidden ? "text" : "password";
+			eye.textContent = hidden ? "Gizle" : "Göster";
+			i.focus();
+		};
+	} else eye.remove();
+	o.querySelector("form").onsubmit = function (e) { e.preventDefault(); finish(o, i.value); };
+	o.querySelector(".no").onclick = function () { finish(o, false); };
+	// stay in the part of the screen the keyboard leaves free
+	o.place = function () {
+		var v = W.visualViewport;
+		var h = v ? v.height : W.innerHeight;
+		o.style.top = (v ? v.offsetTop : 0) + "px";
+		o.style.height = h + "px";
+		o.classList.toggle("low", h < 260);
+	};
+	o.place();
+	if (W.visualViewport) {
+		visualViewport.addEventListener("resize", o.place);
+		visualViewport.addEventListener("scroll", o.place);
+	}
+	D.body.appendChild(o);
+	i.focus();
+	try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {}
+}
+
+// ---------------------------------------------------------------- full screen (not on iPhone)
+function full() {
+	var e = D.documentElement;
+	if (!W.skTouch || D.getElementById("sk-ask") || D.fullscreenElement || !e.requestFullscreen) return;
+	e.requestFullscreen({ navigationUI: "hide" }).then(function () {
+		if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {});
+	}).catch(function () {});
+}
+D.addEventListener("pointerup", full);
+D.addEventListener("touchend", full);
+
+// ---------------------------------------------------------------- add to home screen
+var prompt = null, menu = false, closed = false;
+function installed() {
+	return navigator.standalone || (W.matchMedia && (matchMedia("(display-mode: fullscreen)").matches && !D.fullscreenElement
+		|| matchMedia("(display-mode: standalone)").matches));
+}
+function card() {
+	var c = D.getElementById("sk-inst");
+	if (c) c.classList.toggle("on", menu && !closed && !installed() && (ios || !!prompt));
+}
+W.skMenu = function (on) { menu = on; card(); };   // the game: my menu is (not) on the screen
+W.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); prompt = e; card(); });
+W.addEventListener("appinstalled", function () { closed = true; card(); });
+D.addEventListener("DOMContentLoaded", function () {
+	W.skBox();
+	var c = D.getElementById("sk-inst");
+	c.querySelector("span").innerHTML = ios ? "<b>Tam ekran oyna:</b> Safari'de <b>Paylaş</b>, sonra <b>Ana Ekrana Ekle</b>."
+		: "<b>Tam ekran oyna:</b> oyunu telefonuna ekle.";
+	var go = c.querySelector(".go");
+	if (ios) go.remove();
+	else go.onclick = function () { if (prompt) { prompt.prompt(); prompt.userChoice.finally(function () { closed = true; card(); }); } };
+	c.querySelector(".x").onclick = function () { closed = true; card(); };
+	if (W.skTouch) D.getElementById("sk-tip").textContent = "Oyun yatay oynanır: telefonu yan çevir.";
+	D.getElementById("sk-retry").onclick = function () { location.reload(); };
+});
+
+// ---------------------------------------------------------------- loading
+W.skProgress = function (now, all) {
+	var p = all > 0 ? Math.min(1, now / all) : 0;
+	D.getElementById("sk-fill").style.width = (p * 100).toFixed(1) + "%";
+	D.getElementById("sk-text").textContent = p >= 1 ? "Kale hazırlanıyor…" : "Yükleniyor…  %" + Math.floor(p * 100);
+};
+W.skFail = function (text) {
+	D.getElementById("sk-load").classList.add("bad");
+	D.getElementById("sk-text").textContent = text;
+};
+W.skReady = function () {   // the game: my first screen is drawn
+	["sk-load", "sk-back"].forEach(function (id) {
+		var e = D.getElementById(id);
+		if (!e || e.classList.contains("sk-gone")) return;
+		e.classList.add("sk-gone");
+		setTimeout(function () { e.remove(); }, 550);
+	});
+};
+})();
+</script>
+</head>
+<body>
+<div id="sk-safe"></div>
+<canvas id="canvas" tabindex="0">Tarayıcın bu oyunu desteklemiyor.</canvas>
+<noscript>Oyun için JavaScript açık olmalı.</noscript>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+	<defs>
+		<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe39a"/><stop offset=".5" stop-color="#cf9434"/><stop offset="1" stop-color="#7d4d14"/></linearGradient>
+		<linearGradient id="field" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7b241d"/><stop offset="1" stop-color="#36100e"/></linearGradient>
+		<linearGradient id="steel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f1efe8"/><stop offset=".5" stop-color="#b9b6ad"/><stop offset="1" stop-color="#75726b"/></linearGradient>
+		<symbol id="sword" viewBox="-20 -130 40 260">
+			<path d="M0-126 8-108V52H-8V-108Z" fill="url(#steel)" stroke="#231a12" stroke-width="3"/>
+			<path d="M0-108V50" stroke="#6d6a63" stroke-width="2"/>
+			<path d="M-19 52H19V64H-19Z" fill="url(#gold)" stroke="#231a12" stroke-width="3"/>
+			<path d="M-5 64H5V104H-5Z" fill="#4a2c18" stroke="#231a12" stroke-width="3"/>
+			<circle cy="112" r="10" fill="url(#gold)" stroke="#231a12" stroke-width="3"/>
+		</symbol>
+	</defs>
+	<symbol id="crest" viewBox="-10 0 260 260">
+		<use href="#sword" x="98" y="-20" width="44" height="300" transform="rotate(42 120 130)"/>
+		<use href="#sword" x="98" y="-20" width="44" height="300" transform="rotate(-42 120 130)"/>
+		<g transform="translate(120 132) scale(.86) translate(-120 -132)"><path d="M120 18C146 34 176 40 204 40V128C204 184 166 222 120 246 74 222 36 184 36 128V40C64 40 94 34 120 18Z" fill="url(#gold)" stroke="#1d140c" stroke-width="5" stroke-linejoin="round"/>
+		<path d="M120 36C144 48 168 53 190 54V128C190 174 160 206 120 229 80 206 50 174 50 128V54C72 53 96 48 120 36Z" fill="url(#field)" stroke="#1d140c" stroke-width="3"/>
+		<path d="M78 82H92V94H106V82H134V94H148V82H162V112H154V186H86V112H78Z" fill="url(#gold)" stroke="#1d140c" stroke-width="4" stroke-linejoin="round"/>
+		<path d="M108 186V160A12 12 0 0 1 132 160V186Z" fill="#2a0f0c"/>
+		<path d="M116 122H124V142H116ZM96 122H102V136H96ZM138 122H144V136H138Z" fill="#2a0f0c"/>
+		<path d="M66 196H174L120 219Z" fill="url(#gold)" stroke="#1d140c" stroke-width="3" stroke-linejoin="round"/></g>
+	</symbol>
+</svg>
+<div id="sk-back"></div>
+<div id="sk-over">
+	<div id="sk-load">
+		<svg class="mark" viewBox="0 0 260 260"><use href="#crest"/></svg>
+		<svg class="crest" viewBox="0 0 260 260"><use href="#crest"/></svg>
+		<h1>SINIR KALESİ</h1>
+		<div id="sk-bar"><div id="sk-fill"></div></div>
+		<div id="sk-text">Yükleniyor…</div>
+		<div id="sk-tip"></div>
+		<button id="sk-retry" class="sk-btn">Tekrar dene</button>
+	</div>
+	<div id="sk-inst"><span></span><button class="x" aria-label="Kapat">✕</button><button class="sk-btn go">Ana Ekrana Ekle</button></div>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+(function () {
+	const CONFIG = $GODOT_CONFIG;
+	const THREADS = $GODOT_THREADS_ENABLED;
+	if (typeof Engine === "undefined") { skFail("Oyun indirilemedi. İnternetini kontrol et."); return; }
+	const engine = new Engine(CONFIG);
+	const missing = Engine.getMissingFeatures({ threads: THREADS });
+	if (missing.length) {
+		skFail("Bu tarayıcı oyunu açamıyor. Güncel Safari ya da Chrome ile dene.");
+		console.error(missing.join(", "));
+		return;
+	}
+	engine.startGame({ onProgress: function (now, all) { if (now > 0 && all > 0) skProgress(now, all); } }).then(function () {
+		setTimeout(skReady, 8000);   // the game says so itself; this is only a safety net
+	}, function (err) {
+		console.error(err);
+		skFail("Oyun açılamadı. İnternetini kontrol edip tekrar dene.");
+	});
+})();
+</script>
+</body>
+</html>

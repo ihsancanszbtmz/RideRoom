@@ -17,10 +17,24 @@ func _ready() -> void:
 	Online.watch_started.connect(_on_watch_started)
 	Online.link_changed.connect(_on_link_changed)
 	Online.kicked.connect(_on_kicked)
+	_web_touch = str(_web("window.skTouch ? 'y' : 'n'")) == "y"   # a JS true arrives as the number 1
 	get_viewport().gui_focus_changed.connect(_web_text_input)
+	_first_screen()
+	_web_ready()
+
+
+## The web page's loading screen stays up until the first screen is drawn.
+func _web_ready() -> void:
+	if OS.has_feature("web"):
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		_web("skReady()")
+
+
+func _first_screen() -> void:
 	var args := OS.get_cmdline_user_args()
 	for a in args:
-		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf" or a.begins_with("--coop="):
+		if a.begins_with("--capture") or a.begins_with("--fxshots") or a == "--selftest" or a == "--perf" or a.begins_with("--buttons") or a.begins_with("--coop="):
 			var drv: Node = load("res://tools/dev_driver.gd").new()
 			drv.name = "DevDriver"
 			add_child(drv)
@@ -39,31 +53,49 @@ func _ready() -> void:
 		Net.cloud_pull()
 
 
-## Phone browsers (iPhone Safari above all) do not always open the keyboard for
-## the game's canvas: a text box opens a real web input over the game (a
-## password one for passwords); a tap on it brings the keyboard up.
+## On a phone's browser a text box opens a real web input over the game (see
+## web/shell.src.html): the game's canvas cannot count on the keyboard there.
+## This runs while the finger is still down, so the page can bring the
+## keyboard up with the same touch.
 var _asking := false
+var _web_touch := false
+
+func _web(js: String) -> Variant:
+	return JavaScriptBridge.eval(js, true) if OS.has_feature("web") else null
+
 
 func _web_text_input(c: Control) -> void:
-	if _asking or not (c is LineEdit) or not (OS.has_feature("web_ios") or OS.has_feature("web_android")):
+	if not _web_touch or not (c is LineEdit):
 		return
 	var le := c as LineEdit
-	le.release_focus()
+	# after the engine is done giving it the focus: letting go any earlier
+	# leaves the box half open and taking the keys
+	le.release_focus.call_deferred()
+	if _asking:
+		return
 	_asking = true
-	JavaScriptBridge.eval("skAsk(%s, %s, %s, %d)" % [JSON.stringify(le.placeholder_text if le.placeholder_text != "" else "Yaz"),
-			JSON.stringify("" if le.secret else le.text), "true" if le.secret else "false", le.max_length], true)
+	var chat := le.has_meta("web_send")
+	_web("skAsk(%s, %s, %s, %d, %s)" % [JSON.stringify(le.placeholder_text if le.placeholder_text != "" else "Yaz"),
+			JSON.stringify("" if le.secret else le.text), "true" if le.secret else "false", le.max_length,
+			JSON.stringify("Gönder" if chat else "Tamam")])
 	var res: Variant = null
 	while res == null:
 		await get_tree().process_frame
-		res = JavaScriptBridge.eval("window.skAns", true)
+		if not is_instance_valid(le) or not le.is_visible_in_tree():
+			_web("skAskClose()")   # its screen is gone (the battle ended, say)
+			break
+		res = _web("window.skAns")
 	_asking = false
 	if res is String and is_instance_valid(le):
 		le.text = String(res)
 		le.text_changed.emit(le.text)
+		if chat:
+			le.text_submitted.emit(le.text)
 
 
 func _clear() -> void:
 	get_tree().paused = false
+	_web("skMenu(false)")
 	if screen != null:
 		screen.queue_free()
 		screen = null
@@ -98,6 +130,7 @@ func _ui() -> Control:
 func _center_box(root: Control, min_w := 0.0) -> VBoxContainer:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE   # it covers the screen, back arrow included
 	root.add_child(c)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -111,6 +144,7 @@ func _center_box(root: Control, min_w := 0.0) -> VBoxContainer:
 func _framed_box(root: Control, min_w := 0.0) -> VBoxContainer:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE   # it covers the screen, back arrow included
 	root.add_child(c)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 10, 18))
@@ -139,6 +173,7 @@ func show_menu() -> void:
 	_clear()
 	Sfx.music("music_menu")
 	var root := _ui()
+	_web("skMenu(true)")
 	var v := _center_box(root)
 	v.add_theme_constant_override("separation", 10)
 	var t := UiTheme.outlined(UiTheme.title("SINIR KALESİ", 92), 12)
@@ -460,6 +495,7 @@ func show_account(then: Callable, first := false, login_mode := false) -> void:
 	_clear()
 	var root := _ui()
 	root.name = "Account"
+	_web("skMenu(true)")
 	var v := _center_box(root, 600)
 	v.add_theme_constant_override("separation", 10)
 	var t := UiTheme.outlined(UiTheme.title("KOMUTAN HESABI", 50), 10)
@@ -963,7 +999,10 @@ func show_online() -> void:
 	_clear()
 	var root := _ui()
 	root.name = "OnlineMenu"
-	_top_bar(root, "ONLINE OYUN", show_menu)
+	_top_bar(root, "ONLINE OYUN", func():
+		Online.leave()   # also a room that is still being made or joined
+		_online_msg = ""
+		show_menu())
 	var v := _center_box(root, 640)
 	var info := UiTheme.outlined(UiTheme.label("2-6 kişi aynı anda. Herkes kendi haritasını savunur, kale ortaktır: "
 			+ "her oyuncuya bir kapı. Dalgalar herkese aynı anda gelir. Altın gönderip isteyebilir, "
