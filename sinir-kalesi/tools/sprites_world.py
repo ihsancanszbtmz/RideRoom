@@ -568,7 +568,7 @@ def ic_star(c, filled=True):
     if filled:
         c.shaded_poly(pts, rgb("#d9b24c"), dark=0.5, light=1.4, ew=0.8)
     else:
-        c.poly(pts, rgba(rgb("#2a241c"), 200), edge=rgb("#6c5d3e"), ew=1.0)
+        c.poly(pts, rgba(rgb("#1c150f"), 170), edge=rgb("#a08a5a"), ew=1.1)
 
 
 def ic_rain(c):
@@ -725,7 +725,6 @@ def village_house(v, burnt=False):
     wall = rgb("#e1cfa8") if v != 2 else rgb("#cbb48c")
     if burnt:
         wall = shade(wall, 0.38)
-    c.ellipse(2, 1, w2 + 8, 6, (0, 0, 0, 70))
     c.shaded_poly([(-w2, 0), (w2, 0), (w2, -wall_h), (-w2, -wall_h)], wall, dark=0.7)
     # timber frame
     beam = rgb("#5b3b22") if not burnt else rgb("#1c1410")
@@ -765,7 +764,6 @@ def village_house(v, burnt=False):
 
 def village_well():
     c = Canvas(50, 50, (25, 38), out_scale=2, ss=4)
-    c.ellipse(1, 1, 13, 5, (0, 0, 0, 70))
     c.shaded_ellipse(0, -3, 11, 5, rgb("#a9a091"), dark=0.6)
     c.shaded_poly([(-11, -3), (11, -3), (11, -10), (-11, -10)], rgb("#9b9284"), dark=0.65)
     c.ellipse(0, -10, 9, 3.6, rgb("#1f2a33"))
@@ -779,7 +777,6 @@ def village_well():
 
 def village_hay():
     c = Canvas(40, 34, (20, 26), out_scale=2, ss=4)
-    c.ellipse(1, 1, 12, 4, (0, 0, 0, 70))
     c.shaded_ellipse(0, -7, 11, 8, THATCH, dark=0.55, light=1.2)
     for i in range(9):
         a = -2.6 + i * 0.32
@@ -809,7 +806,7 @@ def all_world():
         out["vhouse_%d_burnt" % v] = village_house(v, True)
     out["vwell"] = village_well()
     out["vhay"] = village_hay()
-    out.update(su.all_villagers())
+    # townsfolk are baked with the other figures (make_atlas)
     for k, fn in ICONS.items():
         out[k] = _ico(fn)
     out["medal"] = medallion(False)

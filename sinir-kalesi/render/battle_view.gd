@@ -8,16 +8,22 @@ extends Node2D
 ## Effects are pooled plain arrays with hard caps; when the frame rate drops
 ## the emission rate halves automatically (quality scaling).
 
-const FX_FRAMES := {"blast": 7, "dust": 5, "spark": 4, "heal": 4, "fburst": 6, "splash": 5}
-const FX_TIME := {"blast": 0.6, "dust": 0.5, "spark": 0.3, "heal": 0.6, "fburst": 0.45, "splash": 0.5}
+const FX_FRAMES := {"blast": 11, "dust": 7, "spark": 6, "heal": 4, "fburst": 8, "splash": 7}
+const FX_TIME := {"blast": 0.72, "dust": 0.6, "spark": 0.32, "heal": 0.6, "fburst": 0.5, "splash": 0.6}
 const MAX_PARTS := 420
 const MAX_DECALS := 70
 const MAX_STUCK := 80
 const LIE_TIME := 1.9
 const MAX_CORPSES := 12
 const MAX_DMG := 48
-const DMG_PER_ENEMY := 3
 const DMG_TIME := 0.85
+## Free places tried for a new damage number, nearest first (in number widths / heights).
+const DMG_PLACES: Array[Vector2] = [Vector2(0, 0), Vector2(-1, 0.1), Vector2(1, 0.1), Vector2(-0.5, -1), Vector2(0.5, -1),
+	Vector2(-1.5, -0.9), Vector2(1.5, -0.9), Vector2(0, -2), Vector2(-1, -2), Vector2(1, -2)]
+## Distance covered by one full walk cycle (two steps) in world units, so feet
+## stay planted instead of skating. Anything not listed is a person: size x GAIT.
+const GAIT := 36.0
+const GAIT_OF := {"wolf": 92.0, "beetle": 34.0, "mite": 22.0, "ram": 46.0}
 const CRIT_COLOR := Color(1.0, 0.1, 0.12)
 const DMG_COLORS := {"phys": Color(1.0, 0.95, 0.84), "melee": Color(0.93, 0.88, 0.78),
 	"magic": Color(0.86, 0.62, 1.0), "storm": Color(0.62, 0.86, 1.0), "fire": Color(1.0, 0.62, 0.2),
@@ -124,6 +130,21 @@ func _fx_anim(prefix: String, pos: Vector2, scale := 1.0, col := Color.WHITE) ->
 	_fx.append([prefix, pos, 0.0, scale, col])
 
 
+## A layered explosion: white flash, ground shockwave, fireball, thrown earth,
+## embers and smoke that hangs in the air. `k` scales the whole thing.
+func _explode(p: Vector2, k: float, hot: bool, chunk := Color(0.62, 0.55, 0.46)) -> void:
+	_part("flare", p + Vector2(0, -10 * k), Vector2.ZERO, 0.13, 0.9 * k, 1.9 * k, Color(1.0, 0.94, 0.75))
+	_part("glow", p + Vector2(0, -8 * k), Vector2.ZERO, 0.45, 2.2 * k, 1.2 * k, Color(1.0, 0.6, 0.22, 0.75))
+	_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.38, 0.15 * k, 1.05 * k, Color(1.0, 0.9, 0.7, 0.8), 0.0, 0.0, false)
+	_fx_anim("dust", p + Vector2(0, 6), 1.5 * k)
+	_fx_anim("blast", p + Vector2(0, 6), 0.95 * k)
+	_burst("p_chunk", p, int(9 * k), 170.0 * k, 0.8, 1.0 * k, 0.7, chunk, 560.0, 11.0, 170.0)
+	_burst("p_dot", p + Vector2(0, -8), int((12 if hot else 6) * k), 190.0 * k, 0.7, 0.55, 0.12, EMBER, 180.0, 0.0, 120.0)
+	for i in int(4 * k * quality) + 1:
+		_part("p_puff%d" % (i % 3), p + Vector2(randf_range(-16, 16) * k, -14 * k), Vector2(randf_range(-22, 22), randf_range(-46, -22)),
+				randf_range(1.0, 1.7), 0.6 * k, 1.7 * k, Color(SMOKE, 0.5), -8.0, randf_range(-0.8, 0.8))
+
+
 func _impact_by_material(mat: String, p: Vector2, dir: Vector2, strength := 1.0) -> void:
 	match mat:
 		"armor":
@@ -160,7 +181,7 @@ func on_event(e: Dictionary) -> void:
 		"level_up":
 			var lp: Vector2 = e["p"]
 			_burst("p_glint", lp + Vector2(0, -30), 18, 110.0, 1.0, 1.2, 0.2, GOLDEN, -40.0, 0.0, 60.0)
-			_part("ring", lp + Vector2(0, 4), Vector2.ZERO, 0.6, 0.2, 1.4, Color(1, 0.85, 0.4, 0.8), 0.0, 0.0, false)
+			_part("shock", lp + Vector2(0, 4), Vector2.ZERO, 0.6, 0.2, 1.4, Color(1, 0.85, 0.4, 0.8), 0.0, 0.0, false)
 			_pops.append(["SEVİYE %d" % int(e["n"]), lp + Vector2(0, -64), 0.0, GOLDEN])
 		"tower_stun":
 			var tp: Vector2 = e["p"]
@@ -203,11 +224,11 @@ func on_event(e: Dictionary) -> void:
 		"hero_skill":
 			var sp: Vector2 = e["p"]
 			_pops.append([UiTheme.upper(String(e["name"])) + "!", sp + Vector2(0, -78), 0.0, GOLDEN, 24])
-			_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.5, 0.2, 1.1, Color(1, 0.85, 0.4, 0.85), 0.0, 0.0, false)
+			_part("shock", sp + Vector2(0, 2), Vector2.ZERO, 0.5, 0.2, 1.1, Color(1, 0.85, 0.4, 0.85), 0.0, 0.0, false)
 			_burst("p_glint", sp + Vector2(0, -34), 10, 90.0, 0.7, 1.0, 0.2, GOLDEN, -40.0, 0.0, 40.0)
 			if battle.hero_star:   # starred commander: a golden column and a second ring
 				_pillars.append([sp, 0.0, GOLDEN])
-				_part("ring", sp + Vector2(0, 2), Vector2.ZERO, 0.7, 0.3, 1.7, Color(1, 0.8, 0.3, 0.7), 0.0, 0.0, false)
+				_part("shock", sp + Vector2(0, 2), Vector2.ZERO, 0.7, 0.3, 1.7, Color(1, 0.8, 0.3, 0.7), 0.0, 0.0, false)
 				_burst("p_glint", sp + Vector2(0, -50), 14, 140.0, 0.9, 1.1, 0.2, Color(1, 0.95, 0.7), -60.0, 0.0, 60.0)
 		"freeze":
 			shake_request = maxf(shake_request, 4.0)
@@ -261,12 +282,11 @@ func _on_gold_spell(e: Dictionary) -> void:
 			_meteors.append([p, 0.0, float(e["d"])])
 		"meteor":
 			shake_request = maxf(shake_request, 7.0)
-			_fx_anim("blast", p, 2.2)
-			_fx_anim("fburst", p + Vector2(0, -6), 1.8)
-			_burst("p_chunk", p, int(16 * quality) + 4, 220.0, 0.9, 1.0, 0.7, Color(0.35, 0.28, 0.24), 520.0, 10.0, 160.0)
-			_burst("p_dot", p, int(26 * quality) + 6, 210.0, 0.8, 1.0, 0.2, Color(1.0, 0.55, 0.15), 120.0, 0.0, 120.0)
-			_burst("p_puff2", p, int(8 * quality) + 2, 70.0, 1.6, 0.8, 2.2, SMOKE, -50.0, 0.5, 30.0)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.3, 2.0, Color(1.0, 0.6, 0.25, 0.9), 0.0, 0.0, false)
+			_explode(p, 2.1, true, Color(0.4, 0.31, 0.26))
+			for i in 7:   # burning debris thrown to the edge of the crater
+				var fa := TAU * (i + randf() * 0.6) / 7.0
+				_fx_anim("fburst", p + Vector2(cos(fa), sin(fa) * 0.55) * randf_range(46, 84) + Vector2(0, 6), randf_range(0.6, 0.95))
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.3, 2.0, Color(1.0, 0.6, 0.25, 0.9), 0.0, 0.0, false)
 			_pillars.append([p, 0.0, Color(1.0, 0.55, 0.2)])
 			_decal("d_crack", p + Vector2(0, 6), 9.0, Color.WHITE, 1.9)
 		"bolt":
@@ -277,7 +297,7 @@ func _on_gold_spell(e: Dictionary) -> void:
 			_burst("p_chunk", p, int(8 * quality) + 2, 150.0, 0.6, 0.8, 0.5, Color(0.4, 0.36, 0.32), 420.0, 8.0, 100.0)
 			_pillars.append([p, 0.0, Color(0.6, 0.8, 1.0)])
 			_burst("p_spark", p, int(18 * quality) + 4, 260.0, 0.35, 1.0, 0.2, Color(0.85, 0.93, 1.0), 0.0)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.4, 0.2, 1.4, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.4, 0.2, 1.4, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, false)
 			_decal("d_scorch", p + Vector2(0, 8), 6.0, Color(1, 1, 1, 0.8), 0.9)
 		"frost":
 			var r: float = e.get("r", 120.0)
@@ -295,7 +315,7 @@ func _on_gold_spell(e: Dictionary) -> void:
 			shake_request = maxf(shake_request, 4.0)
 			freeze_flash = maxf(freeze_flash, 0.6)
 			_decal("d_frost", p + Vector2(0, 6), 7.0, Color.WHITE, r / 34.0)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.6, 0.3, r / 42.0, Color(0.7, 0.9, 1.0, 0.9), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.6, 0.3, r / 42.0, Color(0.7, 0.9, 1.0, 0.9), 0.0, 0.0, false)
 			for i in int(10 * quality) + 4:
 				var a := randf() * TAU
 				var q := p + Vector2(cos(a), sin(a) * 0.6) * randf() * r
@@ -306,14 +326,14 @@ func _on_gold_spell(e: Dictionary) -> void:
 			shake_request = maxf(shake_request, 2.5)
 			_burst("p_chunk", p, int(8 * quality) + 2, 120.0, 0.5, 0.8, 0.4, Color(0.5, 0.42, 0.32), 380.0, 8.0, 80.0)
 			_burst("p_glint", p + Vector2(0, -30), 14, 100.0, 0.8, 1.0, 0.2, GOLDEN, -40.0, 0.0, 50.0)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, 1.3, Color(1, 0.8, 0.35, 0.85), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, 1.3, Color(1, 0.8, 0.35, 0.85), 0.0, 0.0, false)
 			_fx_anim("dust", p + Vector2(0, 10), 1.6)
 		"horn":
 			_pops.append(["SAVAŞ BORUSU!", p + Vector2(0, -80), 0.0, GOLDEN, 26])
 			shake_request = maxf(shake_request, 2.0)
-			_part("ring", p, Vector2.ZERO, 0.9, 0.5, 6.0, Color(1, 0.82, 0.4, 0.7), 0.0, 0.0, false)
+			_part("shock", p, Vector2.ZERO, 0.9, 0.5, 6.0, Color(1, 0.82, 0.4, 0.7), 0.0, 0.0, false)
 			for t in battle.towers:
-				_part("ring", t.pos + Vector2(0, 2), Vector2.ZERO, 0.7, 0.2, 1.3, Color(1, 0.8, 0.35, 0.9), 0.0, 0.0, false)
+				_part("shock", t.pos + Vector2(0, 2), Vector2.ZERO, 0.7, 0.2, 1.3, Color(1, 0.8, 0.35, 0.9), 0.0, 0.0, false)
 				_burst("p_glint", t.pos + Vector2(0, -40), 5, 70.0, 0.7, 1.0, 0.2, GOLDEN, -40.0)
 
 
@@ -337,7 +357,7 @@ func _on_fx(n: String, e: Dictionary) -> void:
 	match n:
 		"enrage":
 			_burst("p_dot", p + Vector2(0, -24), 12, 90.0, 0.6, 0.8, 0.2, Color(1.0, 0.2, 0.1), -40.0, 0.0, 40.0)
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.4, 0.1, 0.7, Color(1, 0.25, 0.15, 0.8), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.4, 0.1, 0.7, Color(1, 0.25, 0.15, 0.8), 0.0, 0.0, false)
 		"burrow":
 			_fx_anim("dust", p, 1.2)
 			_burst("p_chunk", p, 10, 110.0, 0.6, 0.8, 0.6, Color(0.55, 0.42, 0.3), 420.0, 8.0, 90.0)
@@ -345,28 +365,28 @@ func _on_fx(n: String, e: Dictionary) -> void:
 		"raise":
 			_burst("p_chunk", p, 6, 70.0, 0.5, 0.6, 0.5, Color(0.5, 0.42, 0.32), 380.0, 8.0, 70.0)
 			_burst("p_glint", p + Vector2(0, -10), 8, 40.0, 0.9, 1.0, 0.2, ARCANE, -50.0)
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.45, Color(0.7, 0.4, 1.0, 0.7), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.45, Color(0.7, 0.4, 1.0, 0.7), 0.0, 0.0, false)
 		"blink":
 			_burst("p_glint", p + Vector2(0, -30), 18, 120.0, 0.6, 1.2, 0.2, Color(0.55, 1.0, 0.5), -20.0, 0.0, 30.0)
 			_burst("p_puff2", p + Vector2(0, -20), 6, 40.0, 1.0, 0.6, 1.5, Color(0.3, 0.5, 0.25, 0.6), -15.0)
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.45, 0.2, 1.0, Color(0.5, 1.0, 0.45, 0.8), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.45, 0.2, 1.0, Color(0.5, 1.0, 0.45, 0.8), 0.0, 0.0, false)
 		"warcry", "warcry_e":
 			var col := GOLDEN if n == "warcry" else Color(1.0, 0.3, 0.2)
 			var r := float(e.get("r", 120.0))
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.55, 0.2, r / 64.0, Color(col, 0.85), 0.0, 0.0, false)
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.75, 0.1, r / 80.0, Color(col, 0.5), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.55, 0.2, r / 64.0, Color(col, 0.85), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.75, 0.1, r / 80.0, Color(col, 0.5), 0.0, 0.0, false)
 			_burst("p_dot", p + Vector2(0, -30), 10, 80.0, 0.6, 0.7, 0.2, col, -40.0)
 			shake_request = maxf(shake_request, 2.0)
 		"pierce":
 			_burst("p_glint", p, 12, 80.0, 0.5, 1.2, 0.2, Color(1.0, 0.95, 0.7), 0.0, 0.0, 20.0)
 			_part("glow", p, Vector2.ZERO, 0.35, 1.4, 0.4, Color(1.0, 0.9, 0.5, 0.9), 0.0, 0.0, true)
 		"volley":
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.9, 0.3, 1.3, Color(0.85, 1.0, 0.6, 0.7), 0.0, 0.0, false)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.6, 1.3, 1.0, Color(0.85, 1.0, 0.6, 0.5), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.9, 0.3, 1.3, Color(0.85, 1.0, 0.6, 0.7), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.6, 1.3, 1.0, Color(0.85, 1.0, 0.6, 0.5), 0.0, 0.0, false)
 		"icering":
 			var r3 := float(e.get("r", 100.0))
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, r3 / 60.0, Color(0.75, 0.92, 1.0, 0.95), 0.0, 0.0, false)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.8, 0.1, r3 / 75.0, Color(1, 1, 1, 0.6), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.5, 0.2, r3 / 60.0, Color(0.75, 0.92, 1.0, 0.95), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.8, 0.1, r3 / 75.0, Color(1, 1, 1, 0.6), 0.0, 0.0, false)
 			for i in 16:
 				var ang := TAU * i / 16.0
 				var q := p + Vector2(cos(ang), sin(ang) * 0.55) * r3 * 0.8
@@ -377,8 +397,8 @@ func _on_fx(n: String, e: Dictionary) -> void:
 			shake_request = maxf(shake_request, 3.0)
 		"sanctuary":
 			var r4 := float(e.get("r", 140.0))
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 0.7, 0.2, r4 / 62.0, Color(HEAL, 0.9), 0.0, 0.0, false)
-			_part("ring", p + Vector2(0, 4), Vector2.ZERO, 1.0, r4 / 62.0, r4 / 70.0, Color(HOLY, 0.6), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 0.7, 0.2, r4 / 62.0, Color(HEAL, 0.9), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 4), Vector2.ZERO, 1.0, r4 / 62.0, r4 / 70.0, Color(HOLY, 0.6), 0.0, 0.0, false)
 			_part("glow", p + Vector2(0, -10), Vector2.ZERO, 0.9, 0.5, r4 / 30.0, Color(0.7, 1.0, 0.55, 0.35), 0.0, 0.0, false)
 			_pillars.append([p, 0.0, HOLY])
 			for u in battle.units:
@@ -388,27 +408,27 @@ func _on_fx(n: String, e: Dictionary) -> void:
 		"revive":
 			_pillars.append([p, 0.0, Color(1.0, 0.95, 0.75)])
 			_burst("p_glint", p + Vector2(0, -20), 14, 70.0, 1.0, 1.1, 0.2, HOLY, -80.0, 0.0, 30.0)
-			_part("ring", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.7, Color(HOLY, 0.9), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 2), Vector2.ZERO, 0.6, 0.1, 0.7, Color(HOLY, 0.9), 0.0, 0.0, false)
 		"bulwark":
 			_burst("p_glint", p + Vector2(0, -24), 14, 70.0, 0.8, 1.1, 0.2, Color(0.7, 0.85, 1.0), -30.0)
-			_part("ring", p + Vector2(0, -18), Vector2.ZERO, 0.5, 0.2, 0.6, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, true)
+			_part("shock", p + Vector2(0, -18), Vector2.ZERO, 0.5, 0.2, 0.6, Color(0.7, 0.85, 1.0, 0.9), 0.0, 0.0, true)
 		"block":
 			for i in 3:
 				_part("p_spark", p + Vector2(0, -22), Vector2.from_angle(randf() * TAU) * randf_range(60, 120), 0.18,
 						0.6, 0.3, Color(0.75, 0.9, 1.0), 200.0)
 		"whirl":
-			_part("ring", p + Vector2(0, -6), Vector2.ZERO, 0.3, 0.2, 0.75, Color(1, 0.9, 0.85, 0.75), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, -6), Vector2.ZERO, 0.3, 0.2, 0.75, Color(1, 0.9, 0.85, 0.75), 0.0, 0.0, false)
 			_burst("p_spark", p + Vector2(0, -14), 6, 140.0, 0.2, 0.6, 0.2, SPARK)
 		"icelock":
 			var from: Vector2 = e.get("from", p + Vector2(0, -80))
 			_chains.append([[from, p], 0.0])
 			_burst("p_shard", p, 14, 120.0, 0.7, 1.2, 0.6, Color.WHITE, 300.0, 10.0, 70.0)
 			_burst("p_glint", p, 8, 60.0, 0.9, 1.0, 0.1, ICE)
-			_part("ring", p + Vector2(0, 10), Vector2.ZERO, 0.5, 0.1, 0.8, Color(0.7, 0.9, 1.0, 0.8), 0.0, 0.0, false)
+			_part("shock", p + Vector2(0, 10), Vector2.ZERO, 0.5, 0.1, 0.8, Color(0.7, 0.9, 1.0, 0.8), 0.0, 0.0, false)
 			_decal("d_frost", p + Vector2(0, 8), 3.5, Color.WHITE, 1.2)
 		"static":
 			var r2 := float(e.get("r", 150.0))
-			_part("ring", p, Vector2.ZERO, 0.35, 0.3, r2 / 64.0, Color(0.6, 0.8, 1.0, 0.7), 0.0, 0.0, false)
+			_part("shock", p, Vector2.ZERO, 0.35, 0.3, r2 / 64.0, Color(0.6, 0.8, 1.0, 0.7), 0.0, 0.0, false)
 			_burst("p_spark", p + Vector2(0, -60), 10, 180.0, 0.25, 0.7, 0.2, Color(0.8, 0.9, 1.0))
 		"split":
 			_burst("p_chunk", p + Vector2(0, -8), 10, 120.0, 0.6, 0.8, 0.6, Color(0.2, 0.2, 0.24), 420.0, 10.0, 90.0)
@@ -418,45 +438,70 @@ func _on_fx(n: String, e: Dictionary) -> void:
 				_fx_anim(n, p)
 
 
-## Floating damage number above the enemy that was hit. Each hit gets its own
-## number; under heavy fire (more than DMG_PER_ENEMY live numbers on one enemy)
-## new hits are added into that enemy's latest number of the same colour.
+## Where a floating number is right now (it rises quickly, then hangs).
+func _dmg_pos(d: Array) -> Vector2:
+	var k: float = d[2] / DMG_TIME
+	return d[1] + Vector2(d[5] * k, -30.0 * (1.0 - pow(1.0 - minf(k * 1.6, 1.0), 3.0)))
+
+
+func _dmg_size(txt: String, fs: int) -> Vector2:
+	return Vector2(txt.length() * fs * 0.6 + 4.0, fs * 0.92)
+
+
+## A place for a new number of the given size near `want` that covers no other
+## number; INF when the whole neighbourhood is taken.
+func _dmg_place(want: Vector2, sz: Vector2) -> Vector2:
+	for o in DMG_PLACES:
+		var c := want + Vector2(o.x * sz.x, o.y * sz.y)
+		var free := true
+		for d in _dmgs:
+			if d[2] > DMG_TIME * 0.75:
+				continue
+			var q := _dmg_pos(d)
+			var os := _dmg_size(d[0], d[4])
+			if absf(q.x - c.x) * 2.0 < sz.x + os.x and absf(q.y - c.y) * 2.0 < sz.y + os.y:
+				free = false
+				break
+		if free:
+			return c
+	return Vector2.INF
+
+
+## Floating damage number above the enemy that was hit: one per hit, each in a
+## free place beside the others. When there is no room left, the hit is added to
+## that enemy's newest number of the same colour, so the digits stay readable.
 func _on_dmg(e: Dictionary) -> void:
 	var id := int(e["id"])
 	var kind: String = e["c"]
 	var amount := int(e["a"])
 	var col: Color = DMG_COLORS.get(kind, DMG_COLORS["phys"])
-	var crit: bool = e.get("crit", false)
-	if crit:
+	if e.get("crit", false):
 		_on_crit(e, amount)
 		return
-	var live := 0
+	var dot: bool = e.get("dot", false)
+	var size := 14 if dot else (22 if e.get("big", false) else 18)
+	if e.get("hero", false):
+		size += 4
+		col = col.lerp(Color(1.0, 0.95, 0.75), 0.35)
 	var merge: Array = []
 	for d in _dmgs:
-		if d[7] == id and d[2] < DMG_TIME * 0.7:
-			live += 1
-			if d[3] == col and d[2] < 0.3:
-				merge = d
-	if live >= DMG_PER_ENEMY and not merge.is_empty():
-		merge[6] += amount
-		merge[0] = str(merge[6])
-		merge[8] = 0.0   # re-pop; its age keeps running, so it still fades on time
-		merge[4] = mini(26, maxi(merge[4], 23 if merge[6] >= 400 else 18))
-		return
-	var slot := 0
-	var last: Array = _dmg_slot.get(id, [-9.0, 0])
-	if time - float(last[0]) < 0.35:
-		slot = (int(last[1]) + 1) % 3
-	_dmg_slot[id] = [time, slot]
-	var fan: float = [0.0, -12.0, 12.0][slot]
-	var top := -60.0 if e.get("fly", false) else -46.0
-	var big: bool = e.get("big", false)
-	var size := 15 if e.get("dot", false) else (23 if big else 18)
-	if e.get("hero", false):
-		size += 5
-		col = col.lerp(Color(1.0, 0.95, 0.75), 0.35)
-	var p: Vector2 = e["p"] + Vector2(fan + randf_range(-2, 2), top - slot * 4.0)
-	_dmgs.append([str(amount), p, 0.0, col, size, randf_range(-6, 6), amount, id, 0.0])
+		if d[7] == id and d[3] == col and d[2] < (0.45 if dot else 0.3):
+			merge = d
+	var at := Vector2.INF
+	if merge.is_empty() or not dot:   # burn / poison ticks always run together
+		var top := -62.0 if e.get("fly", false) else -48.0
+		at = _dmg_place(e["p"] + Vector2(randf_range(-3, 3), top), _dmg_size(str(amount), size))
+	if at == Vector2.INF:
+		if not merge.is_empty():
+			merge[6] += amount
+			merge[0] = str(merge[6])
+			merge[8] = 0.0   # re-pop; its age keeps running, so it still fades on time
+			merge[4] = mini(25, merge[4] + 1)
+			return
+		if dot:
+			return   # a full screen has no room for small ticks of a new enemy
+		at = e["p"] + Vector2(randf_range(-16, 16), -84.0)
+	_dmgs.append([str(amount), at, 0.0, col, size, 0.0, amount, id, 0.0])
 	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
 	if _dmgs.size() > cap:
 		_dmgs.remove_at(0)
@@ -466,9 +511,11 @@ func _on_dmg(e: Dictionary) -> void:
 ## and a short red flash on the enemy.
 func _on_crit(e: Dictionary, amount: int) -> void:
 	var top := -92.0 if e.get("fly", false) else -78.0   # above the ordinary numbers
-	var p: Vector2 = e["p"] + Vector2(randf_range(-10, 10), top)
-	var size := 33 if e.get("hero", false) else 30
-	_dmgs.append(["%d!" % amount, p, 0.0, CRIT_COLOR, size, randf_range(-4, 4), amount, -1, 0.0])
+	var size := 31 if e.get("hero", false) else 28
+	var p := _dmg_place(e["p"] + Vector2(randf_range(-6, 6), top), _dmg_size("%d!" % amount, size))
+	if p == Vector2.INF:
+		p = e["p"] + Vector2(randf_range(-26, 26), top - 34.0)
+	_dmgs.append(["%d!" % amount, p, 0.0, CRIT_COLOR, size, 0.0, amount, -1, 0.0])
 	var cap := MAX_DMG if quality >= 1.0 else MAX_DMG / 2
 	if _dmgs.size() > cap:
 		_dmgs.remove_at(0)
@@ -500,34 +547,39 @@ func _on_hit(e: Dictionary) -> void:
 		"hero_pierce":
 			_fx_anim("spark", p, 1.6, Color(1.0, 0.95, 0.7))
 			_burst("p_spark", p, 10, 200.0, 0.3, 0.9, 0.2, Color(1.0, 0.9, 0.6), 0.0)
-			_part("ring", p, Vector2.ZERO, 0.35, 0.2, 0.9, Color(1, 0.95, 0.75, 0.9), 0.0, 0.0, true)
+			_part("shock", p, Vector2.ZERO, 0.35, 0.2, 0.9, Color(1, 0.95, 0.75, 0.9), 0.0, 0.0, true)
 			_impact_by_material(mat, p, dir, 1.6)
 			shake_request = maxf(shake_request, 3.0)
 		"fire_arrow":
-			_fx_anim("fburst", p, 0.55)
+			_part("flare", p, Vector2.ZERO, 0.1, 0.3, 0.6, Color(1.0, 0.8, 0.4))
+			_fx_anim("fburst", p + Vector2(0, 6), 0.75)
 			_burst("p_dot", p, 6, 80.0, 0.5, 0.45, 0.1, EMBER, -40.0)
 			_impact_by_material(mat, p, dir, 0.5)
 		"ice_arrow":
 			_burst("p_shard", p, 7, 110.0, 0.5, 1.0, 0.6, Color.WHITE, 300.0, 10.0, 60.0)
 			_burst("p_glint", p, 3, 30.0, 0.5, 0.9, 0.1, ICE)
-			_part("ring", p + Vector2(0, 10), Vector2.ZERO, 0.3, 0.05, 0.4, Color(0.7, 0.9, 1.0, 0.6))
+			_part("shock", p + Vector2(0, 10), Vector2.ZERO, 0.3, 0.05, 0.4, Color(0.7, 0.9, 1.0, 0.6))
 		"bolt":
-			_fx_anim("spark", p)
+			_part("flare", p, Vector2.ZERO, 0.12, 0.35, 0.8, Color(0.85, 0.7, 1.0))
+			_fx_anim("spark", p, 1.1)
+			_burst("p_glint", p, 4, 70.0, 0.4, 0.7, 0.1, ARCANE)
 		"storm":
-			_fx_anim("spark", p, 0.9, Color(0.7, 0.85, 1.0))
+			_part("flare", p, Vector2.ZERO, 0.1, 0.4, 0.8, Color(0.8, 0.92, 1.0))
+			_fx_anim("spark", p, 1.0, Color(0.7, 0.85, 1.0))
 			_burst("p_spark", p, 5, 140.0, 0.2, 0.7, 0.2, Color(0.8, 0.9, 1.0), 0.0)
 		"stone", "boulder", "firepot":
 			var big: bool = e["n"] == "boulder"
-			_fx_anim("blast", p + Vector2(0, 6), 1.25 if big else 1.0)
-			_burst("p_chunk", p, 14 if big else 9, 170.0 if big else 130.0, 0.75, 1.1 if big else 0.9, 0.7,
-					Color(0.75, 0.7, 0.62), 520.0, 10.0, 150.0)
-			_burst("p_puff1", p + Vector2(0, 4), 6, 60.0, 0.9, 0.6, 1.5, DUST)
-			_part("ring", p + Vector2(0, 8), Vector2.ZERO, 0.35, 0.1, 0.9 if big else 0.7, Color(1, 0.95, 0.8, 0.5), 0.0, 0.0, false)
+			var bk := 1.25 if big else 0.95
+			if e["n"] == "firepot":
+				_explode(p, 1.0, true)
+			else:   # a stone: earth and rubble thrown up, no fire
+				_part("flare", p + Vector2(0, -4), Vector2.ZERO, 0.1, 0.5 * bk, 1.0 * bk, Color(1.0, 0.95, 0.8, 0.9))
+				_part("shock", p + Vector2(0, 6), Vector2.ZERO, 0.4, 0.15, 1.0 * bk, Color(1.0, 0.94, 0.8, 0.75), 0.0, 0.0, false)
+				_fx_anim("dust", p + Vector2(0, 8), 1.7 * bk)
+				_burst("p_chunk", p, 15 if big else 10, 175.0 * bk, 0.8, 1.2 * bk, 0.8, Color(0.72, 0.66, 0.57), 560.0, 11.0, 180.0)
+				_burst("p_puff1", p + Vector2(0, 0), 7, 70.0 * bk, 1.0, 0.5 * bk, 1.5 * bk, DUST, -10.0, 0.0, 30.0)
 			_decal("d_crack" if big else "d_scorch", p + Vector2(0, 8), 7.0)
 			shake_request = maxf(shake_request, 5.5 if big else 3.0)
-			if e["n"] == "firepot":
-				_fx_anim("fburst", p, 1.6)
-				_burst("p_dot", p, 14, 160.0, 0.8, 0.6, 0.1, EMBER, -20.0, 0.0, 60.0)
 		"flask":
 			_fx_anim("splash", p + Vector2(0, 6))
 			_burst("p_puff2", p, 6, 40.0, 1.4, 0.6, 1.6, GAS, -12.0)
@@ -558,10 +610,10 @@ func _on_die(e: Dictionary) -> void:
 	var size := float(battle.defs["enemies"][k]["size"]) if battle != null else 1.0
 	_impact_by_material(mat, p + Vector2(0, -14 * size), dir, 1.6)
 	if e.get("fly", false):
-		_falls.append([k + "_w1", p + Vector2(0, -26), e["f"] < 0, 0.0, k, dir, true, tint, size])
+		_falls.append([k + "_w2", p + Vector2(0, -26), e["f"] < 0, 0.0, k, dir, true, tint, size])
 		_burst("p_feather", p + Vector2(0, -26), 6, 60.0, 1.1, 1.0, 0.8, Color.WHITE, 40.0, 5.0, 30.0)
 		return
-	var spr := k + "_w0" if HUMANS.has(k) else k + "_dead"
+	var spr := k + "_h" if HUMANS.has(k) else k + "_dead"
 	_falls.append([spr, p, e["f"] < 0, 0.0, k, dir, false, tint, size])
 	if size >= 1.4:
 		_fx_anim("dust", p + Vector2(dir.x * 30 * size, 0), 1.0 + size * 0.4)
@@ -597,6 +649,7 @@ func _step_visuals(dt: float) -> void:
 		m[1] += dt
 		var k: float = clampf(m[1] / m[2], 0.0, 1.0)
 		var mp: Vector2 = m[0] + METEOR_FROM * (1.0 - k)
+		_part("flame", mp + Vector2(randf_range(-9, 9), randf_range(-9, 9)), Vector2(randf_range(-20, 0), -60), 0.38, 1.7, 0.5, Color.WHITE)
 		if randf() < 0.7 * quality + 0.3:
 			_part("p_dot", mp, Vector2(randf_range(-30, 30), randf_range(-30, 10)), 0.45, 1.1, 0.2, Color(1.0, 0.55, 0.15))
 		if randf() < 0.35 * quality:
@@ -698,15 +751,14 @@ func _emit(dt: float) -> void:
 					0.6, 0.4, BLOOD, 300.0)
 		# heavy footsteps: dust puffs (and a light tremor for the boss)
 		if HEAVY.has(e.kind) and e.blocker == null and e.stun_t <= 0.0 and not e.under:
-			var fr := int(e.anim) % 4
+			var fr := _gait(e.anim * 22.0, e.kind, float(e.def["size"])) / 4   # one plant per half cycle
 			if _steps.get(e.id, -1) != fr:
 				_steps[e.id] = fr
-				if fr % 2 == 0:
-					_part("p_puff1", e.pos + Vector2(randf_range(-8, 8), 2), Vector2(randf_range(-15, 15), -6), 0.6,
-							0.35, 0.8, DUST, 0.0, 0.0, false)
-					Sfx.play("step_heavy", 0.08, HEAVY[e.kind])
-					if e.kind == "warlord" or e.kind == "giant":
-						shake_request = maxf(shake_request, 1.2)
+				_part("p_puff1", e.pos + Vector2(e.facing * 8.0, 2), Vector2(randf_range(-15, 15), -6), 0.6,
+						0.3, 0.7, DUST, 0.0, 0.0, false)
+				Sfx.play("step_heavy", 0.08, HEAVY[e.kind])
+				if e.kind == "warlord" or e.kind == "giant":
+					shake_request = maxf(shake_request, 1.2)
 	if _steps.size() > 64:
 		_steps.clear()
 	for s in b.shots:
@@ -943,7 +995,11 @@ func _draw_all() -> void:
 		var mp2: Vector2 = m[0] + METEOR_FROM * (1.0 - mk2)
 		Atlas.draw_seg(self, "beam", mp2 + METEOR_FROM.normalized() * 120.0, mp2, 30.0, Color(1.0, 0.45, 0.12, 0.45))
 		Atlas.draw(self, "glow", mp2, false, Color(1.0, 0.5, 0.15, 0.8), 2.4)
-		Atlas.draw(self, "meteor", mp2, false, Color.WHITE, 2.3)
+		for j in 5:   # tongues of fire streaming back along its path
+			var back := METEOR_FROM.normalized().rotated(0.34 * (j - 2))
+			Atlas.draw_rot(self, "flame_%d" % (int(time * 18.0 + j * 2) % 6), mp2 - back * 6.0, back.angle() + PI * 0.5, Color.WHITE,
+					2.3 - 0.3 * absf(j - 2))
+		Atlas.draw_rot(self, "meteor", mp2, time * 5.0, Color.WHITE, 2.1)
 	for bm in _beams:
 		var ba: float = clampf(1.0 - bm[2] / bm[4], 0.0, 1.0)
 		var bc: Color = bm[3]
@@ -990,12 +1046,11 @@ func _draw_all() -> void:
 	_texts.clear()
 	for d in _dmgs:
 		var k: float = d[2] / DMG_TIME
-		var rise := 1.0 - pow(1.0 - minf(k * 1.6, 1.0), 3.0)
 		var fs: int = d[4] + (5 if d[8] < 0.08 else 0)   # brief pop when the number appears or grows
 		if d[3] == CRIT_COLOR and d[2] < 0.12:
 			fs += 10 - int(d[2] * 60.0)               # a crit slams in large, then settles
 		var a4 := clampf((1.0 - k) / 0.35, 0.0, 1.0)
-		_texts.append([fs, d[1] + Vector2(d[5] * k - 40.0, -30.0 * rise), d[0], d[3], a4, 80])
+		_texts.append([fs, _dmg_pos(d) - Vector2(60, 0), d[0], d[3], a4, 120])
 	for p in _pops:
 		var a3: float = clampf(1.0 - (p[2] - 0.6) / 0.5, 0.0, 1.0)
 		var ps: int = p[4] if p.size() > 4 else 20
@@ -1309,7 +1364,7 @@ func _draw_archers(t: Battle.Tower, top: float) -> void:
 		if shot > 0.16:
 			st = "loose"
 		elif t.has_target and (cd < 0.32 or shot > 0.0):
-			st = "draw"
+			st = "nock" if cd > 0.2 and shot <= 0.0 else "draw"
 		var off := Vector2(xs[i], 2.0 if (n == 3 and i == 2) else -1.0)
 		Atlas.draw(self, "archer_%s_%s" % [kind, st], t.pos + Vector2(0, top) + off, aim.x < 0.0)
 
@@ -1335,12 +1390,17 @@ func _draw_mage_top(t: Battle.Tower, m: Dictionary) -> void:
 					Atlas.draw_seg(self, "beam", p, q, 4.0, Color(0.85, 0.93, 1.0, a))
 
 
-func _unit_frame(base: String, moving: bool, anim: float, attacking: float) -> String:
+## Walk frame (0..7) after `dist` world units on foot.
+func _gait(dist: float, kind: String, size: float) -> int:
+	return int(dist / float(GAIT_OF.get(kind, GAIT * size)) * 8.0) % 8
+
+
+## Attack frames in the order a blow really happens: the weapon goes back just
+## before it lands (a0), lands with the damage (a1) and swings through (a2).
+func _blow_frame(attacking: float, next_in: float) -> String:
 	if attacking > 0.0:
-		return base + ("_a1" if attacking > 0.15 else "_a0")
-	if moving:
-		return base + "_w%d" % (int(anim) % 4)
-	return base + "_w0"
+		return "_a1" if attacking > 0.13 else "_a2"
+	return "_a0" if next_in > 0.0 and next_in < 0.26 else ""
 
 
 func _draw_unit(u: Battle.Unit) -> void:
@@ -1355,20 +1415,24 @@ func _draw_unit(u: Battle.Unit) -> void:
 			_hero_moved_at = time
 		_hero_last = u.pos
 		moving = time - _hero_moved_at < 0.12
-	var fr := _unit_frame(base, moving, u.anim, u.attacking)
-	if u.kind == "hero" and battle.is_ranged_hero() and not moving and u.idle_t < 0.6:
-		fr = base + ("_a1" if u.attacking > 0.2 else "_a0")   # hold the draw between shots
+	var blow := _blow_frame(u.attacking, u.atk_cd if u.target != null and not moving else 0.0)
+	if u.kind == "hero" and battle.is_ranged_hero() and not moving and u.idle_t < 0.6 and u.attacking <= 0.0:
+		blow = "_a0"   # hold the draw between shots
+	var fr := base + blow
+	if blow == "":
+		fr = base + ("_w%d" % _gait(u.anim * 20.0 + u.id * 7.0, base, 1.0) if moving else "_i0")
 	var mod := Color.WHITE
 	if (u.kind == "militia" or u.kind == "merc") and u.life_t < 3.0:
 		mod.a = 0.5 + 0.5 * absf(sin(time * 8.0))
-	var lunge := Vector2(u.facing * 3.0, 0) if u.attacking > 0.15 else Vector2.ZERO
+	var lunge := Vector2(u.facing * 4.0 * sin(clampf(u.attacking / 0.3, 0.0, 1.0) * PI), 0) if u.attacking > 0.0 and not battle.is_ranged_hero() or u.attacking > 0.0 and u.kind != "hero" else Vector2.ZERO
 	var star := u.kind == "hero" and battle.hero_star
 	if star:   # starred commander: a slow golden aura at the feet
 		var ap := 0.5 + 0.5 * sin(time * 3.0)
 		Atlas.draw(self, "glow", u.pos + Vector2(0, -6), false, Color(1.0, 0.75, 0.25, 0.55 + 0.25 * ap), 1.05 + 0.2 * ap)
 		Atlas.draw(self, "ring", u.pos + Vector2(0, 2), false, Color(1.0, 0.85, 0.4, 0.6 + 0.3 * ap), 0.3)
 		Atlas.draw(self, "ring", u.pos + Vector2(0, 2), false, Color(1.0, 0.95, 0.7, 0.35 * (1.0 - ap)), 0.3 + 0.12 * ap)
-	Atlas.draw(self, fr, u.pos + lunge, u.facing < 0, mod)
+	var breath := 1.0 + (0.012 * sin(time * 2.6 + u.id) if fr.ends_with("_i0") else 0.0)
+	Atlas.draw_ex(self, fr, u.pos + lunge, u.facing < 0, mod, 1.0, breath)
 	if star:
 		Atlas.draw(self, "glow", u.pos + Vector2(0, -26), false, Color(1.0, 0.85, 0.45, 0.16), 0.75)
 	if u.shield > 0.0:
@@ -1383,13 +1447,14 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 	if e.hit_flash > 0.05 and e.attacking <= 0.0 and (not e.boss or e.hit_flash > 0.09):
 		fr = e.kind + "_h"   # flinch on the frames right after a hit
 	elif e.flying:
-		fr = e.kind + "_w%d" % (int(time * 9.0 * maxf(0.3, e.speed_mul()) + e.id) % 4)
-	elif e.attacking > 0.0:
-		fr = e.kind + ("_a1" if e.attacking > 0.15 else "_a0")
-	elif blocked or e.stun_t > 0.0:
-		fr = e.kind + "_w0"
+		fr = e.kind + "_w%d" % (int(time * (15.0 if e.kind == "crow" else 11.0) * maxf(0.3, e.speed_mul()) + e.id) % 8)
+	elif e.attacking > 0.0 or blocked:
+		var blow := _blow_frame(e.attacking, e.atk_cd if e.stun_t <= 0.0 else 0.0)
+		fr = e.kind + (blow if blow != "" else "_i0")
+	elif e.stun_t > 0.0:
+		fr = e.kind + "_i0"
 	else:
-		fr = e.kind + "_w%d" % (int(e.anim) % 4)
+		fr = e.kind + "_w%d" % _gait(e.anim * 22.0, e.kind, float(e.def["size"]))
 	var mod := Color.WHITE
 	if e.frozen_t > 0.0:
 		mod = Color(0.62, 0.86, 1.45)
@@ -1405,8 +1470,6 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 		mod = Color(1.3, 1.2, 1.15) if e.boss else Color(1.75, 1.6, 1.5)
 	var kick := e.hit_dir * 3.0 * (e.hit_flash / 0.12) * (0.5 if e.boss else 1.0)
 	var pos := e.pos + kick + (Vector2(0, -26) if e.flying else Vector2.ZERO)
-	if e.kind == "wolf" and not blocked:
-		pos.y -= absf(sin(e.anim * PI * 0.5)) * 2.5
 	if e.spawn_t > 0.0:
 		# rising out of the ground: sinks in from below and fades in
 		var k := clampf(e.spawn_t / 0.9, 0.0, 1.0)
@@ -1416,7 +1479,10 @@ func _draw_enemy(e: Battle.Enemy) -> void:
 	if e.def.has("regen") and e.hp < e.max_hp and battle.time - e.last_hit > 2.0 and e.burn_t <= 0.0 \
 			and e.poison_t <= 0.0:
 		Atlas.draw(self, "glow", e.pos + Vector2(0, -20), false, Color(0.4, 1.0, 0.4, 0.25 + 0.1 * sin(time * 5.0)), 0.9)
-	Atlas.draw(self, fr, pos, e.facing < 0, mod)
+	if fr.ends_with("_i0"):
+		Atlas.draw_ex(self, fr, pos, e.facing < 0, mod, 1.0, 1.0 + 0.012 * sin(time * 2.6 + e.id))
+	else:
+		Atlas.draw(self, fr, pos, e.facing < 0, mod)
 	if e.stun_t > 0.0:
 		var top := Vector2(0, -34.0 * float(e.def["size"]))
 		for i in 3:

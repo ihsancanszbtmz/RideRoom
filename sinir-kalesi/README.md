@@ -100,7 +100,7 @@ godot --headless --path . --import                       # görsel değişince �
 godot --headless --path . --script res://tests/run_tests.gd
 godot --path . -- --selftest | --capture=KLASÖR | --perf
 python3 tools/make_maps.py && python3 tools/make_atlas.py
-python3 tools/make_audio.py && python3 tools/import_cc0_audio.py   # sentez + CC0 kayıtlar
+python3 tools/make_audio.py && python3 tools/import_cc0_audio.py && python3 tools/master_audio.py   # sentez + CC0 kayıtlar
 godot --path . -- --fxshots=KLASÖR                       # mermi/bayrak/dondurma yakın plan
 godot --headless --path . --script res://tools/diag_balance.gd -- --diff=easy,normal,hard   # sefer denge raporu
 python3 tools/make_levels.py && python3 tools/make_maps.py   # bölüm verisi + haritalar

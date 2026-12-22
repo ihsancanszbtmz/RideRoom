@@ -534,7 +534,7 @@ func _introduce(kind: String) -> void:
 	if d.get("flying", false):
 		stats += "  ·  **Uçan**"
 	var boss: bool = d.get("boss", false)
-	_queue_card({"kicker": "BOSS GELİYOR" if boss else "YENİ DÜŞMAN", "title": d["name"], "sprite": kind + "_w0",
+	_queue_card({"kicker": "BOSS GELİYOR" if boss else "YENİ DÜŞMAN", "title": d["name"], "sprite": kind + "_i0",
 			"body": String(d.get("tip", d.get("desc", ""))), "stats": stats, "button": "Tamam",
 			"color": Color("#e0554a") if boss else UiTheme.GOLD})
 
@@ -543,7 +543,7 @@ const TUTORIAL := [
 	["ic_lives", "SINIR KALESİ'NE HOŞ GELDİN", "Düşmanlar **yol boyunca** kalene yürür. Kapıdan geçen her düşman **can** götürür; canların biterse **kale düşer**. Görevin onları yolda durdurmak."],
 	["ic_barracks", "KULE KUR", "Yol kenarındaki **boş kule yerlerine** dokun ve bir kule seç (seçtiğin kuleye **bir kez daha dokununca** kurulur).\nİlk bölümde **Kışla** (asker çıkarıp **yolu keser**, II. seviyeye çıkar) ve **Okçu** var. **Mancınık** 2., **Büyücü** 3. bölümde açılır. Kapının iki kulesine **Sur Okçuları** kurulur."],
 	["ic_gold", "ALTIN VE YÜKSELTME", "Kule kurmak **altın** ister; her düşman öldükçe altın kazanırsın. Kurduğun kuleye dokunarak onu **yükseltebilirsin**. Artan altını **Altın Büyüleri**ne harca (sağ alt). Kule seviyeleri, **uzmanlaşma** ve uzman yetenekleri bölüm bölüm açılır; kilitli düğmede kaçıncı bölümde açılacağı yazar."],
-	["hero_w0", "KOMUTANIN", "Komutanına dokun, sonra **gitmesini istediğin yere** dokun. Komutan **kendiliğinden savaşır**, deneyim kazanıp **seviye atlar** ve yeteneklerini **kendiliğinden** kullanır. Ana sayfadaki **Komutanlar** bölümünden başka komutan seçebilirsin."],
+	["hero_i0", "KOMUTANIN", "Komutanına dokun, sonra **gitmesini istediğin yere** dokun. Komutan **kendiliğinden savaşır**, deneyim kazanıp **seviye atlar** ve yeteneklerini **kendiliğinden** kullanır. Ana sayfadaki **Komutanlar** bölümünden başka komutan seçebilirsin."],
 	["ic_reinforce", "BÜYÜLER", "Alttaki **Takviye** düğmesine dokun, sonra haritada **hedefe** dokun: iki köylü yolu tutar. Kullandıktan sonra **dolmasını** beklersin. **Ok Yağmuru** 2. bölümde açılır."],
 	["ic_wave", "SAVAŞ BAŞLASIN", "Hazır olunca yolun başındaki **boru simgesine** dokun. Dalgayı **erken çağırırsan** fazladan altın kazanırsın.\nİlk kez gördüğün her düşman için **bilgi kartı** çıkar. İyi savaşlar, komutan!"],
 ]

@@ -107,6 +107,21 @@ func _center_box(root: Control, min_w := 0.0) -> VBoxContainer:
 	return v
 
 
+## A centred column on a dark, bronze-framed board, so text never sits on the map.
+func _framed_box(root: Control, min_w := 0.0) -> VBoxContainer:
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.08, 0.06, 0.05, 0.9), UiTheme.BRONZE, 2, 10, 18))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.custom_minimum_size.x = min_w
+	p.add_child(v)
+	return v
+
+
 func _button(parent: Control, text: String, cb: Callable, w := 380.0) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -700,7 +715,7 @@ func _rank_badge(root: Control) -> void:
 		Sfx.play("click")
 		show_board(show_menu))
 	root.add_child(b)
-	Net.board_loaded.connect(func(_d): if is_instance_valid(b): upd.call(), CONNECT_ONE_SHOT)
+	_on_board(b, func(_d): upd.call())
 	if not Net.ranks_changed.is_connected(_on_ranks_changed):
 		Net.ranks_changed.connect(_on_ranks_changed)
 	if Net.ranks.is_empty():
@@ -809,12 +824,20 @@ func show_board(back: Callable = show_menu) -> void:
 			c.queue_free()
 		for k in Net.BOARDS:
 			body.add_child(_board_card(k, d))
-	Net.board_loaded.connect(func(d): fill.call(d), CONNECT_ONE_SHOT)
+	_on_board(body, fill)
 	Net.submit()
 	Net.load_board()
-	get_tree().create_timer(9.0).timeout.connect(func():
-		if is_instance_valid(wait) and wait.get_parent() == body:
-			wait.text = "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.")
+	var late := wait.create_tween()   # ends with the label, so it never outlives the screen
+	late.tween_interval(9.0)
+	late.tween_callback(wait.set_text.bind("Sunucuya ulaşılamadı. İnternet bağlantını kontrol et."))
+
+
+## Calls `cb` with the next leaderboard, unless `node` has left the screen by then.
+func _on_board(node: Node, cb: Callable) -> void:
+	Net.board_loaded.connect(cb, CONNECT_ONE_SHOT)
+	node.tree_exiting.connect(func():
+		if Net.board_loaded.is_connected(cb):
+			Net.board_loaded.disconnect(cb))
 
 
 func _board_card(k: String, d: Dictionary) -> Control:
@@ -1605,7 +1628,10 @@ func _level_row(n: int) -> Control:
 	var stars := HBoxContainer.new()
 	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for i in 3:
-		stars.add_child(_star_icon(i < Profile.level_stars(n), 28))
+		var st := _star_icon(i < Profile.level_stars(n), 28)
+		if not unlocked:
+			st.modulate = Color(1, 1, 1, 0.45)
+		stars.add_child(st)
 	if Profile.heroic_won(n):
 		var hs := _star_icon(true, 28)
 		hs.modulate = Color(1.0, 0.55, 0.5)
@@ -1631,7 +1657,7 @@ func show_level(n: int) -> void:
 	_clear()
 	var root := _ui()
 	var lv := GameData.level(n)
-	var v := _center_box(root, 900)
+	var v := _framed_box(root, 1000)
 	v.add_theme_constant_override("separation", 10)
 	var t := UiTheme.outlined(UiTheme.title("%d. %s" % [n, lv["name"]], 46), 10)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1654,13 +1680,6 @@ func show_level(n: int) -> void:
 		for g in w["groups"]:
 			if not kinds.has(g["e"]):
 				kinds.append(g["e"])
-	var names := []
-	for k in kinds:
-		names.append(String(defs["enemies"][k]["name"]) + (" (BOSS)" if defs["enemies"][k].get("boss", false) else ""))
-	var l := UiTheme.label("Düşmanlar: " + ", ".join(names), 20)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 380
-	info.add_child(l)
 	var l2 := UiTheme.label("%d dalga  ·  başlangıç %d altın  ·  20 can" % [(lv["waves"] as Array).size(), lv["start_gold"]], 20, UiTheme.MUTED)
 	info.add_child(l2)
 	var al := Battle.unlocks_for(defs, n)
@@ -1679,11 +1698,13 @@ func show_level(n: int) -> void:
 	var diff: Dictionary = defs["rules"]["difficulty"]
 	var l3 := UiTheme.label("Zorluk: %s (düşman canı ×%.2f)" % [diff[Profile.difficulty]["name"], diff[Profile.difficulty]["hp"]], 20, UiTheme.MUTED)
 	info.add_child(l3)
+	v.add_child(_enemy_strip(kinds, defs))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
-	var play := _button(row, "Savaş", func(): _start_checked(n, false), 300)
+	_button(row, "Geri", show_campaign, 200)
+	var play := _button(row, "Savaş", func(): _start_checked(n, false), 320)
 	play.name = "Play%d" % n
 	var hr: Dictionary = defs["rules"]["heroic"]
 	var hb := _button(row, "Kahramanlık", func(): _start_checked(n, true), 300)
@@ -1694,11 +1715,41 @@ func show_level(n: int) -> void:
 			18, UiTheme.MUTED)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(note)
-	var r2 := HBoxContainer.new()
-	r2.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(r2)
-	_button(r2, "Geri", show_campaign, 240)
 	_fade_in(root)
+
+
+## The enemies of a level as portraits with their names; bosses stand in red.
+func _enemy_strip(kinds: Array, defs: Dictionary) -> Control:
+	var strip := GridContainer.new()
+	strip.name = "EnemyStrip"
+	strip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	strip.add_theme_constant_override("h_separation", 6)
+	strip.add_theme_constant_override("v_separation", 6)
+	strip.columns = kinds.size() if kinds.size() <= 10 else (kinds.size() + 1) / 2
+	var w := 94.0
+	for k in kinds:
+		var boss: bool = defs["enemies"][k].get("boss", false)
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(w, 0)
+		card.add_theme_stylebox_override("panel", UiTheme.box(Color("#3a1712") if boss else Color("#221a14"),
+				Color("#d8402e") if boss else UiTheme.BRONZE, 2, 5, 4))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 0)
+		card.add_child(cv)
+		var pic := TextureRect.new()
+		pic.texture = Atlas.ui(k + "_i0")
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.custom_minimum_size = Vector2(0, 60 if kinds.size() <= 10 else 46)
+		cv.add_child(pic)
+		var nm := UiTheme.label(String(defs["enemies"][k]["name"]), 13, Color("#ffb0a0") if boss else UiTheme.TEXT)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.custom_minimum_size = Vector2(w - 12.0, 34)
+		cv.add_child(nm)
+		strip.add_child(card)
+	return strip
 
 
 func show_hero() -> void:

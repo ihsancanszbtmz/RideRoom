@@ -84,6 +84,7 @@ class Canvas:
         self.ss = ss
         self.img = Image.new("RGBA", (int(w * self.k), int(h * self.k)), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
+        self.soft = False      # organic figures: rounded corners, volume light, contact shadows
 
     # coordinate transform
     def P(self, x, y):
@@ -92,9 +93,26 @@ class Canvas:
     def pts(self, pts):
         return [self.P(x, y) for x, y in pts]
 
+    def _blend(self, box, paint):
+        """Runs paint(draw, dx, dy) on a clear tile and alpha-blends it in.
+        ImageDraw overwrites alpha, so translucent paint drawn straight onto
+        the sprite would punch see-through holes into it."""
+        x0, y0 = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
+        x1, y1 = min(self.img.size[0], int(box[2]) + 3), min(self.img.size[1], int(box[3]) + 3)
+        if x1 <= x0 or y1 <= y0:
+            return
+        t = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        paint(ImageDraw.Draw(t), x0, y0)
+        self.img.alpha_composite(t, (x0, y0))
+
     def poly(self, pts, fill, edge=None, ew=0.5):
         q = self.pts(pts)
-        self.d.polygon(q, fill=rgba(fill) if len(fill) == 3 else fill)
+        if len(fill) == 4 and fill[3] < 255:
+            xs, ys = [a[0] for a in q], [a[1] for a in q]
+            self._blend((min(xs), min(ys), max(xs), max(ys)),
+                        lambda d, dx, dy: d.polygon([(x - dx, y - dy) for x, y in q], fill=fill))
+        else:
+            self.d.polygon(q, fill=rgba(fill) if len(fill) == 3 else fill)
         if edge is not None:
             self.d.line(q + [q[0]], fill=rgba(edge) if len(edge) == 3 else edge,
                         width=max(1, int(ew * self.k)), joint="curve")
@@ -102,6 +120,10 @@ class Canvas:
     def ellipse(self, cx, cy, rx, ry, fill, edge=None, ew=0.5):
         a = self.P(cx - rx, cy - ry)
         b = self.P(cx + rx, cy + ry)
+        if fill is not None and len(fill) == 4 and fill[3] < 255 and edge is None:
+            self._blend((a[0], a[1], b[0], b[1]),
+                        lambda d, dx, dy: d.ellipse([a[0] - dx, a[1] - dy, b[0] - dx, b[1] - dy], fill=fill))
+            return
         self.d.ellipse([a, b], fill=None if fill is None else (rgba(fill) if len(fill) == 3 else fill),
                        outline=(rgba(edge) if edge and len(edge) == 3 else edge),
                        width=max(1, int(ew * self.k)) if edge else 0)
@@ -109,23 +131,69 @@ class Canvas:
     def line(self, pts, col, w):
         q = self.pts(pts)
         c = rgba(col) if len(col) == 3 else col
-        self.d.line(q, fill=c, width=max(1, int(w * self.k)), joint="curve")
         r = w * self.k / 2
-        for x, y in (q[0], q[-1]):
-            self.d.ellipse([x - r, y - r, x + r, y + r], fill=c)
+
+        def paint(d, dx, dy):
+            qq = [(x - dx, y - dy) for x, y in q]
+            d.line(qq, fill=c, width=max(1, int(w * self.k)), joint="curve")
+            for x, y in (qq[0], qq[-1]):
+                d.ellipse([x - r, y - r, x + r, y + r], fill=c)
+        if c[3] < 255:
+            xs, ys = [a[0] for a in q], [a[1] for a in q]
+            self._blend((min(xs) - r, min(ys) - r, max(xs) + r, max(ys) + r), paint)
+        else:
+            paint(self.d, 0, 0)
+
+    def _contact(self, mask, x0, y0):
+        """Soft shadow a new part casts on whatever is already painted under it."""
+        px = max(2, int(0.9 * self.k))
+        w, h = mask.size
+        big = Image.new("L", (w + 4 * px, h + 4 * px), 0)
+        big.paste(mask, (2 * px, 2 * px))
+        big = big.filter(ImageFilter.GaussianBlur(px * 0.75))
+        X, Y = x0 - 2 * px + int(px * 0.55), y0 - 2 * px + int(px * 0.9)
+        cx0, cy0 = max(0, X), max(0, Y)
+        cx1, cy1 = min(self.img.size[0], X + big.size[0]), min(self.img.size[1], Y + big.size[1])
+        if cx1 <= cx0 or cy1 <= cy0:
+            return
+        big = big.crop((cx0 - X, cy0 - Y, cx1 - X, cy1 - Y))
+        under = self.img.getchannel("A").crop((cx0, cy0, cx1, cy1))
+        a = ImageChops.multiply(big, under).point(lambda v: int(v * 0.42))
+        sh = Image.new("RGBA", a.size, (22, 14, 16, 0))
+        sh.putalpha(a)
+        self.img.alpha_composite(sh, (cx0, cy0))
+
+    def _light(self, mask, w, h):
+        """0 (lit) .. 1 (shadow) ramp. Soft canvases follow the part's own
+        contour, so limbs, bellies and helmets read as rounded volumes."""
+        gx = np.linspace(-1, 1, w)[None, :]
+        gy = np.linspace(-1, 1, h)[:, None]
+        t = np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1)
+        if not self.soft:
+            return _band(t)
+        r = max(2.0, min(w, h) * 0.17)
+        pad = int(r * 2)
+        m = Image.new("L", (w + 2 * pad, h + 2 * pad), 0)
+        m.paste(mask, (pad, pad))
+        b = np.asarray(m.filter(ImageFilter.GaussianBlur(r)), np.float32) / 255.0
+        dy, dx = np.gradient(b)
+        v = (dx * -LIGHT[0] + dy * -LIGHT[1]) * r * 2.4     # + on the lit side
+        v = -v[pad:pad + h, pad:pad + w]
+        t = np.clip(t * 0.55 + 0.27 + v * 0.62, 0, 1)
+        return t * 0.8 + _band(t) * 0.2
 
     def shaded_poly(self, pts, base, edge=True, dark=0.62, light=1.18, ew=0.45):
         """Polygon with a lit-from-upper-left gradient and a same-hue edge."""
-        q = self.pts(pts)
+        q = self.pts(round_pts(pts) if self.soft else pts)
         xs = [p[0] for p in q]
         ys = [p[1] for p in q]
         x0, y0, x1, y1 = int(min(xs)) - 1, int(min(ys)) - 1, int(max(xs)) + 2, int(max(ys)) + 2
         w, h = max(1, x1 - x0), max(1, y1 - y0)
         mask = Image.new("L", (w, h), 0)
         ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in q], fill=255)
-        gx = np.linspace(-1, 1, w)[None, :]
-        gy = np.linspace(-1, 1, h)[:, None]
-        t = _band(np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1))  # 0 lit, 1 dark
+        t = self._light(mask, w, h)
+        if self.soft and edge:
+            self._contact(mask, x0, y0)
         lo = np.array(shade(base, light), dtype=np.float32)
         hi = np.array(shade(base, dark), dtype=np.float32)
         arr = lo[None, None, :] * (1 - t[..., None]) + hi[None, None, :] * t[..., None]
@@ -144,9 +212,24 @@ class Canvas:
 
     def result(self, outline=None):
         """Reduce to the output scale, adding a bold silhouette outline."""
-        ow = OUTLINE if outline is None else outline
+        ow = (OUTLINE * (0.72 if self.soft else 1.0)) if outline is None else outline
         img = self.img
         under = getattr(self, "under", None)
+        bb = img.getbbox()
+        if self.soft and under is None and bb is not None:      # work on the painted area only
+            m, q = int(4 * self.k), self.ss
+            W, H = img.size
+            x0, y0 = max(0, bb[0] - m) // q * q, max(0, bb[1] - m) // q * q
+            x1, y1 = min(W, (bb[2] + m) // q * q + q), min(H, (bb[3] + m) // q * q + q)
+            fx = getattr(self, "fx", None)
+            sub = Canvas.__new__(Canvas)
+            sub.k, sub.ss, sub.soft, sub.img = self.k, self.ss, False, img.crop((x0, y0, x1, y1))
+            sub.dark_ink = True
+            out = Image.new("RGBA", (-(-W // q), -(-H // q)), (0, 0, 0, 0))
+            out.paste(sub.result(ow), (x0 // q, y0 // q))
+            if fx is not None:
+                out.alpha_composite(fx.reduce(q))
+            return out
         if RIM > 0 and ow > 0:
             # warm rim light where the silhouette faces the light (upper left)
             a = np.asarray(img.getchannel("A"), np.float32) / 255.0
@@ -165,7 +248,7 @@ class Canvas:
             px = int(ow * self.k)
             a = img.getchannel("A").point(lambda v: 255 if v > 60 else 0)
             grown = a.filter(ImageFilter.GaussianBlur(px * 0.5)).point(lambda v: 255 if v > 6 else 0)
-            back = Image.new("RGBA", img.size, rgba(INK))
+            back = Image.new("RGBA", img.size, rgba((26, 18, 18) if getattr(self, "dark_ink", False) else INK))
             back.putalpha(grown)
             back.alpha_composite(img)
             img = back
@@ -177,6 +260,31 @@ class Canvas:
             img = img.copy()
             img.alpha_composite(self.fx)
         return img.reduce(self.ss)
+
+
+def round_pts(pts, k=0.28):
+    """Rounds the blunt corners of a closed outline; sharp tips (blades,
+    horns, fangs) stay sharp. One corner-cutting pass with curved cuts."""
+    n = len(pts)
+    if n < 4 or n > 24:
+        return pts
+    out = []
+    for i in range(n):
+        p0, p, p1 = pts[i - 1], pts[i], pts[(i + 1) % n]
+        ax, ay, bx, by = p0[0] - p[0], p0[1] - p[1], p1[0] - p[0], p1[1] - p[1]
+        la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+        if la < 1e-6 or lb < 1e-6:
+            continue
+        cosv = (ax * bx + ay * by) / (la * lb)
+        if cosv > 0.36:            # tighter than ~69 degrees: a point, keep it
+            out.append(p)
+            continue
+        a = (p[0] + ax * k, p[1] + ay * k)
+        b = (p[0] + bx * k, p[1] + by * k)
+        for t in (0.0, 0.33, 0.67, 1.0):
+            u = 1 - t
+            out.append((u * u * a[0] + 2 * u * t * p[0] + t * t * b[0], u * u * a[1] + 2 * u * t * p[1] + t * t * b[1]))
+    return out
 
 
 def limb(c, a, b, w, col, dark=0.7, edge=True):
@@ -321,7 +429,7 @@ def pattern(kind, w, h, base, seed=1, unit=1.0):
 
 def tex_poly(c, pts, kind, base, seed=1, dark=0.6, light=1.15, edge=True, ew=0.45):
     """Textured polygon on a Canvas with the same light gradient as shaded_poly."""
-    q = c.pts(pts)
+    q = c.pts(round_pts(pts) if c.soft else pts)
     xs = [p[0] for p in q]
     ys = [p[1] for p in q]
     x0, y0, x1, y1 = int(min(xs)) - 1, int(min(ys)) - 1, int(max(xs)) + 2, int(max(ys)) + 2
@@ -330,9 +438,9 @@ def tex_poly(c, pts, kind, base, seed=1, dark=0.6, light=1.15, edge=True, ew=0.4
     ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in q], fill=255)
     tex = pattern(kind, w, h, base, seed, c.k)
     arr = np.asarray(tex, np.float32)
-    gx = np.linspace(-1, 1, w)[None, :]
-    gy = np.linspace(-1, 1, h)[:, None]
-    t = _band(np.clip(0.5 + 0.5 * (gx * -LIGHT[0] + gy * -LIGHT[1]) / 1.4, 0, 1))
+    t = c._light(mask, w, h)
+    if c.soft and edge:
+        c._contact(mask, x0, y0)
     f = (light + (dark - light) * t) * grain(w, h, seed, 0.14)
     rgb_ = arr[..., :3] * f[..., None]
     out = np.dstack([np.clip(rgb_, 0, 255), np.asarray(mask, np.float32)]).astype(np.uint8)

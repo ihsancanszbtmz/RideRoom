@@ -1,402 +1,32 @@
-"""Friendly unit sprites: soldiers, militia, hero (enemies: sprites_enemies.py). Realistic proportions, facing right.
+"""Friendly units: soldiers, militia, mercenaries, the hermit, townsfolk and
+Commander Ihsan ("hero"). They share the jointed humanoid rig of
+sprites_enemies2 (hum); this file holds their equipment.
 
-Frames per unit: w0..w3 (walk cycle), a0, a1 (attack), dead.
+Frames per unit: w0..w7 (walk cycle), i0 (stand ready), a0 (wind-up),
+a1 (blow lands), a2 (follow-through), dead.
 """
-import math
-
 UK = 1.32  # units are drawn 32% larger than their logical size (readability on phones)
 
+import numpy as np
 from PIL import Image
 
-from art_lib import Canvas, limb, rgb, shade, rgba, tex_poly, glow
+from art_lib import rgb, shade, mix, tex_poly
 
-SKIN = rgb("#e2a979")
+SKIN = rgb("#dba177")
 STEEL = rgb("#b9c1c9")
-DSTEEL = rgb("#5d6573")
+DSTEEL = rgb("#6b7482")
 LEATHER = rgb("#7d5332")
 BOOT = rgb("#4a2f1e")
-
-UNITS = {
-    # friendly: blue and steel
-    "soldier1": dict(tunic=rgb("#2f62b5"), legs=rgb("#6b4a2c"), body="cloth", helm="kettle", helm_col=STEEL,
-                     shield=("round", rgb("#2b5cae"), rgb("#f0c75a")), weapon="spear"),
-    "soldier2": dict(tunic=rgb("#2a5aab"), legs=rgb("#5a4a3c"), body="mail", body_col=STEEL, surcoat=rgb("#2d66c0"),
-                     helm="nasal", helm_col=STEEL, shield=("kite", rgb("#2a5cb4"), rgb("#f0c75a")), weapon="sword"),
-    "soldier3": dict(tunic=rgb("#2456a8"), legs=DSTEEL, body="plate", body_col=rgb("#cfd6dc"), surcoat=rgb("#2a62bd"),
-                     helm="great", helm_col=rgb("#cfd6dc"), shield=("kite", rgb("#2356b0"), rgb("#f3cd60")),
-                     weapon="sword", cape=rgb("#1f4c9c")),
-    "guard": dict(tunic=rgb("#3d4856"), legs=DSTEEL, body="plate", body_col=rgb("#aab3bd"), surcoat=rgb("#4a5868"),
-                  helm="great", helm_col=rgb("#b6bec7"), shield=("big", rgb("#4a5868"), rgb("#e6bd55")),
-                  weapon="sword", scale=1.08),
-    "blade": dict(tunic=rgb("#7c2019"), legs=rgb("#3a2a22"), body="mail", body_col=rgb("#9ea4aa"),
-                  surcoat=rgb("#8e241c"), helm="spike", helm_col=rgb("#c8ccd0"), weapon="saber",
-                  cape=rgb("#5a1712"), scale=1.04),
-    # gold-bought mercenaries: blackened plate, gold-trimmed black surcoat, horned helm, longsword
-    "merc": dict(tunic=rgb("#2a2420"), legs=rgb("#3a3430"), body="plate", body_col=rgb("#6e6a66"), surcoat=rgb("#1f1b19"),
-                 helm="horned", helm_col=rgb("#7a7570"), shield=("big", rgb("#221d1a"), rgb("#d9a93c")),
-                 weapon="longsword", cape=rgb("#5c1a14"), cape_trim=rgb("#d9a93c"), scale=1.12),
-    # roadside hermit healer: grey-brown hooded robe, gnarled staff, slightly stooped and small
-    "hermit": dict(tunic=rgb("#6b5f4c"), legs=rgb("#4b4236"), body="robe", body_col=rgb("#6b5f4c"),
-                   helm="hood", helm_col=rgb("#574c3d"), weapon="staff", scale=0.9),
-    "militia": dict(tunic=rgb("#b07a3e"), legs=rgb("#6b4a2c"), body="cloth", helm="cap", helm_col=rgb("#7d4e2c"),
-                    weapon="pitchfork"),
-    "hero": dict(tunic=rgb("#23509e"), legs=DSTEEL, body="plate", body_col=rgb("#dde2e6"), surcoat=rgb("#2559b0"),
-                 helm="plume", helm_col=rgb("#dfe4e8"), plume=rgb("#d8392b"), weapon="longsword",
-                 cape=rgb("#1d469a"), cape_trim=rgb("#efc252"), scale=1.18),
-}
-
-
-def frame_pose(frame):
-    """Leg swing (rad), arm swing, bob, attack phase (-1 none, 0 windup, 1 strike)."""
-    if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
-        s = math.sin(ph * 2 * math.pi)
-        return s * 0.5, -s * 0.45, abs(math.cos(ph * 2 * math.pi)) * 0.8, -1
-    if frame == "a0":
-        return 0.15, 0.0, 0.0, 0
-    if frame == "a1":
-        return -0.2, 0.0, 0.3, 1
-    return 0, 0, 0, -1
-
-
-def leg(c, hip, ang, col, boot, L, thick=1.0):
-    knee = (hip[0] + math.sin(ang) * L, hip[1] + math.cos(ang) * L)
-    bend = max(0.0, -ang) * 0.9 + 0.08
-    foot = (knee[0] + math.sin(ang - bend) * L, knee[1] + math.cos(ang - bend) * L)
-    limb(c, hip, knee, 4.3 * L / 8.5 * thick, col)
-    limb(c, knee, foot, 3.5 * L / 8.5 * thick, col)
-    fx, fy = foot
-    c.shaded_poly([(fx - 2.0, fy - 3.0), (fx + 1.2, fy - 3.2), (fx + 3.6, fy - 1.3), (fx + 3.8, fy + 0.4),
-                   (fx - 2.2, fy + 0.4)], boot, dark=0.5, light=1.25)
-
-
-def weapon(c, kind, hand, ang, S):
-    """Draw a weapon in `hand` pointing at angle ang (0 = up, + = forward)."""
-    hx, hy = hand
-    dx, dy = math.sin(ang), -math.cos(ang)
-    wood = rgb("#5b432d")
-    if kind in ("spear", "pitchfork"):
-        a = (hx - dx * 7 * S, hy - dy * 7 * S)
-        b = (hx + dx * 17 * S, hy + dy * 17 * S)
-        c.line([a, b], wood, 1.0 * S)
-        if kind == "spear":
-            tip = (b[0] + dx * 4.5 * S, b[1] + dy * 4.5 * S)
-            nx, ny = -dy, dx
-            c.shaded_poly([(b[0] + nx * 1.2 * S, b[1] + ny * 1.2 * S), tip, (b[0] - nx * 1.2 * S, b[1] - ny * 1.2 * S)],
-                          STEEL, dark=0.5, light=1.3)
-        else:
-            nx, ny = -dy, dx
-            for k in (-1.3, 0, 1.3):
-                s0 = (b[0] + nx * k * S, b[1] + ny * k * S)
-                c.line([s0, (s0[0] + dx * 4 * S, s0[1] + dy * 4 * S)], DSTEEL, 0.5 * S)
-            c.line([(b[0] + nx * 1.4 * S, b[1] + ny * 1.4 * S), (b[0] - nx * 1.4 * S, b[1] - ny * 1.4 * S)], DSTEEL, 0.6 * S)
-    elif kind in ("sword", "longsword", "dagger"):
-        L = {"sword": 10, "longsword": 13, "dagger": 6}[kind] * S
-        nx, ny = -dy, dx
-        g0 = (hx + dx * 1.2 * S, hy + dy * 1.2 * S)
-        c.line([(g0[0] + nx * 2.0 * S, g0[1] + ny * 2.0 * S), (g0[0] - nx * 2.0 * S, g0[1] - ny * 2.0 * S)],
-               rgb("#6b5530"), 0.8 * S)
-        tip = (g0[0] + dx * L, g0[1] + dy * L)
-        w = 0.75 * S
-        c.shaded_poly([(g0[0] + nx * w, g0[1] + ny * w), (tip[0] + nx * 0.2, tip[1] + ny * 0.2),
-                       (tip[0] - nx * 0.2, tip[1] - ny * 0.2), (g0[0] - nx * w, g0[1] - ny * w)],
-                      rgb("#b8bec4"), dark=0.55, light=1.3, ew=0.3)
-        c.line([(hx - dx * 2 * S, hy - dy * 2 * S), (hx, hy)], LEATHER, 0.9 * S)
-    elif kind == "saber":
-        nx, ny = -dy, dx
-        g0 = (hx + dx * 1.2 * S, hy + dy * 1.2 * S)
-        c.line([(g0[0] + nx * 1.8 * S, g0[1] + ny * 1.8 * S), (g0[0] - nx * 1.8 * S, g0[1] - ny * 1.8 * S)],
-               rgb("#c9a447"), 0.8 * S)
-        pts = []
-        for k in range(8):
-            t = k / 7
-            bend = t * t * 2.4 * S
-            pts.append((g0[0] + dx * 12 * S * t + nx * bend, g0[1] + dy * 12 * S * t + ny * bend))
-        c.line(pts, rgb("#d4d9de"), 1.1 * S)
-        c.line(pts[2:], rgb("#f2f4f6"), 0.35 * S)
-        c.line([(hx - dx * 2 * S, hy - dy * 2 * S), (hx, hy)], rgb("#3a2a1c"), 0.9 * S)
-    elif kind in ("axe", "greataxe"):
-        L = (14 if kind == "axe" else 20) * S
-        a = (hx - dx * 4 * S, hy - dy * 4 * S)
-        b = (hx + dx * L, hy + dy * L)
-        c.line([a, b], rgb("#3d2e22"), 1.2 * S)
-        nx, ny = -dy, dx
-        hb = (b[0] - dx * 3 * S, b[1] - dy * 3 * S)
-        bw = 5.5 * S if kind == "greataxe" else 3.5 * S
-        c.shaded_poly([(b[0], b[1]), (hb[0] - dx * 3 * S, hb[1] - dy * 3 * S),
-                       (hb[0] + nx * bw - dx * 4 * S, hb[1] + ny * bw - dy * 4 * S),
-                       (b[0] + nx * bw + dx * 2 * S, b[1] + ny * bw + dy * 2 * S)], rgb("#8e949b"), dark=0.45, light=1.3)
-        if kind == "greataxe":
-            c.shaded_poly([(b[0], b[1]), (hb[0] - dx * 3 * S, hb[1] - dy * 3 * S),
-                           (hb[0] - nx * bw * 0.7 - dx * 4 * S, hb[1] - ny * bw * 0.7 - dy * 4 * S),
-                           (b[0] - nx * bw * 0.7 + dx * 1.5 * S, b[1] - ny * bw * 0.7 + dy * 1.5 * S)],
-                          rgb("#7d838a"), dark=0.45, light=1.25)
-    elif kind == "club":
-        L = 13 * S
-        b = (hx + dx * L, hy + dy * L)
-        nx, ny = -dy, dx
-        c.shaded_poly([(hx + nx * 0.9 * S, hy + ny * 0.9 * S), (b[0] + nx * 2.6 * S, b[1] + ny * 2.6 * S),
-                       (b[0] + dx * 1.5 * S, b[1] + dy * 1.5 * S),
-                       (b[0] - nx * 2.6 * S, b[1] - ny * 2.6 * S), (hx - nx * 0.9 * S, hy - ny * 0.9 * S)],
-                      rgb("#4e3b2a"), dark=0.5)
-        for k in (0.55, 0.75, 0.92):
-            p = (hx + dx * L * k + nx * 1.8 * S, hy + dy * L * k + ny * 1.8 * S)
-            c.ellipse(p[0], p[1], 0.55 * S, 0.55 * S, rgb("#9a9a9a"))
-    elif kind == "staff":
-        a = (hx - dx * 8 * S, hy - dy * 8 * S)
-        b = (hx + dx * 12 * S, hy + dy * 12 * S)
-        c.line([a, b], rgb("#4a3826"), 0.9 * S)
-        # bound bones and a dim green stone
-        c.line([(b[0] - 2 * S, b[1] + 1 * S), (b[0] + 2 * S, b[1] - 1 * S)], rgb("#cfc6ae"), 0.7 * S)
-        c.line([(b[0] - 1.5 * S, b[1] - 1.5 * S), (b[0] + 1.5 * S, b[1] + 1.5 * S)], rgb("#cfc6ae"), 0.7 * S)
-        glow(c, b[0], b[1] - 1.5 * S, 3.2 * S, (120, 200, 120), 150)
-        c.ellipse(b[0], b[1] - 1.5 * S, 1.0 * S, 1.0 * S, rgb("#7fbf7a"))
-
-
-def shield(c, spec, center, S, flip_front=True):
-    kind, col, emb = spec
-    cx, cy = center
-    if kind == "round":
-        r = 4.6 * S
-        c.shaded_ellipse(cx, cy, r * 0.8, r, col, dark=0.5, light=1.25, ew=0.5)
-        c.ellipse(cx, cy, r * 0.8, r, None, edge=rgb("#6c6253"), ew=0.7 * S)
-        c.line([(cx, cy - r * 0.8), (cx, cy + r * 0.8)], emb, 0.8 * S)
-        c.line([(cx - r * 0.6, cy), (cx + r * 0.6, cy)], emb, 0.8 * S)
-        c.shaded_ellipse(cx, cy, 1.1 * S, 1.3 * S, STEEL, dark=0.4, light=1.4, ew=0.2)
-    else:
-        h = (7.0 if kind == "kite" else 9.5) * S
-        w = (3.6 if kind == "kite" else 4.8) * S
-        pts = [(cx - w, cy - h * 0.45), (cx + w, cy - h * 0.45), (cx + w * 0.95, cy + h * 0.05),
-               (cx, cy + h * 0.6), (cx - w * 0.95, cy + h * 0.05)]
-        c.shaded_poly(pts, col, dark=0.45, light=1.2, ew=0.6)
-        if kind == "kite":
-            c.line([(cx, cy - h * 0.38), (cx, cy + h * 0.45)], emb, 0.9 * S)
-            c.line([(cx - w * 0.75, cy - h * 0.12), (cx + w * 0.75, cy - h * 0.12)], emb, 0.9 * S)
-        else:
-            for k in (-0.5, 0.0, 0.5):
-                c.ellipse(cx + w * k * 0.9, cy - h * 0.3, 0.6 * S, 0.6 * S, rgb("#8a8378"))
-            c.line([(cx - w * 0.85, cy - h * 0.05), (cx + w * 0.85, cy - h * 0.05)], emb, 1.0 * S)
-
-
-def head(c, spec, hc, S, skin):
-    hx, hy = hc
-    r = 3.7 * S
-    helm = spec["helm"]
-    hcol = spec.get("helm_col", STEEL)
-    if helm != "hood":
-        c.shaded_ellipse(hx, hy, r * 0.92, r, skin, dark=0.6, ew=0.35)
-        c.line([(hx + r * 0.45, hy - 0.1 * S), (hx + r * 0.85, hy - 0.1 * S)], rgba(rgb("#2a1d16"), 200), 0.45 * S)
-    if helm == "kettle":
-        c.shaded_ellipse(hx, hy - r * 0.35, r * 1.75, r * 0.55, hcol, dark=0.5, light=1.3)
-        c.shaded_ellipse(hx, hy - r * 0.7, r * 1.0, r * 0.85, hcol, dark=0.5, light=1.3)
-    elif helm == "nasal":
-        c.shaded_poly([(hx - r * 1.02, hy - r * 0.15), (hx + r * 1.02, hy - r * 0.15), (hx + r * 0.6, hy - r * 1.2),
-                       (hx, hy - r * 1.75), (hx - r * 0.6, hy - r * 1.2)], hcol, dark=0.45, light=1.35)
-        c.line([(hx + r * 0.85, hy - r * 0.2), (hx + r * 0.85, hy + r * 0.45)], shade(hcol, 0.7), 0.6 * S)
-        c.line([(hx - r * 1.0, hy - r * 0.15), (hx + r * 1.0, hy - r * 0.15)], shade(hcol, 0.6), 0.5 * S)
-    elif helm in ("great", "plume", "horned"):
-        c.shaded_poly([(hx - r * 1.05, hy + r * 0.85), (hx + r * 1.05, hy + r * 0.85), (hx + r * 1.08, hy - r * 0.9),
-                       (hx + r * 0.6, hy - r * 1.3), (hx - r * 0.6, hy - r * 1.3), (hx - r * 1.08, hy - r * 0.9)],
-                      hcol, dark=0.4, light=1.35)
-        c.line([(hx + r * 0.1, hy - r * 0.15), (hx + r * 1.05, hy - r * 0.15)], rgb("#15151a"), 0.55 * S)
-        c.line([(hx + r * 0.5, hy - r * 1.25), (hx + r * 0.5, hy + r * 0.8)], shade(hcol, 1.2), 0.35 * S)
-        if helm == "plume":
-            pc = spec.get("plume", rgb("#8e2a22"))
-            c.shaded_poly([(hx - r * 0.2, hy - r * 1.25), (hx - r * 2.6, hy - r * 1.2), (hx - r * 3.0, hy - r * 0.2),
-                           (hx - r * 1.4, hy - r * 0.9), (hx + r * 0.4, hy - r * 1.6)], pc, dark=0.5)
-        if helm == "horned":
-            for sx in (-1, 1):
-                b = (hx + sx * r * 0.9, hy - r * 0.9)
-                c.shaded_poly([b, (b[0] + sx * r * 1.4, b[1] - r * 0.6), (b[0] + sx * r * 1.9, b[1] - r * 1.9),
-                               (b[0] + sx * r * 0.8, b[1] - r * 0.4)], rgb("#cbbf9f"), dark=0.5, ew=0.3)
-    elif helm == "spike":
-        c.shaded_poly([(hx - r * 1.02, hy - r * 0.1), (hx + r * 1.02, hy - r * 0.1), (hx + r * 0.75, hy - r * 1.0),
-                       (hx + r * 0.1, hy - r * 2.3), (hx - r * 0.65, hy - r * 1.0)], hcol, dark=0.45, light=1.4)
-        c.line([(hx - r * 1.0, hy - r * 0.12), (hx + r * 1.0, hy - r * 0.12)], rgb("#c9a447"), 0.55 * S)
-        c.shaded_poly([(hx - r * 1.0, hy - r * 0.1), (hx - r * 0.6, hy + r * 1.1), (hx - r * 1.4, hy + r * 1.0)],
-                      rgb("#5d6168"), dark=0.5, ew=0.25)
-    elif helm == "hood":
-        c.shaded_poly([(hx - r * 1.2, hy + r * 1.3), (hx - r * 1.3, hy - r * 0.4), (hx - r * 0.5, hy - r * 1.4),
-                       (hx + r * 0.7, hy - r * 1.2), (hx + r * 1.15, hy - r * 0.1), (hx + r * 1.0, hy + r * 1.2)],
-                      hcol, dark=0.45)
-        c.shaded_ellipse(hx + r * 0.45, hy + r * 0.05, r * 0.5, r * 0.65, rgb("#1d1915"), edge=False)
-        c.line([(hx + r * 0.2, hy + r * 0.35), (hx + r * 0.95, hy + r * 0.35)], rgb("#3a2f28"), 0.9 * S)
-    elif helm == "cap":
-        c.shaded_poly([(hx - r * 1.05, hy - r * 0.2), (hx + r * 1.1, hy - r * 0.35), (hx + r * 0.3, hy - r * 1.3),
-                       (hx - r * 0.9, hy - r * 1.0)], hcol, dark=0.5)
-    elif helm == "antler":
-        c.shaded_poly([(hx - r * 1.2, hy + r * 0.2), (hx + r * 1.15, hy + r * 0.1), (hx + r * 0.8, hy - r * 1.2),
-                       (hx - r * 0.9, hy - r * 1.2)], rgb("#5a4a3a"), dark=0.5)
-        for sx in (-1, 1):
-            b = (hx + sx * r * 0.5, hy - r * 1.1)
-            pts = [b, (b[0] + sx * r * 0.9, b[1] - r * 1.6), (b[0] + sx * r * 2.0, b[1] - r * 2.4)]
-            c.line(pts, rgb("#cdbf9c"), 0.55 * S)
-            c.line([pts[1], (pts[1][0] - sx * r * 0.3, pts[1][1] - r * 1.4)], rgb("#cdbf9c"), 0.5 * S)
-        c.ellipse(hx + r * 0.6, hy - r * 0.05, 0.5 * S, 0.5 * S, rgb("#d9d2c0"))
-    elif helm == "hair":
-        c.shaded_poly([(hx - r * 1.0, hy + r * 0.3), (hx - r * 1.05, hy - r * 0.5), (hx - r * 0.4, hy - r * 1.1),
-                       (hx + r * 0.6, hy - r * 1.05), (hx + r * 0.95, hy - r * 0.45), (hx + r * 0.2, hy - r * 0.55),
-                       (hx - r * 0.3, hy + r * 0.1)], hcol, dark=0.55)
-    elif helm == "scarf":
-        c.shaded_poly([(hx - r * 1.15, hy + r * 1.2), (hx - r * 1.2, hy - r * 0.4), (hx - r * 0.4, hy - r * 1.25),
-                       (hx + r * 0.6, hy - r * 1.15), (hx + r * 1.0, hy - r * 0.5), (hx + r * 0.5, hy - r * 0.6),
-                       (hx - r * 0.35, hy + r * 0.2), (hx - r * 0.6, hy + r * 1.3)], hcol, dark=0.5)
-        c.line([(hx - r * 0.9, hy - r * 0.35), (hx + r * 0.8, hy - r * 0.75)], rgba(shade(hcol, 1.3), 200), 0.4 * S)
-    elif helm == "none":
-        c.line([(hx + r * 0.6, hy + r * 0.5), (hx + r * 0.75, hy + r * 0.0)], rgb("#e3dcc5"), 0.5 * S)  # tusk
-
-
-def torso(c, spec, hip, sh, S, bob):
-    body = spec.get("body", "cloth")
-    tun = spec["tunic"]
-    w_h, w_s = 4.2 * S, 5.6 * S
-    if body == "brute":
-        w_h, w_s = 4.6 * S, 6.2 * S
-    pts = [(hip[0] - w_h, hip[1]), (hip[0] + w_h * 0.9, hip[1]), (sh[0] + w_s * 0.95, sh[1] + 0.5 * S),
-           (sh[0] + w_s * 0.5, sh[1] - 0.8 * S), (sh[0] - w_s * 0.6, sh[1] - 0.8 * S), (sh[0] - w_s, sh[1] + 0.6 * S)]
-    if body == "mail":
-        tex_poly(c, pts, "mail", spec.get("body_col", STEEL), dark=0.5, light=1.2)
-    elif body == "plate":
-        c.shaded_poly(pts, spec.get("body_col", STEEL), dark=0.42, light=1.38)
-        c.line([(sh[0] + w_s * 0.3, sh[1] + 1 * S), (hip[0] + w_h * 0.3, hip[1] - 1 * S)],
-               shade(spec.get("body_col", STEEL), 1.35), 0.4 * S)
-    elif body == "brute":
-        c.shaded_poly(pts, spec.get("skin", SKIN), dark=0.48, light=1.15)
-        c.line([(sh[0] - w_s * 0.2, sh[1] + 2 * S), (sh[0] + w_s * 0.6, sh[1] + 5 * S)], shade(spec["skin"], 0.7), 0.5 * S)
-    elif body == "robe":
-        tex_poly(c, pts, "cloth", tun, dark=0.5)
-    else:
-        tex_poly(c, pts, "cloth", tun, dark=0.55)
-    # skirt / surcoat over hips
-    sc = spec.get("surcoat", tun)
-    if body == "brute":
-        sc = spec["tunic"]
-    long = 9.0 * S if body == "robe" else 5.5 * S
-    skirt = [(hip[0] - w_h * 1.05, hip[1] - 2.5 * S), (hip[0] + w_h * 1.0, hip[1] - 2.5 * S),
-             (hip[0] + w_h * 1.35, hip[1] + long), (hip[0] - w_h * 1.4, hip[1] + long)]
-    tex_poly(c, skirt, "cloth", sc, dark=0.5, seed=3)
-    if spec.get("surcoat") and body in ("mail", "plate"):
-        front = [(sh[0] - w_s * 0.35, sh[1] + 1.2 * S), (sh[0] + w_s * 0.7, sh[1] + 1.2 * S),
-                 (hip[0] + w_h * 0.8, hip[1] - 1 * S), (hip[0] - w_h * 0.5, hip[1] - 1 * S)]
-        tex_poly(c, front, "cloth", spec["surcoat"], dark=0.5, seed=5)
-    c.shaded_poly([(hip[0] - w_h, hip[1] - 2.8 * S), (hip[0] + w_h, hip[1] - 2.8 * S),
-                   (hip[0] + w_h, hip[1] - 1.6 * S), (hip[0] - w_h, hip[1] - 1.6 * S)], LEATHER, ew=0.25)
-    if spec.get("fur"):
-        c.shaded_ellipse(sh[0], sh[1] + 0.5 * S, w_s * 1.25, 2.2 * S, rgb("#6e5c45"), dark=0.5)
-
-
-def draw_humanoid(name, frame):
-    spec = UNITS[name]
-    S = spec.get("scale", 1.0)
-    big = S > 1.3
-    W_, H_ = (60 * S, 64 * S)
-    c = Canvas(W_, H_, (W_ * 0.45, H_ * 0.86), out_scale=2 * UK, ss=4)
-    legsw, armsw, bob, atk = frame_pose(frame)
-    skin = spec.get("skin", SKIN)
-    hunch = 2.2 * S if spec.get("body") == "brute" else 0.0
-    L = 8.5 * S
-    hip = (0, -17 * S - bob * S)
-    sh = (0.6 * S + hunch * 0.6, -28.5 * S - bob * S + hunch * 0.5)
-    hc = (1.2 * S + hunch * 1.4, -32.8 * S - bob * S + hunch * 1.2)
-    if spec.get("body") == "brute":
-        hc = (hc[0] + 1.5 * S, hc[1] + 2.0 * S)
-    cape = spec.get("cape")
-    if cape:
-        fl = math.sin(legsw * 2) * 1.5 * S
-        pts = [(sh[0] - 3.6 * S, sh[1]), (sh[0] + 1.0 * S, sh[1] - 0.5 * S), (hip[0] - 2.5 * S, hip[1] + 6 * S),
-               (hip[0] - 7.5 * S - fl, hip[1] + 11 * S), (hip[0] - 9 * S - fl, hip[1] + 4 * S)]
-        tex_poly(c, pts, "cloth", cape, dark=0.45, seed=9)
-        if spec.get("cape_trim"):
-            c.line([pts[2], pts[3]], spec["cape_trim"], 0.6 * S)
-    legc = spec["legs"]
-    boot = BOOT
-    # back limbs (darker)
-    thick = 1.5 if spec.get("body") == "brute" else 1.0
-    leg(c, (hip[0] - 0.8 * S, hip[1]), -legsw, shade(legc, 0.75), shade(boot, 0.8), L, thick)
-    shield_spec = spec.get("shield")
-    wpn = spec.get("weapon")
-    # back arm holds the weapon when the unit carries a shield
-    arm_len = 6.8 * S
-    if atk == 0:
-        w_ang = -0.9
-    elif atk == 1:
-        w_ang = 1.9 if wpn not in ("spear", "pitchfork") else 1.45
-    else:
-        w_ang = 0.35 + armsw * 0.3
-    if wpn in ("spear", "pitchfork") and atk == -1:
-        w_ang = 0.1
-    back_sh = (sh[0] - 1.0 * S, sh[1] + 0.8 * S)
-    if shield_spec:
-        ua = (-0.5 if atk == 0 else (1.2 if atk == 1 else 0.25 + armsw))
-        elbow = (back_sh[0] + math.sin(ua) * arm_len, back_sh[1] + math.cos(ua) * arm_len * 0.9)
-        if atk == 0:
-            elbow = (back_sh[0] - 2 * S, back_sh[1] - 4.5 * S)
-        hand = (elbow[0] + math.sin(w_ang) * 5.5 * S, elbow[1] - math.cos(w_ang) * 5.5 * S) if atk != -1 else \
-            (elbow[0] + 2.5 * S, elbow[1] + 4.5 * S)
-        limb(c, back_sh, elbow, 3.5 * S, shade(spec["tunic"], 0.7))
-        limb(c, elbow, hand, 3.0 * S, shade(spec["tunic"], 0.7))
-        weapon(c, wpn, hand, w_ang, S)
-    else:
-        limb(c, back_sh, (back_sh[0] - 1.5 * S - armsw * 4 * S, back_sh[1] + arm_len),
-             3.5 * S, shade(spec["tunic"], 0.7))
-    # front leg
-    leg(c, (hip[0] + 0.8 * S, hip[1]), legsw, legc, boot, L, thick)
-    torso(c, spec, hip, sh, S, bob)
-    head(c, spec, hc, S, skin)
-    # front arm
-    front_sh = (sh[0] + 1.2 * S, sh[1] + 1.0 * S)
-    if shield_spec:
-        elbow = (front_sh[0] + 2.0 * S, front_sh[1] + 5.0 * S)
-        hand = (elbow[0] + 3.2 * S, elbow[1] + 0.5 * S)
-        limb(c, front_sh, elbow, 3.6 * S, spec["tunic"])
-        limb(c, elbow, hand, 3.1 * S, spec["tunic"])
-        sx = 4.5 * S + (1.2 * S if atk == 1 else 0)
-        shield(c, shield_spec, (front_sh[0] + sx, front_sh[1] + 6.5 * S), S)
-    else:
-        if atk == 0:
-            ua = -2.3
-        elif atk == 1:
-            ua = 1.2
-        else:
-            ua = 0.4 + armsw
-        if wpn in ("staff",) and atk == -1:
-            ua = 0.9
-        elbow = (front_sh[0] + math.sin(ua) * arm_len * 0.55, front_sh[1] + math.cos(ua) * arm_len * 0.75)
-        if atk == 0:
-            elbow = (front_sh[0] - 1.5 * S, front_sh[1] - 5 * S)
-        fa = ua + (0.6 if atk == -1 else 0.2)
-        hand = (elbow[0] + math.sin(fa) * 5.5 * S, elbow[1] + math.cos(fa) * 5.5 * S)
-        if atk == 0:
-            hand = (elbow[0] - 2.5 * S, elbow[1] - 3.5 * S)
-        if spec.get("body") == "brute":
-            limb(c, front_sh, elbow, 4.2 * S, skin)
-            limb(c, elbow, hand, 3.6 * S, skin)
-        else:
-            col = spec.get("body_col", spec["tunic"]) if spec.get("body") == "plate" else spec["tunic"]
-            limb(c, front_sh, elbow, 3.6 * S, col)
-            limb(c, elbow, hand, 3.1 * S, col)
-        if wpn:
-            if atk == 0:
-                wa = -0.6
-            elif atk == 1:
-                wa = 2.1
-            elif wpn in ("spear", "pitchfork", "staff"):
-                wa = 0.15
-            else:
-                wa = 0.6 + armsw * 0.3
-            weapon(c, wpn, hand, wa, S)
-        c.shaded_ellipse(hand[0], hand[1], 1.5 * S, 1.5 * S, skin, ew=0.25)
-    return c.result(), (W_ * 0.45 * 2 * UK, H_ * 0.86 * 2 * UK)
+GOLD = rgb("#e0b54e")
+BLUE = rgb("#2f62b5")
 
 
 def dead_frame(img, anchor):
     """Lying body: rotate the standing frame onto its back, darkened."""
     w, h = img.size
     r = img.rotate(80, resample=Image.BICUBIC, expand=True)
-    px = r.load()
     out = Image.new("RGBA", r.size)
     out.paste(r)
-    import numpy as np
     a = np.asarray(out, np.float32)
     a[..., :3] *= 0.7
     out = Image.fromarray(a.astype("uint8"), "RGBA")
@@ -406,7 +36,6 @@ def dead_frame(img, anchor):
 
 
 def flat_dead(img):
-    import numpy as np
     a = np.asarray(img, np.float32).copy()
     a[..., :3] *= 0.65
     im = Image.fromarray(a.astype("uint8"), "RGBA")
@@ -416,34 +45,143 @@ def flat_dead(img):
     return im, (im.size[0] * 0.5, im.size[1] * 0.8)
 
 
-FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1"]
+def _tabard(col, trim=None, badge=None):
+    """Surcoat over armour: split skirt, collar line and a small charge."""
+    def f(c, S, P, hip, sh, lean):
+        import sprites_enemies2 as e2
+        sw = P["sway"] * 0.9 * S
+        top = [e2.rot(p, hip, lean) for p in [(hip[0] - 2.8 * S, hip[1] - 12.2 * S), (hip[0] + 3.6 * S, hip[1] - 12.2 * S),
+                                                (hip[0] + 4.0 * S, hip[1] - 1.0 * S), (hip[0] - 3.4 * S, hip[1] - 1.0 * S)]]
+        low = [(hip[0] - 4.4 * S, hip[1] - 1.6 * S), (hip[0] + 4.4 * S, hip[1] - 1.6 * S), (hip[0] + 5.4 * S - sw, hip[1] + 6.2 * S),
+               (hip[0] + 1.2 * S - sw, hip[1] + 5.6 * S), (hip[0] + 0.4 * S, hip[1] + 2.0 * S), (hip[0] - 0.6 * S - sw, hip[1] + 6.4 * S),
+               (hip[0] - 5.4 * S - sw, hip[1] + 5.6 * S)]
+        tex_poly(c, low, "cloth", shade(col, 0.92), dark=0.42, light=1.15, seed=6)
+        tex_poly(c, top, "cloth", col, dark=0.45, light=1.2, seed=5)
+        if trim:
+            c.line([low[2], low[3]], trim, 0.7 * S)
+            c.line([low[5], low[6]], trim, 0.7 * S)
+        if badge:
+            p = e2.rot((hip[0] + 1.0 * S, hip[1] - 7.6 * S), hip, lean)
+            c.line([(p[0], p[1] - 2.2 * S), (p[0], p[1] + 2.2 * S)], badge, 1.0 * S)
+            c.line([(p[0] - 1.8 * S, p[1] - 0.4 * S), (p[0] + 1.8 * S, p[1] - 0.4 * S)], badge, 1.0 * S)
+    return f
 
 
-VILLAGERS = {
-    "vil_a": dict(tunic=rgb("#7a5a36"), legs=rgb("#4f3b28"), body="cloth", helm="hair", helm_col=rgb("#3b2a1c"), scale=0.92),
-    "vil_b": dict(tunic=rgb("#8e3a2c"), legs=rgb("#5a3428"), body="cloth", helm="scarf", helm_col=rgb("#d9c79a"), scale=0.88),
-    "vil_c": dict(tunic=rgb("#5d6a3e"), legs=rgb("#463a2c"), body="cloth", helm="cap", helm_col=rgb("#6b4c32"), scale=0.9),
-    "vil_d": dict(tunic=rgb("#3f5874"), legs=rgb("#3e352c"), body="cloth", helm="scarf", helm_col=rgb("#b8473a"), scale=0.86),
+def _tunic(col, hem=None, apron=None, strap=True):
+    """Belted tunic with a hem that swings; optional apron or shoulder strap."""
+    def f(c, S, P, hip, sh, lean):
+        import sprites_enemies2 as e2
+        sw = P["sway"] * 0.9 * S
+        low = [(hip[0] - 4.4 * S, hip[1] - 2.2 * S), (hip[0] + 4.3 * S, hip[1] - 2.2 * S), (hip[0] + 5.3 * S - sw, hip[1] + 4.8 * S),
+               (hip[0] - 5.3 * S - sw, hip[1] + 4.8 * S)]
+        tex_poly(c, low, "cloth", shade(col, 0.94), dark=0.42, light=1.15, seed=6)
+        if hem:
+            c.line([low[2], low[3]], hem, 0.8 * S)
+        if apron:
+            ap = [(hip[0] - 0.6 * S, hip[1] - 2.0 * S), (hip[0] + 4.2 * S, hip[1] - 2.0 * S), (hip[0] + 5.0 * S - sw, hip[1] + 6.2 * S),
+                  (hip[0] - 0.8 * S - sw, hip[1] + 6.2 * S)]
+            tex_poly(c, ap, "cloth", apron, dark=0.5, light=1.15, seed=8)
+        if strap:
+            e2.strap(c, e2.rot((hip[0] - 4.0 * S, hip[1] - 12.4 * S), hip, lean), e2.rot((hip[0] + 3.8 * S, hip[1] - 1.8 * S), hip, lean), S)
+    return f
+
+
+def _robe(c, S, P, hip, sh, lean):
+    sw = P["sway"] * 1.2 * S
+    hem = [(hip[0] - 4.8 * S, hip[1] - 2.0 * S), (hip[0] + 4.6 * S, hip[1] - 2.0 * S), (hip[0] + 6.2 * S - sw, hip[1] + 11.0 * S)]
+    for k in range(6):
+        t = k / 5
+        hem.append((hip[0] + 5.6 * S - t * 12.0 * S - sw, hip[1] + (11.6 + (1.0 if k % 2 else -0.4)) * S))
+    tex_poly(c, hem, "cloth", rgb("#5f543f"), dark=0.42, seed=8)
+    c.line([(hip[0] + 1.6 * S, hip[1] - 1.0 * S), (hip[0] + 2.0 * S - sw * 0.5, hip[1] + 6.0 * S)], rgb("#c9b98e"), 0.7 * S)
+
+
+_PL = rgb("#cfd6dc")
+UNITS = {
+    # the garrison: blue and steel, better armoured with every tower level
+    "soldier1": dict(S=1.0, head="kettle", helm=STEEL, skin=SKIN, sleeve=BLUE, trou=rgb("#6b4a2c"), torso=("cloth", BLUE),
+                     details=_tunic(BLUE, rgb("#e8d9a8")), fw="spear", shield=("round", rgb("#2b5cae"), rgb("#f0c75a")),
+                     bracer=LEATHER, boot=BOOT, cuff=LEATHER, seed=3),
+    "soldier2": dict(S=1.02, head="nasal", helm=STEEL, skin=SKIN, beard=rgb("#5a3a22"), sleeve=rgb("#9aa2aa"), trou=rgb("#5a4a3c"),
+                     torso=("mail", STEEL), details=_tabard(rgb("#2d66c0"), None, GOLD), fw="sword",
+                     shield=("kite", rgb("#2a5cb4"), rgb("#f0c75a")), bracer=LEATHER, boot=BOOT, cuff=LEATHER, knee=STEEL, seed=5),
+    "soldier3": dict(S=1.04, head="knight", helm=_PL, skin=SKIN, sleeve=_PL, trou=DSTEEL, shin=_PL, torso=("plain", _PL),
+                     details=_tabard(rgb("#2a62bd"), GOLD, GOLD), fw="sword", shield=("kite", rgb("#2356b0"), rgb("#f3cd60")),
+                     pauldron=_PL, knee=_PL, boot=DSTEEL, cape=rgb("#1f4c9c"), cape_len=14, seed=7),
+    "guard": dict(S=1.08, head="knight", helm=rgb("#aab3bd"), skin=SKIN, sleeve=rgb("#aab3bd"), trou=DSTEEL, shin=rgb("#aab3bd"),
+                  torso=("plain", rgb("#aab3bd")), details=_tabard(rgb("#4a5868"), GOLD), fw="sword",
+                  shield=("big", rgb("#3e4c5e"), rgb("#e6bd55")), pauldron=rgb("#c3cad1"), knee=rgb("#c3cad1"), boot=DSTEEL,
+                  limb_w=1.12, chest=6.6, waist=4.8, stride=0.85, seed=9),
+    "blade": dict(S=1.04, head="spike", helm=rgb("#c8ccd0"), skin=SKIN, beard=rgb("#2a1a12"), sleeve=rgb("#8e241c"),
+                  trou=rgb("#3a2a22"), torso=("mail", rgb("#9ea4aa")), details=_tabard(rgb("#8e241c"), GOLD), fw="saber", bw="saber",
+                  bw_angles=lambda P: _off_blade(P), bracer=rgb("#5a4632"), pauldron=rgb("#9ea4aa"), boot=rgb("#2a1e16"),
+                  cape=rgb("#5a1712"), cape_len=13, seed=11),
+    # gold-bought mercenaries: blackened plate, gold-trimmed black surcoat, horned helm
+    "merc": dict(S=1.12, head="knight", helm=rgb("#6e6a66"), rivet=rgb("#d9a93c"), horns=True, skin=SKIN, sleeve=rgb("#6e6a66"),
+                 trou=rgb("#3a3430"), shin=rgb("#5e5a56"), torso=("plain", rgb("#6e6a66")), details=_tabard(rgb("#2a2422"), rgb("#d9a93c"), rgb("#d9a93c")),
+                 fw="longsword", shield=("big", rgb("#2a2220"), rgb("#d9a93c")), pauldron=rgb("#7e7a76"), knee=rgb("#7e7a76"),
+                 boot=rgb("#3a3532"), cape=rgb("#5c1a14"), cape_trim=rgb("#d9a93c"), cape_len=15, limb_w=1.12, chest=6.6, waist=4.8, seed=13),
+    # roadside hermit healer: hooded robe, gnarled staff, slightly stooped and small
+    "hermit": dict(S=0.94, hunch=0.12, head="hermit", hood=rgb("#574c3d"), skin=SKIN, sleeve=rgb("#6b5f4c"), trou=rgb("#4b4236"),
+                   torso=("cloth", rgb("#6b5f4c")), details=_robe, fw="gnarled", belt=False, stride=0.75, seed=15),
+    "militia": dict(S=0.98, head="cap", hat=rgb("#6b4c32"), skin=SKIN, beard=rgb("#6a4526"), sleeve=rgb("#c9b48c"), fore=SKIN,
+                    trou=rgb("#6b4a2c"), torso=("cloth", rgb("#a5713a")), details=_tunic(rgb("#a5713a"), None, None, True), fw="pitchfork",
+                    boot=BOOT, seed=17),
+    # Commander Ihsan: polished plate, royal-blue cape, raised visor, red plume
+    "hero": dict(S=1.18, head="knight", open=True, helm=rgb("#dfe4e8"), plume=rgb("#cf3226"), skin=SKIN, beard=rgb("#3a2416"),
+                 sleeve=rgb("#dde2e6"), trou=DSTEEL, shin=rgb("#dde2e6"), torso=("plain", rgb("#dde2e6")),
+                 details=_tabard(rgb("#2559b0"), rgb("#efc252"), rgb("#efc252")), fw="longsword", pauldron=rgb("#efe9d8"),
+                 knee=rgb("#efc252"), boot=rgb("#8b939c"), cape=rgb("#1d469a"), cape_trim=rgb("#efc252"), cape_len=17,
+                 chest=6.8, waist=4.7, limb_w=1.08, buckle=rgb("#efc252"), seed=19, w=72, h=72),
 }
 
 
-def all_villagers():
-    """Unarmed townsfolk for the village inside the walls: walk frames and a fallen pose."""
+def _off_blade(P):
+    """The second sabre of the dual wielders strikes on the off beat."""
+    if P["atk"] >= 0:
+        return [(1.1, 1.6, 1.5), (2.7, 3.2, -0.6), (1.3, 1.5, 1.95)][P["atk"]]
+    return 0.2 - P["arms"] * 0.8, 0.9 - P["arms"] * 0.5, 1.1
+
+
+VILLAGERS = {
+    "vil_a": dict(S=0.94, head="hair", hat=rgb("#3b2a1c"), skin=SKIN, beard=rgb("#3b2a1c"), sleeve=rgb("#c8b893"), fore=SKIN,
+                  trou=rgb("#4f3b28"), torso=("cloth", rgb("#7a5a36")), details=_tunic(rgb("#7a5a36")), boot=BOOT, seed=21),
+    "vil_b": dict(S=0.90, head="scarf", hat=rgb("#d9c79a"), skin=rgb("#e3ae86"), sleeve=rgb("#8e3a2c"), trou=rgb("#5a3428"),
+                  torso=("cloth", rgb("#8e3a2c")), skirt=rgb("#7c3226"), skirt_len=11.0, details=_tunic(rgb("#8e3a2c"), None, rgb("#d8cdb2"), False),
+                  boot=BOOT, stride=0.8, chest=5.2, waist=3.8, seed=23),
+    "vil_c": dict(S=0.92, head="cap", hat=rgb("#6b4c32"), skin=SKIN, sleeve=rgb("#5d6a3e"), trou=rgb("#463a2c"),
+                  torso=("cloth", rgb("#5d6a3e")), details=_tunic(rgb("#5d6a3e"), rgb("#c9b98e")), boot=BOOT, seed=25),
+    "vil_d": dict(S=0.88, head="scarf", hat=rgb("#b8473a"), skin=rgb("#e3ae86"), sleeve=rgb("#3f5874"), trou=rgb("#3e352c"),
+                  torso=("cloth", rgb("#3f5874")), skirt=rgb("#374d66"), skirt_len=11.0, details=_tunic(rgb("#3f5874"), None, None, False),
+                  boot=BOOT, stride=0.8, chest=5.2, waist=3.8, seed=27),
+}
+FRAMES = ["w%d" % k for k in range(8)] + ["i0", "a0", "a1", "a2"]
+
+
+def draw_humanoid(name, frame):
+    import sprites_enemies2 as e2
+    return e2.hum(frame, UNITS.get(name) or VILLAGERS[name])
+
+
+def _job(a):
+    return draw_humanoid(*a)
+
+
+def _all(names, frames, pmap):
     out = {}
-    for n, spec in VILLAGERS.items():
-        UNITS[n] = spec
-        for f in ["w0", "w1", "w2", "w3"]:
-            out["%s_%s" % (n, f)] = draw_humanoid(n, f)
-        out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
-        del UNITS[n]
+    jobs = [(n, f) for n in names for f in frames]
+    for (n, f), r in zip(jobs, pmap(_job, jobs)):
+        out["%s_%s" % (n, f)] = r
+    for n in names:
+        out["%s_dead" % n] = dead_frame(*out["%s_i0" % n])
     return out
 
 
-def all_units():
+def all_villagers(pmap=map):
+    """Unarmed townsfolk for the village inside the walls: walk frames, standing and a fallen pose."""
+    return _all(VILLAGERS, FRAMES[:9], pmap)
+
+
+def all_units(pmap=map):
     """Returns {sprite_name: (image, anchor)}."""
-    out = {}
-    for n in UNITS:
-        for f in FRAMES:
-            out["%s_%s" % (n, f)] = draw_humanoid(n, f)
-        out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
-    return out
+    return _all(UNITS, FRAMES, pmap)

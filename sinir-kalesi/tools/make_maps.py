@@ -585,65 +585,220 @@ def draw_bridge(im, c, ang):
     im.alpha_composite(rot, (int(c[0] - rot.size[0] / 2), int(c[1] - rot.size[1] / 2)))
 
 
+def cobbles(w, h, seed, base, cell=13):
+    """Rounded paving stones: a jittered-grid Voronoi, each stone domed and lit from the upper left."""
+    r = np.random.default_rng(seed)
+    gw, gh = w // cell + 3, h // cell + 3
+    jx = (np.arange(gw)[None, :] + r.uniform(0.18, 0.82, (gh, gw)) - 1) * cell
+    jy = (np.arange(gh)[:, None] + r.uniform(0.18, 0.82, (gh, gw)) - 1) * cell
+    tone = r.uniform(0.80, 1.14, (gh, gw))
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    ci, cj = (xs // cell).astype(int) + 1, (ys // cell).astype(int) + 1
+    d1 = np.full((h, w), 1e9, np.float32)
+    d2 = d1.copy()
+    ox, oy, tn = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32), np.ones((h, w), np.float32)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            a, b = np.clip(cj + dj, 0, gh - 1), np.clip(ci + di, 0, gw - 1)
+            dx, dy = xs - jx[a, b], ys - jy[a, b]
+            d = np.hypot(dx, dy)
+            near = d < d1
+            d2 = np.where(near, d1, np.minimum(d2, d))
+            ox, oy, tn = np.where(near, dx, ox), np.where(near, dy, oy), np.where(near, tone[a, b], tn)
+            d1 = np.where(near, d, d1)
+    gap = smoothstep(0.6, 3.2, d2 - d1)
+    lit = 1.0 - (ox * 0.6 + oy * 0.8) / cell * 0.55
+    col = np.asarray(base, np.float32)[None, None, :3] * (tn * lit * (0.42 + 0.58 * gap))[..., None]
+    return Image.fromarray(np.dstack([np.clip(col, 0, 255), np.full((h, w), 255)]).astype(np.uint8), "RGBA")
+
+
+def soft_mask(size, polys, blur, wobble=0.0, seed=0):
+    """Feathered mask of some polygons; wobble gives it a ragged, trodden edge."""
+    m = Image.new("L", size, 0)
+    d = ImageDraw.Draw(m)
+    for pg in polys:
+        d.polygon(pg, fill=255)
+    m = np.asarray(m.filter(ImageFilter.GaussianBlur(blur)), np.float32) / 255
+    if wobble > 0:
+        m = m + (value_noise(size[0], size[1], 18, seed) - 0.5) * wobble * (m > 0.02) * (m < 0.98)
+    return Image.fromarray((smoothstep(0.35, 0.65, m) * 255).astype(np.uint8), "L")
+
+
+def drop_shadow(im, box, dx, dy, blur, a=130):
+    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rectangle([box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy], fill=(8, 6, 14, a))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(blur)))
+
+
+def merlon(d, x, y, w, h, stone, drop):
+    """One battlement tooth seen from above: lit top, shaded face below it."""
+    d.rectangle([x, y + h, x + w, y + h + drop], fill=rgba(shade(stone, 0.52)))
+    d.rectangle([x, y, x + w, y + h], fill=rgba(shade(stone, 1.12)), outline=rgba(shade(stone, 0.45)))
+    d.line([x + 1, y + 1, x + w - 1, y + 1], fill=rgba(shade(stone, 1.32)))
+
+
 def draw_gate(im, lv, theme, paths_px):
-    """Fortress wall across the right edge with a gatehouse on the road."""
+    """Fortress wall across the right edge with a gatehouse on the road and
+    the castle courtyard (earth, paved lanes, grass at the foot of the wall) inside."""
     gx, gy = to_px(lv["gate"])
-    stone = rgb("#b5ad9f") if theme != "snow" else rgb("#a9a6a2")
+    snow = theme == "snow"
+    stone = rgb("#aba291") if not snow else rgb("#a3a3a6")
     wall_x = gx - 24 * MS
     wall_w = 34 * MS
-    tex = stone_texture(int(wall_w * 2 + 40), 64, 3, stone, (int(9 * MS), int(5 * MS)))
-    # shadow of the wall
-    sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rectangle([wall_x - 6 * MS, 0, wall_x + wall_w + 16 * MS, H], fill=(0, 0, 0, 120))
-    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8 * MS)))
-    # inside the walls: packed earth courtyard
+    x1 = wall_x + wall_w
+    seed = 100 + int(lv.get("id", 1))
+    # ---- courtyard: trodden earth with worn grass, paved street and lane
+    yw, yh = int(W - x1) + 2, H
+    n1, n2 = value_noise(yw, yh, 60, seed), value_noise(yw, yh, 9, seed + 1)
+    earth = np.asarray(rgb("#a58a62") if not snow else rgb("#c3c4c6"), np.float32)
+    green = np.asarray(rgb("#66803a") if not snow else rgb("#e3e8ee"), np.float32)
+    k = smoothstep(0.50, 0.72, n1 * 0.8 + n2 * 0.25)[..., None]
+    col = (earth[:3] * (1 - k) + green[:3] * k) * (0.84 + 0.30 * n2)[..., None]
+    yard = Image.fromarray(np.dstack([np.clip(col, 0, 255), np.full((yh, yw), 255)]).astype(np.uint8), "RGBA")
+    d = ImageDraw.Draw(yard, "RGBA")
+    r = random.Random(seed)
+    for _ in range(1500):       # grass blades and grit
+        x, y = r.uniform(0, yw - 1), r.uniform(0, yh - 1)
+        if k[int(y), int(x), 0] > 0.45:
+            c_ = shade(tuple(int(v) for v in green[:3]), r.uniform(0.7, 1.3))
+            d.line([x, y, x + r.uniform(-2, 2), y - r.uniform(3, 7)], fill=rgba(c_, 170), width=1)
+        elif r.random() < 0.35:
+            d.ellipse([x, y, x + r.uniform(1, 3), y + r.uniform(1, 2)], fill=rgba(shade(tuple(int(v) for v in earth[:3]), r.uniform(0.65, 1.2)), 200))
+    lane = to_px((1358, 0))[0] - x1     # village.gd walks its people along this lane
+    sy = gy
+    st = 24 * MS
+    polys = [[(-4, sy - st), (yw, sy - st), (yw, sy + st), (-4, sy + st)],
+             [(lane - 13 * MS, 0), (lane + 13 * MS, 0), (lane + 13 * MS, yh), (lane - 13 * MS, yh)]]
+    pave = rgb("#9a917f") if not snow else rgb("#b0b3b8")
+    cob = cobbles(yw, yh, seed + 4, pave, int(9 * MS))
+    edge = soft_mask((yw, yh), polys, 9, 0.9, seed + 2)
+    dark = Image.new("RGBA", (yw, yh), rgba(shade(tuple(int(v) for v in earth[:3]), 0.62)))
+    yard.paste(dark, (0, 0), soft_mask((yw, yh), polys, 14, 1.0, seed + 3))
+    yard.paste(cob, (0, 0), edge)
+    im.alpha_composite(yard, (int(x1), 0))
+    # ---- the wall: paved walk between two parapets
+    drop_shadow(im, [wall_x, 0, x1, H], 10 * MS, 6 * MS, 7 * MS, 130)
+    drop_shadow(im, [wall_x, 0, x1, H], -3 * MS, 2 * MS, 4 * MS, 90)
+    walk = stone_texture(int(wall_w) + 1, H, 3, shade(stone, 0.86), (int(11 * MS), int(8 * MS)))
+    im.alpha_composite(walk, (int(wall_x), 0))
+    g = np.zeros((H, int(wall_w) + 1, 4), np.uint8)             # the outer parapet shades the walk
+    g[..., 3] = (np.clip(1 - np.linspace(0, 2.0, int(wall_w) + 1), 0, 1) * 110)[None, :]
+    im.alpha_composite(Image.fromarray(g, "RGBA"), (int(wall_x), 0))
     d = ImageDraw.Draw(im, "RGBA")
-    yard = rgb("#a8957a") if theme != "snow" else rgb("#c9cdd2")
-    yt = stone_texture(int(W - wall_x - wall_w) + 2, H, 21, shade(yard, 0.9), (int(16 * MS), int(10 * MS)))
-    im.alpha_composite(yt, (int(wall_x + wall_w), 0))
-    # wall top surface
-    paste_masked(im, tex, [(wall_x, 0), (wall_x + wall_w, 0), (wall_x + wall_w, H), (wall_x, H)])
-    d = ImageDraw.Draw(im, "RGBA")
-    d.rectangle([wall_x + 6 * MS, 0, wall_x + wall_w - 6 * MS, H], fill=rgba(shade(stone, 0.7), 120))
-    # merlons along the outer edge
-    y = 0
+    d.rectangle([wall_x - 3 * MS, 0, wall_x + 5 * MS, H], fill=rgba(shade(stone, 0.8)), outline=rgba(shade(stone, 0.4)))
+    d.rectangle([x1 - 4 * MS, 0, x1 + 1 * MS, H], fill=rgba(shade(stone, 0.74)), outline=rgba(shade(stone, 0.4)))
+    y = 2
     while y < H:
-        d.rectangle([wall_x - 2 * MS, y, wall_x + 6 * MS, y + 9 * MS], fill=rgba(shade(stone, 1.1)))
-        d.rectangle([wall_x + 6 * MS, y + 1, wall_x + 9 * MS, y + 9 * MS], fill=rgba(shade(stone, 0.6)))
+        merlon(d, wall_x - 4 * MS, y, 9 * MS, 7 * MS, stone, 3 * MS)
         y += 15 * MS
-    # gatehouse: two towers around the road
+    # ---- gatehouse roof over the road, between the towers
+    half = 24 * MS
+    rx0, rx1 = wall_x - 7 * MS, x1 + 7 * MS
+    ap = Image.new("RGBA", im.size, (0, 0, 0, 0))               # paved apron in front of the gate
+    apron = [(rx0 - 34 * MS, gy - 14 * MS), (rx0 + 4, gy - 19 * MS), (rx0 + 4, gy + 19 * MS), (rx0 - 34 * MS, gy + 14 * MS)]
+    aw = int(46 * MS)
+    ah = int(60 * MS)
+    ax, ay = int(rx0 - 38 * MS), int(gy - ah / 2)
+    am = soft_mask((aw, ah), [[(px - ax, py - ay) for px, py in apron]], 6, 0.9, seed + 6)
+    ap.paste(cobbles(aw, ah, seed + 5, shade(pave, 0.95), int(9 * MS)), (ax, ay), am)
+    im.alpha_composite(ap)
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([rx0, gy - half, rx1, gy + half], fill=(20, 15, 14, 255))
+    for side in (0, 1):                                          # shade falling out of the archway
+        w_ = int(26 * MS)
+        a = np.linspace(200, 0, w_)
+        gr = np.zeros((int(2 * 19 * MS), w_, 4), np.uint8)
+        gr[..., 3] = (a[::-1] if side == 0 else a)[None, :]
+        im.alpha_composite(Image.fromarray(gr, "RGBA"), (int(rx0 - w_) if side == 0 else int(rx1), int(gy - 19 * MS)))
+    slate = rgb("#7d3a2c") if not snow else rgb("#5d6874")
+    rw, rh = int(rx1 - rx0 - 6 * MS), int(2 * half)
+    roof = Image.new("RGBA", (rw, rh), rgba(slate))
+    rd = ImageDraw.Draw(roof, "RGBA")
+    rr = random.Random(seed + 8)
+    cw, ch = 5 * MS, 6 * MS
+    ncol = int(rw / cw) + 1
+    for ci in range(ncol):                                      # tiles run down both slopes from the ridge
+        x = ci * cw
+        t = abs((x + cw / 2) - rw * 0.5) / (rw * 0.5)
+        lit = (1.22 - 0.30 * t) if x + cw / 2 < rw * 0.5 else (0.74 - 0.18 * t)
+        yy = -(ch / 2 if ci % 2 else 0)
+        while yy < rh:
+            c_ = shade(slate, lit * rr.uniform(0.86, 1.12))
+            rd.rectangle([x, yy, x + cw, yy + ch], fill=rgba(c_), outline=rgba(shade(slate, 0.42 * lit + 0.1)))
+            rd.line([x + 1, yy + 1, x + cw - 1, yy + 1], fill=rgba(shade(c_, 1.18)))
+            yy += ch
+    rd.rectangle([rw * 0.5 - 2.2 * MS, 0, rw * 0.5 + 1.6 * MS, rh], fill=rgba(shade(slate, 0.62)))
+    rd.line([rw * 0.5 - 1.6 * MS, 0, rw * 0.5 - 1.6 * MS, rh], fill=rgba(shade(slate, 1.55)), width=2)
+    if snow:
+        sn = value_noise(rw, rh, 16, seed + 9)
+        lay = np.zeros((rh, rw, 4), np.uint8)
+        lay[..., :3] = (236, 242, 248)
+        lay[..., 3] = (smoothstep(0.42, 0.6, sn) * 235).astype(np.uint8)
+        roof.alpha_composite(Image.fromarray(lay, "RGBA"))
+    drop_shadow(im, [rx0 + 3 * MS, gy - half, rx1 - 3 * MS, gy + half], 7 * MS, 5 * MS, 5 * MS, 120)
+    im.alpha_composite(roof, (int(rx0 + 3 * MS), int(gy - half)))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.rectangle([rx0, gy - half, rx0 + 3 * MS, gy + half], fill=rgba(rgb("#4a3320")), outline=(26, 17, 10, 255))   # eaves beam
+    n = 8
+    for q in range(n):                                          # raised portcullis: iron spikes under the eaves
+        yy = gy - 17 * MS + q * 34 * MS / (n - 1)
+        d.polygon([(rx0 + 1, yy - 1.3 * MS), (rx0 - 6 * MS, yy), (rx0 + 1, yy + 1.3 * MS)], fill=(66, 68, 74, 255), outline=(20, 18, 20, 255))
+    # ---- two towers with open, planked tops where the wall archers stand
     for dy in (-50, 50):
         tx, ty = wall_x + wall_w / 2, gy + dy * MS
         s = 31 * MS
-        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rectangle([tx - s + 10 * MS, ty - s + 12 * MS, tx + s + 14 * MS, ty + s + 18 * MS],
-                                     fill=(0, 0, 0, 120))
-        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * MS)))
-        # south face
-        face = stone_texture(int(2 * s), int(20 * MS), 7 + dy, shade(stone, 0.8), (int(9 * MS), int(5 * MS)))
-        im.alpha_composite(face, (int(tx - s), int(ty + s - 20 * MS)))
-        # top
-        top = stone_texture(int(2 * s), int(2 * s - 20 * MS), 11 + dy, shade(stone, 1.05), (int(9 * MS), int(5 * MS)))
-        im.alpha_composite(top, (int(tx - s), int(ty - s)))
+        drop_shadow(im, [tx - s, ty - s, tx + s, ty + s], 11 * MS, 9 * MS, 7 * MS, 150)
+        fh = int(22 * MS)
+        face = stone_texture(int(2 * s), fh, 7 + dy, shade(stone, 0.78), (int(9 * MS), int(5.5 * MS)))
+        g = np.zeros((fh, int(2 * s), 4), np.uint8)
+        g[..., 3] = (np.linspace(120, 10, fh)[:, None] * 0.7 + np.linspace(0, 90, int(2 * s))[None, :] * 0.6).astype(np.uint8)
+        face.alpha_composite(Image.fromarray(g, "RGBA"))
+        im.alpha_composite(face, (int(tx - s), int(ty + s - fh)))
+        top_h = int(2 * s - fh)
+        rim = stone_texture(int(2 * s), top_h, 11 + dy, shade(stone, 0.98), (int(9 * MS), int(6 * MS)))
+        im.alpha_composite(rim, (int(tx - s), int(ty - s)))
+        # planks, darker under the parapet
+        ix0, iy0, ix1, iy1 = tx - s + 7 * MS, ty - s + 6 * MS, tx + s - 7 * MS, ty - s + top_h - 5 * MS
+        pw, ph = int(ix1 - ix0), int(iy1 - iy0)
+        fl = Image.new("RGBA", (pw, ph), rgba(rgb("#6e5236")))
+        fd = ImageDraw.Draw(fl, "RGBA")
+        pr = random.Random(31 + dy)
+        yy = 0
+        while yy < ph:
+            c_ = shade(rgb("#7a5a3a"), pr.uniform(0.78, 1.12))
+            fd.rectangle([0, yy, pw, yy + 5 * MS], fill=rgba(c_), outline=(40, 26, 16, 230))
+            for _ in range(5):
+                gxx = pr.uniform(0, pw)
+                fd.line([gxx, yy + pr.uniform(2, 6), gxx + pr.uniform(8, 22), yy + pr.uniform(2, 6)], fill=rgba(shade(c_, 0.75), 130))
+            yy += 5 * MS
+        gxs, gys = np.meshgrid(np.linspace(0, 1, pw), np.linspace(0, 1, ph))
+        a = np.clip(1 - gxs * 3.2, 0, 1) * 130 + np.clip(1 - gys * 2.2, 0, 1) * 130
+        g = np.zeros((ph, pw, 4), np.uint8)
+        g[..., 3] = np.clip(a, 0, 190).astype(np.uint8)
+        fl.alpha_composite(Image.fromarray(g, "RGBA"))
+        im.alpha_composite(fl, (int(ix0), int(iy0)))
         d = ImageDraw.Draw(im, "RGBA")
-        d.rectangle([tx - s + 5 * MS, ty - s + 5 * MS, tx + s - 5 * MS, ty + s - 25 * MS],
-                    fill=rgba(shade(stone, 0.55), 210))
-        for k in range(4):
-            mx = tx - s + k * (2 * s - 7 * MS) / 3
-            d.rectangle([mx, ty - s - 3 * MS, mx + 7 * MS, ty - s + 4 * MS], fill=rgba(shade(stone, 1.15)))
-        # banner
-        bx = tx - 3 * MS
-        d.rectangle([bx, ty + s - 19 * MS, bx + 9 * MS, ty + s - 3 * MS], fill=rgba(rgb("#5e1f1c")))
-        d.polygon([(bx, ty + s - 3 * MS), (bx + 9 * MS, ty + s - 3 * MS), (bx + 4.5 * MS, ty + s + 3 * MS)],
-                  fill=rgba(rgb("#5e1f1c")))
-        d.ellipse([bx + 2 * MS, ty + s - 15 * MS, bx + 7 * MS, ty + s - 10 * MS], fill=rgba(rgb("#c9a447")))
-    # dark gateway over the road
-    d = ImageDraw.Draw(im, "RGBA")
-    d.rectangle([wall_x - 2 * MS, gy - 18 * MS, wall_x + wall_w + 4 * MS, gy + 18 * MS], fill=(28, 22, 18, 235))
-    d.rectangle([wall_x - 2 * MS, gy - 18 * MS, wall_x + 2 * MS, gy + 18 * MS], fill=rgba(rgb("#3b2b1c")))
-    for k in range(5):
-        yy = gy - 16 * MS + k * 8 * MS
-        d.line([wall_x - 2 * MS, yy, wall_x + 6 * MS, yy], fill=(70, 62, 52, 255), width=int(1.4 * MS))
+        d.rectangle([ix0, iy0, ix1, iy1], outline=rgba(shade(stone, 0.35)), width=2)
+        d.rectangle([tx - s, ty - s, tx + s, ty + s], outline=(24, 20, 24, 255), width=2)
+        for q in range(5):                                      # battlements on every side
+            mx = tx - s - 1 + q * (2 * s - 8 * MS + 2) / 4
+            merlon(d, mx, ty - s - 3 * MS, 8 * MS, 6 * MS, stone, 2.5 * MS)
+            merlon(d, mx, ty - s + top_h - 5 * MS, 8 * MS, 5 * MS, shade(stone, 1.04), 4 * MS)
+        for q in (1, 2):
+            my = ty - s - 3 * MS + q * (top_h - 2 * MS) / 3
+            merlon(d, tx - s - 1, my, 6 * MS, 6 * MS, stone, 2.5 * MS)
+            merlon(d, tx + s - 6 * MS + 1, my, 6 * MS, 6 * MS, stone, 2.5 * MS)
+        # banner with a gold device
+        bx, by = tx - 5 * MS, ty + s - fh + 5 * MS
+        d.polygon([(bx, by), (bx + 10 * MS, by), (bx + 10 * MS, by + 14 * MS), (bx + 5 * MS, by + 18 * MS), (bx, by + 14 * MS)],
+                  fill=rgba(rgb("#7c1f1a")), outline=(30, 10, 10, 255))
+        d.rectangle([bx + 7 * MS, by, bx + 10 * MS, by + 14 * MS], fill=(0, 0, 0, 50))
+        d.rectangle([bx - 1 * MS, by - 1.5 * MS, bx + 11 * MS, by], fill=rgba(rgb("#c9a447")))
+        cx_, cy_ = bx + 5 * MS, by + 7.5 * MS
+        d.polygon([(cx_ - 3 * MS, cy_ + 3 * MS), (cx_ - 3 * MS, cy_ - 2.6 * MS), (cx_ - 1.6 * MS, cy_ - 2.6 * MS), (cx_ - 1.6 * MS, cy_ - 1 * MS),
+                   (cx_ - .7 * MS, cy_ - 1 * MS), (cx_ - .7 * MS, cy_ - 2.6 * MS), (cx_ + .7 * MS, cy_ - 2.6 * MS), (cx_ + .7 * MS, cy_ - 1 * MS),
+                   (cx_ + 1.6 * MS, cy_ - 1 * MS), (cx_ + 1.6 * MS, cy_ - 2.6 * MS), (cx_ + 3 * MS, cy_ - 2.6 * MS), (cx_ + 3 * MS, cy_ + 3 * MS)],
+                  fill=rgba(rgb("#e0b850")))
 
 
 if __name__ == "__main__":

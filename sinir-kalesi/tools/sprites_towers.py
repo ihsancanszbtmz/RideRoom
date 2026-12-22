@@ -398,8 +398,9 @@ def archer_evolved(branch):
 
 
 def archer_figure(state, kind="base"):
-    """Archer on a parapet, facing right. state: idle | draw | loose."""
+    """Archer on a parapet, facing right. state: idle | nock | draw | loose."""
     c = Canvas(40, 40, (16, 33), out_scale=2 * 1.3, ss=4)
+    c.soft = True
     tun = {"base": rgb("#3d5a3a"), "fire": rgb("#7a2a1f"), "frost": rgb("#2f5f8f")}[kind]
     hood = {"base": rgb("#4a3a2a"), "fire": rgb("#2c2420"), "frost": rgb("#d9e4ec")}[kind]
     skin = rgb("#d9a273")
@@ -409,10 +410,11 @@ def archer_figure(state, kind="base"):
     c.shaded_poly([(-6.5, -4), (-3.8, -4.5), (-2.5, -13), (-5.2, -12.8)], rgb("#6b4a2b"), dark=0.5, ew=0.3)
     for k in range(3):
         c.line([(-4.6 + k * 0.8, -12.5), (-5.0 + k * 0.9, -15.5)], rgb("#e4dccb"), 0.35)
-    c.shaded_ellipse(1.0, -14.6, 2.9, 3.1, skin, ew=0.3)
-    c.shaded_poly([(-2.8, -13.6), (-3.2, -16.8), (0.6, -18.6), (3.8, -16.6), (3.4, -15.2), (-1.0, -15.6)], hood)
-    c.line([(2.6, -14.8), (3.6, -14.8)], rgb("#2a1d16"), 0.4)
-    pull = {"idle": 0.0, "draw": 1.0, "loose": 0.15}[state]
+    from sprites_enemies import face
+    face(c, (1.0, -14.9), 1.0, 2.9, skin, ear=False)
+    c.shaded_poly([(-1.4, -11.4), (-1.0, -14.4), (-0.4, -16.4), (3.6, -16.6), (2.4, -18.4), (-0.6, -19.2), (-3.2, -17.4),
+                   (-3.6, -14.0), (-3.4, -11.2)], hood, dark=0.42, light=1.35, ew=0.3)
+    pull = {"idle": 0.0, "nock": 0.45, "draw": 1.0, "loose": 0.15}[state]
     if state == "idle":
         bow_c = (6.0, -6.5)
         ang = 0.5
@@ -433,8 +435,8 @@ def archer_figure(state, kind="base"):
     else:
         limb(c, (1.4, -9.0), (4.6, -4.0), 2.0, shade(tun, 1.0))
         c.shaded_ellipse(5.0, -3.6, 1.0, 1.0, skin, ew=0.2)
-    if state == "draw":
-        tip = (bow_c[0] + 7.5, bow_c[1])
+    if state in ("nock", "draw"):
+        tip = (bow_c[0] + (7.5 if state == "draw" else 9.5), bow_c[1])
         c.line([(sx, bow_c[1]), tip], rgb("#b9ab8b"), 0.45)
         head = {"base": rgb("#9aa0a6"), "fire": rgb("#ffb347"), "frost": rgb("#bfe8ff")}[kind]
         c.poly([(tip[0] - 1.6, tip[1] - 1.0), (tip[0] + 1.2, tip[1]), (tip[0] - 1.6, tip[1] + 1.0)], head)
@@ -805,7 +807,7 @@ def all_towers():
         for f in (0, 1):
             out["t_catapult_%s_%d" % (b, f)] = catapult_evolved(b, f == 1)
     for kind in ("base", "fire", "frost"):
-        for st in ("idle", "draw", "loose"):
+        for st in ("idle", "nock", "draw", "loose"):
             out["archer_%s_%s" % (kind, st)] = archer_figure(st, kind)
     out["scaffold"] = scaffold()
     return out

@@ -38,13 +38,16 @@ def p_spark():
 
 
 def p_puff(seed=0):
-    rnd = np.random.default_rng(seed)
-    n = (rnd.random((6, 6)) * 255).astype(np.uint8)
-    n = np.asarray(Image.fromarray(n, "L").resize((40, 40), Image.BICUBIC), np.float32) / 255
-    base = _soft((40, 40), lambda x, y, d: np.clip(1 - d * 1.05, 0, 1) ** 1.2)
-    a = np.clip(base * (0.55 + 0.7 * n), 0, 1) * 235
-    lum = 205 + 50 * np.clip(-(_soft((40, 40), lambda x, y, d: y + x * 0.5)), -1, 1)
-    return _rgba(lum, lum, lum, a), (20, 20)
+    """A billow of smoke: lumpy edge, lit from the upper left."""
+    n = 56
+    f = _fbm(n, n, 13, seed * 5 + 2)
+    ys, xs = np.mgrid[0:n, 0:n].astype(np.float32)
+    dx, dy = (xs - n / 2) / (n / 2), (ys - n / 2) / (n / 2)
+    h = np.clip(1.10 - np.hypot(dx, dy) * 1.16 + (f - 0.5) * 0.75, 0, 1)
+    a = _ss(0.12, 0.62, h)
+    gy, gx = np.gradient(_blur(h, 2.0))
+    lum = np.clip(196 - (gx * -0.55 + gy * -0.83) * -900, 118, 255)
+    return _rgba(lum, lum, lum, a * 225), (n / 2, n / 2)
 
 
 def p_glint():
@@ -90,129 +93,159 @@ def p_bubble():
     return _rgba(255, 255, 255, _soft((14, 14), f)), (7, 7)
 
 
+def _blur(a, r):
+    return np.asarray(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(r)),
+                      np.float32) / 255.0
+
+
+def _ss(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _fbm(w, h, cell, seed, octaves=4):
+    """Smooth layered noise, normalised to about 0..1."""
+    rnd = np.random.default_rng(seed)
+    out, amp = np.zeros((h, w), np.float32), 1.0
+    for _ in range(octaves):
+        g = (rnd.random((max(2, int(h / cell) + 3), max(2, int(w / cell) + 3))) * 255).astype(np.uint8)
+        big = Image.fromarray(g, "L").resize((int(g.shape[1] * cell), int(g.shape[0] * cell)), Image.BICUBIC)
+        out += np.asarray(big, np.float32)[:h, :w] / 255.0 * amp
+        amp *= 0.55
+        cell = max(2.0, cell / 2)
+    lo, hi = np.percentile(out, 1), np.percentile(out, 99)
+    return np.clip((out - lo) / (hi - lo), 0, 1)
+
+
+FIRE_RAMP = [(0.0, (58, 48, 46)), (0.16, (92, 52, 36)), (0.34, (196, 58, 18)), (0.55, (255, 132, 24)), (0.76, (255, 208, 84)),
+             (1.0, (255, 250, 222))]
+
+
+def _ramp(t, stops):
+    t = np.clip(t, 0, 1)
+    xs = [k for k, _ in stops]
+    return [np.interp(t, xs, [c[i] for _, c in stops]) for i in range(3)]
+
+
+def _fireball(n, w, h, foot, seed, rise=0.35, smoke=1.0, ramp=FIRE_RAMP, cell=22):
+    """Frames of a burning cloud: a white-hot flash that swells, breaks into
+    tongues, cools to red and leaves torn smoke. w x h px, ground line at foot."""
+    f0, f1 = _fbm(w, h * 2, cell, seed), _fbm(w, h * 2, cell * 0.55, seed + 9)
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    out = []
+    for i in range(n):
+        t = i / (n - 1)
+        R = w * (0.16 + 0.25 * (1 - (1 - t) ** 2.6))
+        cy = foot - R * 0.62 - h * rise * 0.5 * t
+        dx, dy = (xs - w / 2) / R, (ys - cy) / (R * (0.86 if t < 0.4 else 0.92))
+        d = np.hypot(dx, dy)
+        roll = int(h * 0.55 * t)
+        nz = f0[roll:roll + h] * 0.62 + f1[h - roll:2 * h - roll] * 0.38
+        body = 1.0 - d + (nz - 0.5) * (0.55 + 1.35 * t)
+        body *= _ss(foot + 5, foot - 7, ys)                          # cut off at the ground
+        hole = max(0.0, t - 0.42) * 1.25                             # burns out from inside
+        a = _ss(0.02 + hole * 0.55, 0.30 + hole * 0.75, body) * (1 - _ss(0.62, 1.0, t) * 0.92)
+        heat = np.clip(body * 1.25 + 0.62 - t * 1.75 + (nz - 0.5) * 0.7, 0, 1)
+        r_, g_, b_ = _ramp(heat, ramp)
+        gy, gx = np.gradient(_blur(np.clip(body, 0, 1), 3))
+        lit = np.clip(1.0 - (gx * -0.55 + gy * -0.83) * -5.0 * (1 - heat), 0.62, 1.45)   # smoke has volume, fire glows evenly
+        a = a * (heat + (1 - heat) * smoke)
+        out.append((_rgba(r_ * lit, g_ * lit, b_ * lit, a * 250), (w / 2, foot)))
+    return out
+
+
 def flame_frames():
+    """A licking flame that loops: noise scrolls up through a teardrop."""
+    w, h, foot = 40, 60, 52
+    f = _fbm(w, h * 3, 13, 5)
+    f = np.vstack([f[:h * 2], f[:h]])                                 # wraps over two heights
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     out = []
     for i in range(6):
-        c = Canvas(18, 26, (9, 22), out_scale=S2, ss=4)
-        r = random.Random(i * 13)
-        ph = i / 6 * 2 * math.pi
-        sway = math.sin(ph) * 1.4
-        h = 15 + 3 * math.sin(ph * 2 + 1)
-
-        def tongue(w, hh, col, a, dx=0.0):
-            pts = [(-w + dx, 0)]
-            for k in range(1, 7):
-                t = k / 7
-                pts.append((-w * (1 - t) ** 0.7 + dx + sway * t * t + r.uniform(-0.4, 0.4), -hh * t))
-            pts.append((sway + dx, -hh))
-            for k in range(6, 0, -1):
-                t = k / 7
-                pts.append((w * (1 - t) ** 0.7 + dx + sway * t * t + r.uniform(-0.4, 0.4), -hh * t))
-            pts.append((w + dx, 0))
-            pts += [(w * 0.8 * math.cos(a2) + dx, -math.sin(a2) * -2.2) for a2 in np.linspace(0, math.pi, 6)]
-            c.poly(pts, rgba(col, a))
-        glow(c, 0, -5, 9, (255, 120, 40), 140)
-        tongue(5.2, h, (226, 74, 28), 235)
-        tongue(3.6, h * 0.75, (255, 150, 40), 245, 0.3)
-        tongue(2.0, h * 0.45, (255, 226, 140), 255, 0.2)
-        out.append((c.result(outline=0), (9 * S2, 22 * S2)))
+        roll = int(h * 2 * i / 6)
+        nz = f[roll:roll + h]
+        v = np.clip((foot - ys) / 46.0, -0.2, 1.2)
+        half = np.where(v < 0.22, 0.34 + v * 0.55, 0.47 * np.clip(1.02 - v, 0, 1) ** 0.72) * w * 0.86
+        sway = (nz - 0.5) * 13 * np.clip(v, 0, 1)
+        e = 1.0 - np.abs(xs - w / 2 + sway) / np.maximum(half, 0.6)
+        body = e + (nz - 0.55) * 0.9 * np.clip(v + 0.1, 0, 1)
+        a = _ss(0.0, 0.32, body) * _ss(-0.10, 0.03, v)
+        heat = np.clip(0.34 + body * 0.62 - v * 0.34, 0, 1)
+        r_, g_, b_ = _ramp(heat, FIRE_RAMP[2:])
+        out.append((_rgba(r_, g_, b_, a * 245), (w / 2, foot)))
     return out
 
 
 def fburst_frames():
-    out = []
-    for i in range(6):
-        t = i / 5
-        c = Canvas(60, 60, (30, 40), out_scale=S2, ss=2)
-        r = random.Random(7)
-        glow(c, 0, -8, 18 + 12 * t, (255, 140, 50), int(230 * (1 - t)))
-        for k in range(9):
-            a = r.uniform(math.pi * 1.05, math.pi * 1.95)
-            d = (5 + 16 * t) * r.uniform(0.6, 1.0)
-            x, y = math.cos(a) * d, -6 + math.sin(a) * d * 0.9
-            s = (5 - 3 * t) * r.uniform(0.7, 1.2)
-            col = (255, int(200 - 120 * t), int(90 - 70 * t))
-            c.ellipse(x, y, s, s * 1.2, rgba(col, int(255 * (1 - t ** 1.5))))
-        if t > 0.3:
-            for k in range(6):
-                a = r.uniform(0, 2 * math.pi)
-                c.ellipse(math.cos(a) * 12 * t, -14 * t - 4 + math.sin(a) * 6 * t, 5 * t, 4 * t,
-                          rgba((70, 60, 55), int(160 * (1 - t))))
-        out.append((c.result(outline=0), (30 * S2, 40 * S2)))
-    return out
+    return _fireball(8, 132, 156, 118, 21, rise=0.34, smoke=0.75, cell=28)
+
+
+GAS_RAMP = [(0.0, (46, 62, 30)), (0.3, (66, 104, 34)), (0.6, (120, 190, 52)), (0.85, (186, 240, 104)), (1.0, (236, 255, 190))]
 
 
 def splash_frames():
-    out = []
-    for i in range(5):
-        t = i / 4
-        c = Canvas(70, 50, (35, 34), out_scale=S2, ss=2)
-        r = random.Random(3)
-        glow(c, 0, -4, 20 + 10 * t, (120, 220, 80), int(170 * (1 - t)))
-        for k in range(12):
-            a = r.uniform(math.pi, 2 * math.pi)
-            d = (4 + 22 * t) * r.uniform(0.5, 1.0)
-            x, y = math.cos(a) * d * 1.2, math.sin(a) * d * 0.6 - 2 + 10 * t * t
-            s = (3.2 - 1.5 * t) * r.uniform(0.6, 1.2)
-            c.ellipse(x, y, s, s, rgba((140, 220, 90), int(240 * (1 - t))))
-        c.ellipse(0, 0, 12 + 12 * t, 5 + 4 * t, rgba((90, 160, 60), int(180 * (1 - t))))
-        out.append((c.result(outline=0), (35 * S2, 34 * S2)))
-    return out
+    return _fireball(7, 144, 140, 108, 33, rise=0.2, smoke=0.8, ramp=GAS_RAMP, cell=24)
 
 
 def blast_frames():
-    out = []
-    for i in range(7):
-        t = i / 6
-        c = Canvas(96, 90, (48, 62), out_scale=S2, ss=2)
-        r = random.Random(11)
-        if i < 4:
-            glow(c, 0, -12, 30 + 12 * t, (255, 170, 80), int(240 - 90 * t))
-            for k in range(8):
-                a = r.uniform(0, 2 * math.pi)
-                d = r.uniform(0, 9 + 10 * t)
-                c.ellipse(math.cos(a) * d, -10 + math.sin(a) * d * 0.7, 7 + 6 * t, 6 + 5 * t,
-                          rgba((255, int(205 - 90 * t), int(110 - 80 * t)), int(240 * (1 - t))))
-        for k in range(12):
-            a = r.uniform(0, 2 * math.pi)
-            d = r.uniform(4, 14 + 20 * t)
-            s = (7 + 10 * t) * r.uniform(0.7, 1.2)
-            g = int(70 + 40 * r.random())
-            c.ellipse(math.cos(a) * d * 1.2, -12 - 10 * t + math.sin(a) * d * 0.6, s, s * 0.85,
-                      rgba((g, g - 6, g - 12), int(210 * (1 - t ** 1.3))))
-        out.append((c.result(outline=0), (48 * S2, 62 * S2)))
-    return out
+    return _fireball(11, 232, 236, 188, 11, rise=0.36, smoke=1.0, cell=40)
 
 
 def dust_frames():
+    """A low ring of kicked-up earth that rolls outward and thins away."""
+    w, h, foot = 132, 76, 58
+    f = _fbm(w, h * 2, 22, 41)
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     out = []
-    for i in range(5):
-        t = i / 4
-        c = Canvas(56, 40, (28, 30), out_scale=S2, ss=2)
-        r = random.Random(40)
-        for k in range(10):
-            a = r.uniform(0, 2 * math.pi)
-            d = 6 + 16 * t
-            s = (5 + 6 * t) * r.uniform(0.7, 1.2)
-            col = shade(rgb("#9a8a6e"), r.uniform(0.85, 1.15))
-            c.ellipse(math.cos(a) * d * 1.3, -3 + math.sin(a) * d * 0.45 - 4 * t, s, s * 0.75,
-                      rgba(col, int(190 * (1 - t ** 1.2))))
-        out.append((c.result(outline=0), (28 * S2, 30 * S2)))
+    for i in range(7):
+        t = i / 6
+        R = w * (0.16 + 0.27 * (1 - (1 - t) ** 2.2))
+        dx, dy = (xs - w / 2) / R, (ys - (foot - 9 - 8 * t)) / (R * 0.46)
+        nz = f[int(h * 0.5 * t):int(h * 0.5 * t) + h]
+        d = np.hypot(dx, dy)
+        body = 1.12 - np.abs(d - 0.45 * t) * (1.0 + 0.3 * t) + (nz - 0.5) * (0.6 + 0.6 * t)
+        a = _ss(0.10, 0.6, body) * (1 - t) ** 0.6 * _ss(foot + 7, foot - 3, ys)
+        gy, gx = np.gradient(_blur(np.clip(body, 0, 1), 2.5))
+        lit = np.clip(1.0 - (gx * -0.55 + gy * -0.83) * -4.0, 0.7, 1.3)
+        out.append((_rgba(172 * lit, 150 * lit, 116 * lit, a * 215), (w / 2, foot)))
     return out
 
 
+def shock_ring():
+    """Ground shockwave: a crisp bright front with a soft trailing skirt."""
+    def f(x, y, d):
+        front = np.exp(-((d - 0.88) / 0.035) ** 2)
+        skirt = np.clip((d - 0.35) / 0.53, 0, 1) ** 2.4 * (d < 0.9) * 0.5
+        return np.clip(front + skirt, 0, 1) * 255
+    a = _soft((256, 142), f)
+    return _rgba(255, 255, 255, a), (128, 71)
+
+
+def flare():
+    """Hot star-shaped flash for the first instant of an impact."""
+    def f(x, y, d):
+        ang = np.arctan2(y, x)
+        rays = 0.5 + 0.5 * np.cos(ang * 7 + 0.6) * np.cos(ang * 3 - 1.1)
+        return np.clip(np.clip(1 - d * (1.35 + 1.5 * (1 - rays)), 0, 1) ** 1.3 * 1.5, 0, 1) * 255
+    return _rgba(255, 255, 255, _soft((112, 112), f)), (56, 56)
+
+
 def spark_frames():
+    """Arcane impact: a violet-white star that shatters into streaks."""
     out = []
-    for i in range(4):
-        t = i / 3
-        c = Canvas(40, 40, (20, 20), out_scale=S2, ss=2)
-        glow(c, 0, 0, 10 + 10 * t, (170, 120, 255), int(230 * (1 - t * 0.7)))
-        for k in range(7):
-            a = k * 2 * math.pi / 7 + i * 0.3
-            d = 4 + 11 * t
-            c.line([(math.cos(a) * d, math.sin(a) * d), (math.cos(a) * (d + 4), math.sin(a) * (d + 4))],
-                   (225, 215, 255, int(255 * (1 - t))), 0.8)
-        out.append((c.result(outline=0), (20 * S2, 20 * S2)))
+    for i in range(6):
+        t = i / 5
+        c = Canvas(52, 52, (26, 26), out_scale=S2, ss=2)
+        r = random.Random(17)
+        glow(c, 0, 0, 9 + 13 * t, (150, 100, 255), int(235 * (1 - t) ** 0.8))
+        for k in range(13):
+            a = k * 2 * math.pi / 13 + r.uniform(-0.2, 0.2)
+            v = r.uniform(0.55, 1.0)
+            d0, d1 = (2 + 19 * t) * v, (8 + 17 * t ** 0.6) * v
+            x0, y0, x1, y1 = math.cos(a) * d0, math.sin(a) * d0, math.cos(a) * d1, math.sin(a) * d1
+            c.line([(x0, y0), (x1, y1)], (188, 150, 255, int(230 * (1 - t))), 1.5 * v)
+            c.line([(x0, y0), (x1, y1)], (250, 244, 255, int(255 * (1 - t))), 0.65 * v)
+        out.append((c.result(outline=0), (26 * S2, 26 * S2)))
     return out
 
 
@@ -770,7 +803,7 @@ def all_fx():
         "p_puff0": p_puff(1), "p_puff1": p_puff(2), "p_puff2": p_puff(3),
         "d_scorch": scorch(False), "d_crack": scorch(True), "d_frost": frost_patch(), "d_goo": goo_patch(),
         "arrow": arrow(), "fire_arrow": arrow("fire"), "ice_arrow": arrow("ice"), "flask": flask(),
-        "firepot": firepot(), "stone": boulder(), "boulder": boulder(6.4, 5, rgb("#77726a")), "beam": beam(),
+        "firepot": firepot(), "stone": boulder(), "boulder": boulder(6.4, 5, rgb("#77726a")), "beam": beam(), "shock": shock_ring(), "flare": flare(),
         "pillar": pillar(), "spot": build_spot(), "meteor": meteor_rock(), "ice_spike": ice_spike(),
     }
     for i in range(3):

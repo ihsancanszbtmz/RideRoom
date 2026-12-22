@@ -1,6 +1,7 @@
 extends SceneTree
 ## Bağımlılıksız test çalıştırıcı. Kullanım:
 ##   godot --headless --path . --script res://tests/run_tests.gd
+##   ... -- --only=heroes,melee   (yalnızca test_heroes.gd ve test_melee.gd; paralel koşmak için)
 ## tests/ altındaki test_*.gd dosyalarındaki test_* fonksiyonlarını çalıştırır.
 
 var failures: Array[String] = []
@@ -11,8 +12,14 @@ var asserts := 0
 func _initialize() -> void:
 	var files := DirAccess.get_files_at("res://tests")
 	var total := 0
+	var only := PackedStringArray()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			only = a.substr(7).split(",")
 	for f in files:
 		if not (f.begins_with("test_") and f.ends_with(".gd")):
+			continue
+		if not only.is_empty() and not only.has(f.trim_prefix("test_").trim_suffix(".gd")):
 			continue
 		var script: GDScript = load("res://tests/" + f)
 		var inst: Object = script.new()

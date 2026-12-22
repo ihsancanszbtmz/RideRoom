@@ -126,8 +126,8 @@ func call_api(path: String, body: Dictionary, done: Callable) -> void:
 	h.accept_gzip = not OS.has_feature("web")   # the browser already unpacks gzip
 	h.timeout = 10.0
 	add_child(h)
+	h.request_completed.connect(h.queue_free.unbind(4))   # outside the lambda, which must not hold the node
 	h.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, data: PackedByteArray) -> void:
-		h.queue_free()
 		var parsed: Variant = JSON.parse_string(data.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
 		online = result == HTTPRequest.RESULT_SUCCESS and code < 500
 		if parsed is Dictionary:
@@ -315,8 +315,8 @@ func _request(path: String, method: int, body: Dictionary, done: Callable) -> vo
 	h.accept_gzip = not OS.has_feature("web")   # the browser already unpacks gzip
 	h.timeout = 8.0
 	add_child(h)
+	h.request_completed.connect(h.queue_free.unbind(4))   # outside the lambda, which must not hold the node
 	h.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, data: PackedByteArray) -> void:
-		h.queue_free()
 		online = result == HTTPRequest.RESULT_SUCCESS and code == 200
 		if not online:
 			return

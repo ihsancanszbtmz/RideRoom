@@ -2,7 +2,7 @@
 
 Alp keeps his knight sprite from sprites_units ("hero_*"); the archer, mage and
 healer use the detailed humanoid rig from sprites_enemies2 in friendly colours.
-Frames: w0..w3, a0 (wind-up / draw), a1 (release / strike), plus a lying body.
+Frames: see sprites_units.
 Portraits are separate PNGs (assets/art/portrait_<id>.png) for the heroes screen.
 """
 import math
@@ -87,19 +87,14 @@ def _sash(c, S, P, hip, sh, lean):
 
 
 def _bow_arms(P):
-    if P["atk"] == 0:
-        return 1.5, 1.55, 0.0
-    if P["atk"] == 1:
-        return 1.55, 1.6, 0.0
-    return 0.35 + P["arms"] * 0.5, 0.7 + P["arms"] * 0.4, 0.0
+    A = P["arms"]
+    return e2.key(P, (1.5, 1.55, 0.0), (1.55, 1.6, 0.0), (1.2, 1.5, 0.0), (0.35 + A * 0.5, 0.8 + A * 0.4, 0.0), (1.45, 1.55, 0.0))
 
 
 def _draw_arms(P):
-    if P["atk"] == 0:        # string hand pulled back to the cheek
-        return 1.75, -0.2, 0.0
-    if P["atk"] == 1:        # released, hand flies back
-        return 1.9, 0.6, 0.0
-    return 0.3 - P["arms"] * 0.8, 0.8 - P["arms"] * 0.6, 0.0
+    A = P["arms"]
+    # string hand pulled back to the cheek; released, it flies back
+    return e2.key(P, (1.75, -0.2, 0.0), (1.9, 0.6, 0.0), (2.0, 2.5, 0.0), (0.3 - A * 0.8, 0.8 - A * 0.6, 0.0), (1.5, 0.3, 0.0))
 
 
 SPECS = {
@@ -116,7 +111,7 @@ SPECS = {
                  details=_sash, fw="sunstaff", bw="", cape=rgb("#c9a44a"), cape_len=15, stride=0.7, chest=5.6,
                  waist=3.9, seed=47, belt=False),
 }
-FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1"]
+FRAMES = sprites_units.FRAMES
 
 
 def draw(name, frame):
@@ -126,12 +121,17 @@ def draw(name, frame):
     return e2.hum(frame, o)
 
 
-def all_heroes():
+def _job(a):
+    return draw(*a)
+
+
+def all_heroes(pmap=map):
     out = {}
+    jobs = [(n, f) for n in SPECS for f in FRAMES]
+    for (n, f), r in zip(jobs, pmap(_job, jobs)):
+        out["hero_%s_%s" % (n, f)] = r
     for n in SPECS:
-        for f in FRAMES:
-            out["hero_%s_%s" % (n, f)] = draw(n, f)
-        out["hero_%s_dead" % n] = dead_frame(*out["hero_%s_w0" % n])
+        out["hero_%s_dead" % n] = dead_frame(*out["hero_%s_i0" % n])
     return out
 
 
@@ -188,7 +188,7 @@ def portrait(name, W=360, H=440):
     shadow.putalpha(sh)
     out.alpha_composite(shadow)
     # the hero, scaled to the stage
-    img, anc = _big(name, "w0" if name == "alp" else "a0", 3.2)
+    img, anc = _big(name, "i0" if name == "alp" else "a0", 3.2)
     bb = img.getbbox()
     fig_h = bb[3] - bb[1]
     k = (H * 0.74) / fig_h

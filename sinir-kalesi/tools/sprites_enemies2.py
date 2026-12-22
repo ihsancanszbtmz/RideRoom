@@ -13,7 +13,7 @@ import numpy as np
 
 from art_lib import Canvas, limb, rgb, shade, mix, tex_poly, glow, rgba
 from sprites_units import UK, dead_frame, flat_dead
-from sprites_enemies import (pose, rot, at, mass, leg, arm, torso_shape, belt, strap, eyes, cape, _dir, w_dagger,
+from sprites_enemies import (pose, key, rot, at, mass, leg, arm, torso_shape, belt, strap, eyes, face, cape, _dir, w_dagger,
                              w_spear, w_club, w_greataxe, humanoid_canvas, rig, IRON, DIRON, BRASS, LEATHER,
                              DLEATHER, BONE, WOOD, SKIN)
 
@@ -147,18 +147,93 @@ def w_hero_staff(c, hand, a, S, kind, charged=False):
         c.ellipse(top[0], top[1], 1.0 * S, 1.0 * S, rgb("#fff6d8"))
 
 
+def w_sword(c, hand, a, S, L=11.5, gold=False):
+    """Straight arming sword: fullered blade, cross guard, wrapped grip, pommel."""
+    dx, dy = _dir(a)
+    nx, ny = -dy, dx
+    hx, hy = hand
+    trim = rgb("#e0b54e") if gold else rgb("#9a7a42")
+    g = (hx + dx * 1.5 * S, hy + dy * 1.5 * S)
+
+    def B(t, w):
+        return (g[0] + dx * L * t * S + nx * w * S, g[1] + dy * L * t * S + ny * w * S)
+    c.shaded_poly([B(0, 1.15), B(0.80, 0.95), B(1.0, 0.0), B(0.80, -0.95), B(0, -1.15)], rgb("#ced5da"), dark=0.5, light=1.5, ew=0.28)
+    c.line([B(0.04, 0.0), B(0.72, 0.0)], rgb("#8b949c"), 0.45 * S)
+    c.line([B(0.04, -0.7), B(0.82, -0.6)], rgb("#ffffff"), 0.28 * S)
+    c.line([(hx - dx * 2.0 * S, hy - dy * 2.0 * S), g], rgb("#3a2416"), 1.4 * S)
+    c.line([(g[0] + nx * 2.7 * S, g[1] + ny * 2.7 * S), (g[0] - nx * 2.7 * S, g[1] - ny * 2.7 * S)], shade(trim, 0.5), 1.35 * S)
+    c.line([(g[0] + nx * 2.6 * S, g[1] + ny * 2.6 * S), (g[0] - nx * 2.6 * S, g[1] - ny * 2.6 * S)], trim, 0.85 * S)
+    c.shaded_ellipse(hx - dx * 2.6 * S, hy - dy * 2.6 * S, 0.95 * S, 0.95 * S, trim, dark=0.5, light=1.5, ew=0.2)
+
+
+def w_fork(c, hand, a, S):
+    dx, dy = _dir(a)
+    nx, ny = -dy, dx
+    hx, hy = hand
+    a0, b = (hx - dx * 9 * S, hy - dy * 9 * S), (hx + dx * 13 * S, hy + dy * 13 * S)
+    c.line([a0, b], shade(WOOD, 0.6), 1.8 * S)
+    c.line([a0, b], rgb("#7a5a38"), 1.2 * S)
+    c.line([(b[0] + nx * 2.4 * S, b[1] + ny * 2.4 * S), (b[0] - nx * 2.4 * S, b[1] - ny * 2.4 * S)], DIRON, 1.0 * S)
+    for k in (-2.3, 0.0, 2.3):
+        p = (b[0] + nx * k * S, b[1] + ny * k * S)
+        c.line([p, (p[0] + dx * 5.5 * S, p[1] + dy * 5.5 * S)], DIRON, 0.95 * S)
+        c.line([p, (p[0] + dx * 5.3 * S, p[1] + dy * 5.3 * S)], rgb("#a9b0b6"), 0.4 * S)
+
+
+def w_gnarled(c, hand, a, S):
+    dx, dy = _dir(a)
+    nx, ny = -dy, dx
+    hx, hy = hand
+    pts = [(hx - dx * 11 * S, hy - dy * 11 * S), (hx + nx * 0.5 * S, hy + ny * 0.5 * S),
+           (hx + dx * 9 * S - nx * 0.7 * S, hy + dy * 9 * S - ny * 0.7 * S), (hx + dx * 14 * S + nx * 1.2 * S, hy + dy * 14 * S + ny * 1.2 * S),
+           (hx + dx * 15.5 * S + nx * 3.6 * S, hy + dy * 15.5 * S + ny * 3.6 * S), (hx + dx * 13.0 * S + nx * 4.6 * S, hy + dy * 13.0 * S + ny * 4.6 * S)]
+    c.line(pts, rgb("#2a1e14"), 2.0 * S)
+    c.line(pts, rgb("#6e5236"), 1.3 * S)
+    g = (hx + dx * 12.6 * S + nx * 2.6 * S, hy + dy * 12.6 * S + ny * 2.6 * S)
+    glow(c, g[0], g[1], 5.0 * S, (150, 240, 130), 170)
+    c.shaded_ellipse(g[0], g[1], 1.4 * S, 1.6 * S, rgb("#a8f08a"), dark=0.6, light=1.5, ew=0.25)
+
+
+def unit_shield(c, spec, center, S):
+    """Shields of the garrison: painted field, metal rim, boss and charge."""
+    kind, col, emb = spec
+    cx, cy = center
+    if kind == "round":
+        c.shaded_ellipse(cx, cy, 5.0 * S, 6.1 * S, rgb("#8a7a5c"), dark=0.45, light=1.4, ew=0.4)
+        c.shaded_ellipse(cx, cy, 4.2 * S, 5.2 * S, col, dark=0.45, light=1.25, ew=0.25)
+        c.line([(cx, cy - 5.0 * S), (cx, cy + 5.0 * S)], emb, 1.1 * S)
+        c.line([(cx - 4.0 * S, cy), (cx + 4.0 * S, cy)], emb, 1.1 * S)
+        c.shaded_ellipse(cx, cy, 1.6 * S, 1.8 * S, IRON, dark=0.35, light=1.6, ew=0.25)
+        return
+    w, h = (4.6, 6.4) if kind == "kite" else (5.6, 8.0)
+
+    def Q(x, y, k=1.0):
+        return (cx + x * w * k * S, cy + y * h * k * S)
+    rim = [Q(-0.95, -0.95), Q(0.0, -1.08), Q(0.95, -0.95), Q(0.98, 0.0), Q(0.55, 0.75), Q(0.0, 1.25), Q(-0.55, 0.75), Q(-0.98, 0.0)]
+    c.shaded_poly(rim, shade(emb, 0.8) if kind == "big" else rgb("#a7afb6"), dark=0.42, light=1.45, ew=0.4)
+    inner = [Q(-0.95, -0.95, 0.80), Q(0.0, -1.08, 0.80), Q(0.95, -0.95, 0.80), Q(0.98, 0.0, 0.80), Q(0.55, 0.75, 0.80),
+             Q(0.0, 1.25, 0.82), Q(-0.55, 0.75, 0.80), Q(-0.98, 0.0, 0.80)]
+    c.shaded_poly(inner, col, dark=0.42, light=1.25, ew=0.22)
+    if kind == "kite":
+        c.line([Q(0, -0.78), Q(0, 0.88)], emb, 1.15 * S)
+        c.line([Q(-0.70, -0.22), Q(0.70, -0.22)], emb, 1.15 * S)
+    else:                         # tower shield: a keep in gold
+        c.shaded_poly([Q(-0.34, 0.36), Q(0.34, 0.36), Q(0.34, -0.34), Q(-0.34, -0.34)], emb, dark=0.6, light=1.3, ew=0.2)
+        for k in (-0.30, 0.0, 0.30):
+            c.shaded_poly([Q(k - 0.10, -0.30), Q(k + 0.10, -0.30), Q(k + 0.10, -0.52), Q(k - 0.10, -0.52)], emb, dark=0.6, light=1.3, ew=0.15)
+        c.poly([Q(-0.10, 0.36), Q(0.10, 0.36), Q(0.10, 0.08), Q(-0.10, 0.08)], shade(col, 0.6))
+
+
 # ---------------------------------------------------------------- heads
 def head(c, kind, hc, S, r, o):
     hx, hy = hc
     sk = o.get("skin", SKIN)
     if kind == "topknot":      # shaved head, war paint, a tail of hair
-        c.shaded_ellipse(hx, hy, r * 1.0, r * 1.05, sk, dark=0.5)
+        face(c, hc, S, r, sk, beard=rgb("#2a1c14"))
         c.line([(hx - r * 0.3, hy - r * 0.9), (hx - r * 1.4, hy - r * 1.3), (hx - r * 2.0, hy - r * 0.4)],
                rgb("#1e1612"), 1.2 * S)
-        c.shaded_poly([(hx + r * 0.05, hy - r * 0.25), (hx + r * 1.05, hy - r * 0.3), (hx + r * 1.0, hy + r * 0.05),
-                       (hx + r * 0.05, hy + r * 0.05)], rgb("#8a1d18"), edge=False)
-        c.line([(hx + r * 0.2, hy + r * 0.55), (hx + r * 0.95, hy + r * 0.5)], rgb("#3a2216"), 0.5 * S)
-        eyes(c, (hx, hy - r * 0.15), S, r, col=(255, 220, 170), glow_a=70)
+        for k in (0.0, 0.26):      # two slashes of war paint across the cheek
+            c.line([(hx + r * (0.12 + k), hy + r * 0.08), (hx + r * (0.30 + k), hy + r * 0.42)], rgba(rgb("#9a1d18"), 220), 0.16 * r)
     elif kind == "greathelm":  # closed steel helm, cross slit
         c.shaded_poly([(hx - r * 1.05, hy + r * 1.1), (hx + r * 1.15, hy + r * 1.1), (hx + r * 1.2, hy - r * 0.7),
                        (hx + r * 0.6, hy - r * 1.25), (hx - r * 0.7, hy - r * 1.25), (hx - r * 1.1, hy - r * 0.7)],
@@ -178,15 +253,14 @@ def head(c, kind, hc, S, r, o):
         c.shaded_ellipse(hx + r * 0.45, hy + r * 0.15, r * 0.62, r * 0.8, rgb("#130f12"), edge=False)
         eyes(c, (hx, hy - r * 0.05), S, r, col=o.get("eye", (140, 200, 255)), glow_a=170, two=True)
     elif kind == "wrap":       # cloth head-wrap and face scarf (slinger)
-        c.shaded_ellipse(hx, hy, r, r * 1.05, sk, dark=0.5)
+        face(c, hc, S, r, sk)
         c.shaded_poly([(hx - r * 1.15, hy - r * 0.1), (hx - r * 1.0, hy - r * 1.0), (hx + r * 0.3, hy - r * 1.35),
-                       (hx + r * 1.15, hy - r * 0.6), (hx + r * 1.15, hy - r * 0.2)], o.get("wrap", rgb("#8c7a54")),
+                       (hx + r * 1.10, hy - r * 0.7), (hx + r * 1.05, hy - r * 0.38)], o.get("wrap", rgb("#8c7a54")),
                       dark=0.45, light=1.2)
         c.shaded_poly([(hx + r * 0.0, hy + r * 0.3), (hx + r * 1.15, hy + r * 0.2), (hx + r * 1.0, hy + r * 1.0),
                        (hx - r * 0.2, hy + r * 1.2)], o.get("wrap", rgb("#8c7a54")), dark=0.45, ew=0.3)
-        eyes(c, (hx, hy - r * 0.05), S, r, col=(230, 210, 170), glow_a=60)
     elif kind == "minercap":
-        c.shaded_ellipse(hx, hy, r, r * 1.05, sk, dark=0.5)
+        face(c, hc, S, r, sk, beard=rgb("#4a3222"))
         c.shaded_poly([(hx - r * 1.15, hy - r * 0.1), (hx - r * 0.9, hy - r * 1.05), (hx + r * 0.6, hy - r * 1.15),
                        (hx + r * 1.25, hy - r * 0.4), (hx + r * 1.9, hy - r * 0.2), (hx + r * 1.15, hy + r * 0.05)],
                       rgb("#5a4a3a"), dark=0.45, light=1.25)
@@ -194,7 +268,6 @@ def head(c, kind, hc, S, r, o):
         c.shaded_poly([(hx + r * 0.45, hy - r * 1.05), (hx + r * 0.75, hy - r * 1.05), (hx + r * 0.6, hy - r * 1.7)],
                       rgb("#ffd27a"), edge=False)
         c.shaded_ellipse(hx + r * 0.55, hy + r * 0.05, r * 0.45, r * 0.35, rgb("#3a3836"), dark=0.4, light=1.6, ew=0.3)
-        c.line([(hx + r * 0.1, hy + r * 0.75), (hx + r * 1.0, hy + r * 0.85)], rgb("#3a2618"), 1.1 * S)  # beard
     elif kind == "skullmask":  # necromancer: skull mask in a deep cowl
         col = o.get("hood", rgb("#241d2a"))
         c.shaded_poly([(hx - r * 1.4, hy + r * 1.3), (hx - r * 1.5, hy - r * 0.4), (hx - r * 0.5, hy - r * 1.7),
@@ -217,11 +290,11 @@ def head(c, kind, hc, S, r, o):
         c.shaded_poly([(hx - r * 1.0, hy - r * 0.2), (hx - r * 0.6, hy - r * 1.05), (hx + r * 0.7, hy - r * 1.1),
                        (hx + r * 1.05, hy - r * 0.3)], rgb("#6e5a44"), dark=0.4, light=1.3, ew=0.3)
     elif kind == "horned":     # berserker: open horned helm, beard, red paint
-        c.shaded_ellipse(hx, hy, r, r * 1.05, sk, dark=0.5)
+        face(c, hc, S, r, sk)
         c.shaded_poly([(hx - r * 0.2, hy + r * 0.4), (hx + r * 1.0, hy + r * 0.35), (hx + r * 0.9, hy + r * 1.5),
                        (hx + r * 0.1, hy + r * 1.7), (hx - r * 0.5, hy + r * 1.0)], rgb("#9c5a2a"), dark=0.45, ew=0.3)
-        c.shaded_poly([(hx + r * 0.05, hy - r * 0.35), (hx + r * 1.05, hy - r * 0.4), (hx + r * 1.0, hy + r * 0.0),
-                       (hx + r * 0.05, hy + r * 0.0)], rgb("#9a1d16"), edge=False)
+        c.poly([(hx + r * 0.10, hy - r * 0.30), (hx + r * 0.95, hy - r * 0.28), (hx + r * 0.92, hy + r * 0.10),
+                (hx + r * 0.10, hy + r * 0.12)], rgba(rgb("#a01c14"), 150))
         c.shaded_poly([(hx - r * 1.1, hy - r * 0.15), (hx - r * 0.9, hy - r * 0.95), (hx + r * 0.4, hy - r * 1.25),
                        (hx + r * 1.15, hy - r * 0.55), (hx + r * 1.1, hy - r * 0.3)], IRON, dark=0.38, light=1.5)
         for sx in (-1, 1):
@@ -231,16 +304,13 @@ def head(c, kind, hc, S, r, o):
                           dark=0.45, ew=0.3)
         eyes(c, (hx, hy - r * 0.2), S, r, col=(255, 120, 80), glow_a=150)
     elif kind == "chief":      # bandit lord: fur hat, eye patch, moustache
-        c.shaded_ellipse(hx, hy, r, r * 1.05, sk, dark=0.5)
+        face(c, hc, S, r, sk, beard=rgb("#2a1a12"))
         c.shaded_poly([(hx - r * 1.2, hy - r * 0.2), (hx - r * 1.1, hy - r * 1.4), (hx + r * 0.2, hy - r * 1.7),
                        (hx + r * 1.2, hy - r * 1.2), (hx + r * 1.25, hy - r * 0.25)], rgb("#3c2c20"), dark=0.45, light=1.3)
         c.shaded_poly([(hx - r * 1.3, hy - r * 0.1), (hx + r * 1.3, hy - r * 0.2), (hx + r * 1.2, hy - r * 0.55),
                        (hx - r * 1.2, hy - r * 0.5)], rgb("#6b5238"), dark=0.45, ew=0.3)
         c.line([(hx - r * 0.6, hy - r * 0.6), (hx + r * 1.0, hy + r * 0.1)], rgb("#1a1410"), 0.4 * S)
         c.shaded_ellipse(hx + r * 0.55, hy - r * 0.05, r * 0.3, r * 0.25, rgb("#1a1410"), edge=False)
-        c.line([(hx + r * 0.2, hy + r * 0.55), (hx + r * 0.7, hy + r * 0.45), (hx + r * 1.2, hy + r * 0.75)],
-               rgb("#2a1a12"), 0.9 * S)
-        eyes(c, (hx - r * 0.5, hy - r * 0.05), S, r * 0.5, col=(255, 200, 150), glow_a=70)
     elif kind == "giant":
         c.shaded_poly([(hx - r * 1.0, hy - r * 0.6), (hx + r * 0.3, hy - r * 1.1), (hx + r * 1.2, hy - r * 0.5),
                        (hx + r * 1.4, hy + r * 0.6), (hx + r * 0.9, hy + r * 1.2), (hx - r * 0.5, hy + r * 1.15),
@@ -253,44 +323,153 @@ def head(c, kind, hc, S, r, o):
         for k in range(3):
             c.line([(hx - r * 0.9 + k * 0.5 * r, hy - r * 1.05), (hx - r * 0.7 + k * 0.5 * r, hy - r * 1.45)],
                    rgb("#2c2622"), 0.6 * S)
-    elif kind == "ranger":     # hood up, face in shadow but visible
+    elif kind == "ranger":     # hood up, dark braid, sharp eyes
         hood = o.get("hood", rgb("#3d5a2e"))
-        c.shaded_poly([(hx - r * 1.35, hy + r * 1.3), (hx - r * 1.45, hy - r * 0.3), (hx - r * 0.6, hy - r * 1.45),
-                       (hx + r * 0.55, hy - r * 1.4), (hx + r * 1.2, hy - r * 0.6), (hx + r * 0.6, hy - r * 0.2),
-                       (hx - r * 0.2, hy + r * 0.2), (hx - r * 0.3, hy + r * 1.3)], hood, dark=0.42, light=1.3)
-        c.shaded_ellipse(hx + r * 0.35, hy + r * 0.15, r * 0.78, r * 0.9, sk, dark=0.55, ew=0.3)
-        c.shaded_poly([(hx - r * 0.5, hy - r * 0.9), (hx + r * 0.9, hy - r * 0.75), (hx + r * 1.15, hy - r * 0.35),
-                       (hx + r * 0.2, hy - r * 0.5)], hood, dark=0.45, ew=0.3)
-        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.08)], rgb("#2a1d16"), 0.45 * S)
-        c.line([(hx + r * 0.55, hy + r * 0.55), (hx + r * 0.9, hy + r * 0.5)], rgb("#8a4a3a"), 0.35 * S)
-        c.line([(hx - r * 0.9, hy + r * 0.8), (hx - r * 1.5, hy + r * 2.4), (hx - r * 1.2, hy + r * 3.2)],
-               rgb("#7a3e1e"), 1.0 * S)   # red braid
-    elif kind == "sage":       # tall pointed hat, long white beard
+        c.shaded_poly([(hx - r * 1.35, hy + r * 1.5), (hx - r * 1.42, hy - r * 0.3), (hx - r * 0.7, hy - r * 1.35),
+                       (hx + r * 0.4, hy - r * 1.42), (hx + r * 0.9, hy - r * 0.7), (hx + r * 0.3, hy + r * 1.6)],
+                      shade(hood, 0.6), dark=0.42, light=1.2)
+        face(c, (hx + r * 0.12, hy + r * 0.05), S, r * 0.94, sk, stern=False, ear=False, lip=rgb("#9a4a40"), eye=rgb("#2e5a34"))
+        c.shaded_poly([(hx - r * 0.45, hy + r * 0.0), (hx + r * 0.32, hy - r * 0.62), (hx + r * 0.92, hy - r * 0.52),
+                       (hx + r * 0.5, hy - r * 0.92), (hx - r * 0.5, hy - r * 0.95)], rgb("#4a2a18"), dark=0.45, ew=0.25)
+        c.shaded_poly([(hx - r * 0.25, hy + r * 1.45), (hx - r * 0.42, hy + r * 0.3), (hx - r * 0.28, hy - r * 0.45),
+                       (hx + r * 0.25, hy - r * 0.86), (hx + r * 1.02, hy - r * 0.72), (hx + r * 0.62, hy - r * 1.35),
+                       (hx - r * 0.45, hy - r * 1.55), (hx - r * 1.3, hy - r * 0.75), (hx - r * 1.5, hy + r * 0.4),
+                       (hx - r * 1.35, hy + r * 1.5)], hood, dark=0.40, light=1.32)
+        c.line([(hx - r * 0.25, hy + r * 1.4), (hx - r * 0.40, hy + r * 0.3), (hx - r * 0.26, hy - r * 0.42),
+                (hx + r * 0.25, hy - r * 0.82), (hx + r * 0.95, hy - r * 0.70)], rgb("#c9a452"), 0.13 * r)
+        bx, by = hx + r * 0.02, hy + r * 1.05      # braid over the shoulder
+        for k in range(5):
+            c.shaded_ellipse(bx - k * r * 0.05, by + k * r * 0.46, r * (0.27 - k * 0.025), r * 0.29, rgb("#5a3218"), dark=0.45, light=1.35, ew=0.22)
+        c.ellipse(bx - r * 0.22, by + r * 2.18, r * 0.16, r * 0.13, rgb("#d9b75a"))
+    elif kind == "sage":       # wide-brimmed pointed hat, long white beard
         hat = o.get("hat", rgb("#22356e"))
-        c.shaded_ellipse(hx, hy, r * 0.95, r * 1.0, sk, dark=0.55)
-        c.shaded_poly([(hx - r * 0.3, hy + r * 0.3), (hx + r * 1.0, hy + r * 0.25), (hx + r * 0.8, hy + r * 2.4),
-                       (hx + r * 0.2, hy + r * 3.2), (hx - r * 0.5, hy + r * 1.6)], rgb("#e6e2d8"), dark=0.6, ew=0.3)
-        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.05)], rgb("#2a1d16"), 0.45 * S)
-        c.line([(hx + r * 0.2, hy - r * 0.35), (hx + r * 1.0, hy - r * 0.45)], rgb("#dcd8ce"), 0.6 * S)
-        c.shaded_ellipse(hx + r * 0.1, hy - r * 0.75, r * 2.0, r * 0.45, hat, dark=0.45, light=1.3)
-        c.shaded_poly([(hx - r * 1.1, hy - r * 0.8), (hx + r * 1.2, hy - r * 0.85), (hx + r * 0.4, hy - r * 2.6),
-                       (hx - r * 0.9, hy - r * 4.0), (hx - r * 0.5, hy - r * 2.4)], hat, dark=0.42, light=1.35)
-        c.line([(hx - r * 1.0, hy - r * 0.95), (hx + r * 1.15, hy - r * 1.0)], rgb("#c9d0d8"), 0.6 * S)
+        white = rgb("#e9e5dc")
+        c.shaded_poly([(hx - r * 0.95, hy - r * 0.4), (hx + r * 0.1, hy - r * 0.5), (hx - r * 0.2, hy + r * 1.3),
+                       (hx - r * 1.35, hy + r * 1.5)], shade(white, 0.85), dark=0.6, ew=0.3)
+        face(c, (hx + r * 0.05, hy + r * 0.02), S, r * 0.95, sk, brow=rgb("#f0ece2"), ear=False, eye=rgb("#2a4a9a"))
+        c.shaded_poly([(hx - r * 0.35, hy + r * 0.10), (hx + r * 0.10, hy + r * 0.42), (hx + r * 0.62, hy + r * 0.40),
+                       (hx + r * 1.02, hy + r * 0.52), (hx + r * 1.12, hy + r * 1.35), (hx + r * 0.82, hy + r * 2.45),
+                       (hx + r * 0.40, hy + r * 3.35), (hx + r * 0.0, hy + r * 2.3), (hx - r * 0.42, hy + r * 1.2)],
+                      white, dark=0.58, light=1.2, ew=0.3)
         for k in range(3):
-            sx, sy = hx - r * (0.2 + k * 0.25), hy - r * (1.6 + k * 0.7)
-            c.ellipse(sx, sy, 0.35 * S, 0.35 * S, rgb("#f0e6b0"))
-    elif kind == "healer":     # dark hair, golden circlet, calm face
+            c.line([(hx + r * (0.05 + k * 0.28), hy + r * 0.9), (hx + r * (0.18 + k * 0.16), hy + r * (2.3 + 0.35 * (k == 1)))],
+                   rgba(shade(white, 0.6), 150), 0.09 * r)
+        c.shaded_poly([(hx + r * 0.40, hy + r * 0.38), (hx + r * 0.98, hy + r * 0.36), (hx + r * 1.28, hy + r * 0.72),
+                       (hx + r * 0.72, hy + r * 0.62)], white, dark=0.6, ew=0.2)
+        c.shaded_ellipse(hx + r * 0.08, hy - r * 0.62, r * 1.85, r * 0.40, shade(hat, 0.8), dark=0.45, light=1.3)
+        c.shaded_poly([(hx - r * 0.98, hy - r * 0.70), (hx + r * 1.08, hy - r * 0.76), (hx + r * 0.55, hy - r * 1.9),
+                       (hx - r * 0.25, hy - r * 2.95), (hx - r * 1.55, hy - r * 3.45), (hx - r * 0.95, hy - r * 2.5),
+                       (hx - r * 0.80, hy - r * 1.6)], hat, dark=0.38, light=1.4)
+        c.shaded_poly([(hx - r * 1.0, hy - r * 0.62), (hx + r * 1.1, hy - r * 0.68), (hx + r * 1.02, hy - r * 0.98),
+                       (hx - r * 0.95, hy - r * 0.92)], rgb("#c9a452"), dark=0.5, light=1.5, ew=0.2)
+        c.shaded_ellipse(hx + r * 0.62, hy - r * 0.82, r * 0.2, r * 0.2, rgb("#6fb4ff"), dark=0.5, light=1.7, ew=0.2)
+    elif kind == "healer":     # long dark hair, golden circlet, calm face
         hair = o.get("hair", rgb("#3a2418"))
-        c.shaded_poly([(hx - r * 1.1, hy - r * 0.6), (hx + r * 0.2, hy - r * 1.25), (hx + r * 1.0, hy - r * 0.6),
-                       (hx - r * 0.2, hy + r * 0.6), (hx - r * 1.4, hy + r * 3.2), (hx - r * 2.0, hy + r * 2.6),
-                       (hx - r * 1.6, hy + r * 0.6)], hair, dark=0.45, light=1.3)
-        c.shaded_ellipse(hx + r * 0.2, hy + r * 0.05, r * 0.88, r * 0.98, sk, dark=0.6, ew=0.3)
-        c.shaded_poly([(hx - r * 0.7, hy - r * 0.9), (hx + r * 0.9, hy - r * 0.95), (hx + r * 1.05, hy - r * 0.4),
-                       (hx + r * 0.1, hy - r * 0.6), (hx - r * 0.7, hy - r * 0.2)], hair, dark=0.45, ew=0.3)
-        c.line([(hx - r * 0.8, hy - r * 0.7), (hx + r * 1.0, hy - r * 0.75)], rgb("#e8c25a"), 0.7 * S)
-        c.ellipse(hx + r * 0.95, hy - r * 0.75, 0.6 * S, 0.6 * S, rgb("#7fd0ff"))
-        c.line([(hx + r * 0.6, hy - r * 0.05), (hx + r * 0.95, hy - r * 0.08)], rgb("#2a1d16"), 0.45 * S)
-        c.line([(hx + r * 0.55, hy + r * 0.55), (hx + r * 0.85, hy + r * 0.5)], rgb("#a0504a"), 0.35 * S)
+        sw = 0.0
+        c.shaded_poly([(hx - r * 0.95, hy - r * 0.75), (hx + r * 0.1, hy - r * 1.18), (hx + r * 0.25, hy + r * 0.6),
+                       (hx - r * 0.25, hy + r * 1.9), (hx - r * 0.75, hy + r * 3.5), (hx - r * 1.85, hy + r * 3.1),
+                       (hx - r * 1.65, hy + r * 1.4), (hx - r * 1.35, hy + r * 0.1)], hair, dark=0.42, light=1.35)
+        for k in range(3):
+            c.line([(hx - r * (0.9 - k * 0.28), hy + r * 0.3), (hx - r * (1.45 - k * 0.32), hy + r * 3.0)],
+                   rgba(shade(hair, 1.5), 120), 0.08 * r)
+        face(c, (hx + r * 0.12, hy + r * 0.05), S, r * 0.94, sk, stern=False, ear=False, lip=rgb("#b0504a"), eye=rgb("#4a3420"))
+        c.shaded_poly([(hx - r * 0.45, hy + r * 0.75), (hx - r * 0.45, hy - r * 0.05), (hx + r * 0.30, hy - r * 0.60),
+                       (hx + r * 0.92, hy - r * 0.50), (hx + r * 0.70, hy - r * 1.02), (hx + r * 0.0, hy - r * 1.28),
+                       (hx - r * 0.85, hy - r * 0.95), (hx - r * 1.05, hy + r * 0.2)], hair, dark=0.42, light=1.45, ew=0.3)
+        c.line([(hx - r * 0.95, hy - r * 0.40), (hx - r * 0.1, hy - r * 0.62), (hx + r * 0.92, hy - r * 0.62)], rgb("#e8c25a"), 0.17 * r)
+        c.shaded_ellipse(hx + r * 0.72, hy - r * 0.64, r * 0.17, r * 0.19, rgb("#7fd0ff"), dark=0.5, light=1.6, ew=0.18)
+    elif kind in ("kettle", "nasal", "spike"):    # open-faced helmets of the garrison
+        hm = o.get("helm", IRON)
+        if kind != "kettle":     # mail coif
+            tex_poly(c, [(hx - r * 1.12, hy - r * 0.5), (hx + r * 0.1, hy - r * 0.6), (hx + r * 0.45, hy + r * 1.25),
+                         (hx + r * 0.65, hy + r * 1.95), (hx - r * 1.25, hy + r * 1.9)], "mail", rgb("#8b9299"), dark=0.42, light=1.2)
+        face(c, (hx + r * 0.05, hy + r * 0.05), S, r * 0.96, sk, beard=o.get("beard"), ear=kind == "kettle")
+        if kind == "kettle":
+            c.shaded_poly([(hx - r * 0.95, hy - r * 0.45), (hx - r * 0.75, hy - r * 1.15), (hx + r * 0.05, hy - r * 1.52),
+                           (hx + r * 0.80, hy - r * 1.12), (hx + r * 1.0, hy - r * 0.45)], hm, dark=0.38, light=1.5)
+            c.shaded_ellipse(hx + r * 0.04, hy - r * 0.46, r * 1.62, r * 0.36, hm, dark=0.42, light=1.5, ew=0.35)
+            c.line([(hx - r * 0.9, hy - r * 0.68), (hx + r * 0.96, hy - r * 0.68)], shade(hm, 0.6), 0.13 * r)
+        elif kind == "nasal":
+            c.shaded_poly([(hx - r * 1.08, hy - r * 0.20), (hx - r * 0.92, hy - r * 0.95), (hx - r * 0.25, hy - r * 1.62),
+                           (hx + r * 0.05, hy - r * 1.90), (hx + r * 0.45, hy - r * 1.52), (hx + r * 0.98, hy - r * 0.85),
+                           (hx + r * 1.05, hy - r * 0.32)], hm, dark=0.36, light=1.55)
+            c.line([(hx - r * 1.05, hy - r * 0.28), (hx + r * 1.04, hy - r * 0.40)], BRASS, 0.20 * r)
+            c.line([(hx + r * 0.92, hy - r * 0.42), (hx + r * 1.06, hy + r * 0.30)], shade(hm, 0.8), 0.20 * r)
+        else:
+            c.shaded_poly([(hx - r * 1.08, hy - r * 0.18), (hx - r * 0.90, hy - r * 0.92), (hx - r * 0.18, hy - r * 1.55),
+                           (hx + r * 0.05, hy - r * 2.75), (hx + r * 0.26, hy - r * 1.55), (hx + r * 0.94, hy - r * 0.88),
+                           (hx + r * 1.05, hy - r * 0.30)], hm, dark=0.36, light=1.6)
+            c.shaded_poly([(hx - r * 1.12, hy - r * 0.12), (hx + r * 1.10, hy - r * 0.28), (hx + r * 1.04, hy - r * 0.62),
+                           (hx - r * 1.04, hy - r * 0.50)], rgb("#7c2019"), dark=0.5, light=1.3, ew=0.22)
+            c.line([(hx - r * 1.05, hy - r * 0.52), (hx + r * 1.04, hy - r * 0.64)], BRASS, 0.13 * r)
+    elif kind == "knight":     # visored helm; the commander keeps his raised, with a red plume
+        hm = o.get("helm", rgb("#cfd6dc"))
+        if o.get("plume"):
+            c.shaded_poly([(hx + r * 0.35, hy - r * 1.35), (hx - r * 0.35, hy - r * 2.05), (hx - r * 1.45, hy - r * 2.10),
+                           (hx - r * 2.35, hy - r * 1.25), (hx - r * 2.55, hy + r * 0.35), (hx - r * 1.95, hy - r * 0.35),
+                           (hx - r * 1.25, hy - r * 0.95), (hx - r * 0.3, hy - r * 1.15)], o["plume"], dark=0.42, light=1.35, ew=0.3)
+            for k in range(3):
+                c.line([(hx - r * (0.2 + k * 0.4), hy - r * (1.65 - k * 0.05)), (hx - r * (1.5 + k * 0.35), hy - r * (1.35 - k * 0.5))],
+                       rgba(shade(o["plume"], 0.55), 150), 0.09 * r)
+        tex_poly(c, [(hx - r * 1.0, hy + r * 0.2), (hx + r * 0.6, hy + r * 0.4), (hx + r * 0.75, hy + r * 1.75),
+                     (hx - r * 1.15, hy + r * 1.75)], "mail", rgb("#8b9299"), dark=0.42)
+        if o.get("open"):
+            face(c, (hx + r * 0.10, hy + r * 0.05), S, r * 0.95, sk, beard=o.get("beard"), ear=False)
+            c.shaded_poly([(hx - r * 1.08, hy + r * 0.95), (hx - r * 1.12, hy - r * 0.45), (hx - r * 0.72, hy - r * 1.15),
+                           (hx + r * 0.10, hy - r * 1.42), (hx + r * 0.80, hy - r * 1.10), (hx + r * 1.06, hy - r * 0.52),
+                           (hx + r * 0.20, hy - r * 0.50), (hx - r * 0.12, hy - r * 0.05), (hx - r * 0.08, hy + r * 0.85)],
+                          hm, dark=0.36, light=1.55)
+            c.shaded_poly([(hx + r * 0.02, hy - r * 0.62), (hx + r * 1.12, hy - r * 0.55), (hx + r * 1.38, hy - r * 1.02),
+                           (hx + r * 0.72, hy - r * 1.48), (hx - r * 0.05, hy - r * 1.22)], shade(hm, 1.08), dark=0.42, light=1.5, ew=0.3)
+            c.line([(hx + r * 0.25, hy - r * 0.88), (hx + r * 1.12, hy - r * 0.86)], shade(hm, 0.45), 0.10 * r)
+            c.line([(hx - r * 1.08, hy + r * 0.90), (hx - r * 0.10, hy + r * 0.80)], rgb("#e0b54e"), 0.16 * r)
+            c.shaded_ellipse(hx - r * 0.18, hy - r * 0.62, r * 0.18, r * 0.18, rgb("#e0b54e"), dark=0.5, light=1.5, ew=0.18)
+        else:
+            c.shaded_poly([(hx - r * 1.02, hy + r * 0.95), (hx - r * 1.10, hy - r * 0.45), (hx - r * 0.70, hy - r * 1.18),
+                           (hx + r * 0.10, hy - r * 1.45), (hx + r * 0.78, hy - r * 1.12), (hx + r * 1.02, hy - r * 0.45),
+                           (hx + r * 0.72, hy + r * 1.05)], hm, dark=0.36, light=1.55)
+            c.shaded_poly([(hx - r * 0.02, hy - r * 0.52), (hx + r * 0.98, hy - r * 0.55), (hx + r * 1.42, hy + r * 0.02),
+                           (hx + r * 1.02, hy + r * 0.82), (hx + r * 0.10, hy + r * 0.72)], shade(hm, 1.06), dark=0.4, light=1.5, ew=0.3)
+            c.poly([(hx + r * 0.28, hy - r * 0.24), (hx + r * 1.16, hy - r * 0.26), (hx + r * 1.20, hy - r * 0.08), (hx + r * 0.28, hy - r * 0.06)],
+                   rgb("#100d10"))
+            for k in range(3):
+                c.ellipse(hx + r * (0.62 + k * 0.20), hy + r * (0.36 - k * 0.02), r * 0.055, r * 0.055, rgb("#1a1618"))
+            c.shaded_ellipse(hx - r * 0.08, hy - r * 0.28, r * 0.17, r * 0.17, o.get("rivet", rgb("#e0b54e")), dark=0.5, light=1.5, ew=0.18)
+        if o.get("horns"):
+            for sx in (-1, 1):
+                b = (hx + sx * r * 0.62 - r * 0.05, hy - r * 1.02)
+                c.shaded_poly([(b[0] - r * 0.25, b[1] + r * 0.2), (b[0] + sx * r * 0.75, b[1] - r * 0.10), (b[0] + sx * r * 1.35, b[1] - r * 1.55),
+                               (b[0] + sx * r * 0.62, b[1] - r * 0.62), (b[0] + r * 0.1 * sx, b[1] - r * 0.30)],
+                              rgb("#d6c9a4") if sx > 0 else shade(rgb("#d6c9a4"), 0.72), dark=0.42, light=1.3, ew=0.28)
+    elif kind in ("cap", "hair", "scarf", "bald"):       # townsfolk
+        hc_ = o.get("hat", rgb("#3b2a1c"))
+        if kind == "scarf":
+            c.shaded_poly([(hx - r * 1.05, hy - r * 0.55), (hx + r * 0.1, hy - r * 0.4), (hx + r * 0.35, hy + r * 1.35),
+                           (hx - r * 0.35, hy + r * 1.75), (hx - r * 1.35, hy + r * 1.35)], shade(hc_, 0.8), dark=0.45, light=1.2)
+        face(c, hc, S, r, sk, beard=o.get("beard"), stern=False, ear=kind != "scarf")
+        if kind == "cap":
+            c.shaded_poly([(hx - r * 1.05, hy - r * 0.30), (hx - r * 1.05, hy - r * 0.95), (hx - r * 0.30, hy - r * 1.42),
+                           (hx + r * 0.65, hy - r * 1.18), (hx + r * 0.92, hy - r * 0.62), (hx + r * 1.32, hy - r * 0.46),
+                           (hx + r * 1.0, hy - r * 0.36)], hc_, dark=0.42, light=1.3)
+        elif kind == "hair":
+            c.shaded_poly([(hx - r * 0.75, hy + r * 0.45), (hx - r * 1.08, hy - r * 0.25), (hx - r * 0.80, hy - r * 1.05),
+                           (hx - r * 0.05, hy - r * 1.32), (hx + r * 0.72, hy - r * 1.05), (hx + r * 0.90, hy - r * 0.48),
+                           (hx + r * 0.20, hy - r * 0.62), (hx - r * 0.42, hy - r * 0.35)], hc_, dark=0.42, light=1.4)
+        elif kind == "scarf":
+            c.shaded_poly([(hx - r * 0.35, hy + r * 1.05), (hx - r * 0.42, hy + r * 0.1), (hx - r * 0.12, hy - r * 0.45),
+                           (hx + r * 0.86, hy - r * 0.50), (hx + r * 0.62, hy - r * 1.05), (hx - r * 0.15, hy - r * 1.28),
+                           (hx - r * 0.95, hy - r * 0.85), (hx - r * 1.15, hy + r * 0.2), (hx - r * 0.95, hy + r * 1.15)],
+                          hc_, dark=0.42, light=1.3)
+    elif kind == "hermit":     # frayed cowl, long grey beard, bright eyes in the shade
+        col = o.get("hood", rgb("#574c3d"))
+        c.shaded_poly([(hx - r * 1.3, hy + r * 1.4), (hx - r * 1.4, hy - r * 0.3), (hx - r * 0.6, hy - r * 1.4),
+                       (hx + r * 0.6, hy - r * 1.3), (hx + r * 0.6, hy + r * 1.4)], shade(col, 0.55), dark=0.45)
+        face(c, (hx + r * 0.10, hy + r * 0.05), S, r * 0.92, shade(sk, 0.86), beard=rgb("#c9c4b8"), brow=rgb("#d8d4c8"), ear=False)
+        c.shaded_poly([(hx + r * 0.02, hy + r * 0.75), (hx + r * 0.95, hy + r * 0.62), (hx + r * 0.80, hy + r * 1.9),
+                       (hx + r * 0.35, hy + r * 2.7), (hx - r * 0.05, hy + r * 1.7)], rgb("#c9c4b8"), dark=0.5, ew=0.25)
+        c.shaded_poly([(hx - r * 0.25, hy + r * 1.55), (hx - r * 0.35, hy + r * 0.2), (hx - r * 0.05, hy - r * 0.55),
+                       (hx + r * 1.05, hy - r * 0.55), (hx + r * 0.75, hy - r * 1.25), (hx - r * 0.3, hy - r * 1.62),
+                       (hx - r * 1.25, hy - r * 0.8), (hx - r * 1.45, hy + r * 0.4), (hx - r * 1.35, hy + r * 1.6)], col, dark=0.42, light=1.25)
     elif kind == "hag":
         c.shaded_poly([(hx - r * 0.9, hy + r * 0.6), (hx - r * 0.8, hy - r * 0.8), (hx + r * 0.4, hy - r * 1.1),
                        (hx + r * 1.1, hy - r * 0.4), (hx + r * 1.7, hy + r * 0.5), (hx + r * 0.9, hy + r * 0.8),
@@ -310,58 +489,23 @@ def head(c, kind, hc, S, r, o):
 # ---------------------------------------------------------------- generic humanoid
 def _arm_angles(P, kind):
     """(upper, fore, weapon) angles for the weapon arm by frame."""
-    if kind in ("axe", "sabre", "club"):
-        if P["atk"] == 0:
-            return 2.7, 2.95, -0.6
-        if P["atk"] == 1:
-            return 1.35, 1.5, 2.0
-        if P["hurt"]:
-            return 2.3, 2.7, -0.3
-        return 0.35 + P["arms"] * 0.8, 0.9 + P["arms"] * 0.6, 1.0
-    if kind in ("pike", "spear"):
-        if P["atk"] == 0:
-            return 2.1, 1.6, 1.5
-        if P["atk"] == 1:
-            return 1.55, 1.55, 1.55
-        if P["hurt"]:
-            return 1.9, 2.3, 0.6
-        return 0.7 - P["arms"] * 0.2, 1.7, 0.35
+    A = P["arms"]
+    if kind in ("axe", "sabre", "club", "sword", "longsword", "saber"):
+        return key(P, (2.75, 3.3, -0.75), (1.35, 1.5, 1.95), (2.3, 2.7, -0.3), (0.25 + A * 0.8, 1.15 + A * 0.5, 0.75 + A * 0.25),
+                   (0.75, 1.1, 2.55))
+    if kind in ("pike", "spear", "pitchfork"):
+        return key(P, (-0.5, 1.75, 1.5), (1.5, 1.55, 1.57), (1.9, 2.3, 0.6), (0.35 - A * 0.25, 1.7, 0.22 + A * 0.05),
+                   (0.9, 1.7, 1.52))
     if kind == "greataxe":
-        if P["atk"] == 0:
-            return 2.9, 3.0, -0.6
-        if P["atk"] == 1:
-            return 1.4, 1.3, 2.25
-        if P["hurt"]:
-            return 2.3, 2.6, -0.3
-        return 0.5 + P["arms"] * 0.3, 1.3, 0.75
+        return key(P, (2.9, 3.2, -0.7), (1.4, 1.3, 2.25), (2.3, 2.6, -0.3), (0.5 + A * 0.3, 1.3, 0.75), (0.9, 1.0, 2.7))
     if kind == "sling":
-        if P["atk"] == 0:
-            return 2.9, 3.1, -0.3
-        if P["atk"] == 1:
-            return 1.6, 1.7, 1.9
-        return 0.3 + P["arms"] * 0.7, 0.7 + P["arms"] * 0.5, 0.2
+        return key(P, (2.9, 3.1, -0.3), (1.6, 1.7, 1.9), (2.2, 2.6, 0.0), (0.3 + A * 0.7, 0.7 + A * 0.5, 0.2))
     if kind == "pick":
-        if P["atk"] == 0:
-            return 2.8, 3.0, -0.2
-        if P["atk"] == 1:
-            return 1.5, 1.4, 2.4
-        if P["hurt"]:
-            return 2.2, 2.6, -0.4
-        return 0.5 + P["arms"] * 0.5, 1.2, 0.55
-    if kind in ("staff", "bonestaff", "lantern", "orbstaff", "sunstaff"):
-        if P["atk"] == 0:
-            return 2.5, 2.6, 0.2
-        if P["atk"] == 1:
-            return 1.8, 1.6, 1.0
-        if P["hurt"]:
-            return 2.1, 2.5, -0.4
-        return 0.6 - P["arms"] * 0.2, 1.6, 0.15
+        return key(P, (2.8, 3.2, -0.3), (1.5, 1.4, 2.4), (2.2, 2.6, -0.4), (0.5 + A * 0.5, 1.2, 0.55), (1.0, 1.1, 2.8))
+    if kind in ("staff", "bonestaff", "lantern", "orbstaff", "sunstaff", "gnarled"):
+        return key(P, (2.5, 2.6, 0.2), (1.8, 1.6, 1.0), (2.1, 2.5, -0.4), (0.6 - A * 0.2, 1.6, 0.12 + A * 0.05))
     # empty hand / claw
-    if P["atk"] == 0:
-        return 2.6, 3.0, 0
-    if P["atk"] == 1:
-        return 1.5, 1.5, 0
-    return 0.3 + P["arms"] * 0.7, 0.8 + P["arms"] * 0.5, 0
+    return key(P, (2.6, 3.0, 0), (1.5, 1.5, 0), (2.2, 2.7, 0), (0.3 + A * 0.7, 0.8 + A * 0.5, 0))
 
 
 def _weapon(c, kind, hand, a, S, P):
@@ -385,8 +529,16 @@ def _weapon(c, kind, hand, a, S, P):
         w_lantern_staff(c, hand, a, S)
     elif kind == "dagger":
         w_dagger(c, hand, a, S, curved=True)
-    elif kind == "longsword":
-        w_sabre(c, hand, a, S, L=14.0)
+    elif kind in ("sword", "longsword"):
+        w_sword(c, hand, a, S, L=11.5 if kind == "sword" else 14.5, gold=kind == "longsword")
+    elif kind == "saber":
+        w_sabre(c, hand, a, S, L=12.5)
+    elif kind == "spear":
+        w_spear(c, hand, a, S, back=9.0, front=14.0)
+    elif kind == "pitchfork":
+        w_fork(c, hand, a, S)
+    elif kind == "gnarled":
+        w_gnarled(c, hand, a, S)
     elif kind in ("orbstaff", "sunstaff"):
         w_hero_staff(c, hand, a, S, kind, charged=P["atk"] >= 0)
 
@@ -414,13 +566,17 @@ def hum(frame, o):
     elif bk:
         ua, fa, wa = _arm_angles(P, bk)
         if bk == "axe" and P["atk"] >= 0:   # dual wielders alternate
-            ua, fa, wa = (1.4, 1.6, 1.9) if P["atk"] == 0 else (2.6, 2.9, -0.5)
+            ua, fa, wa = [(1.2, 1.5, 1.6), (2.7, 3.2, -0.6), (1.4, 1.5, 2.0)][P["atk"]]
+    elif o.get("shield"):   # shield arm: held up in front, braced when striking
+        ua, fa, wa = key(P, (0.9, 1.75, 0), (0.75, 1.7, 0), (1.2, 2.1, 0), (0.75 - P["arms"] * 0.15, 1.7, 0))
     else:
-        ua, fa, wa = (2.2, 2.7, 0) if P["hurt"] else (0.3 - P["arms"] * 0.8, 0.8 - P["arms"] * 0.6, 0)
+        ua, fa, wa = key(P, (0.9, 1.6, 0), (-0.5, 0.2, 0), (2.2, 2.7, 0), (0.15 - P["arms"] * 0.9, 0.55 - P["arms"] * 0.7, 0))
     _, hand = arm(c, bsh, ua, fa, S, shade(sleeve, 0.7), shade(o.get("fore", sleeve), 0.7), shade(skin, 0.7),
                   w=3.8 * lw, bracer=shade(o["bracer"], 0.7) if o.get("bracer") else None,
                   pauldron=shade(o["pauldron"], 0.7) if o.get("pauldron") else None)
     o["_bhand"] = hand
+    if o.get("shield"):
+        unit_shield(c, o["shield"], (hand[0] + 1.2 * S, hand[1] - 1.0 * S), S)
     if bk:
         _weapon(c, bk, hand, wa, S, P)
     kc = o.get("knee")
@@ -614,14 +770,8 @@ def draw_troll(frame):
     dskin = shade(skin, 0.72)
     moss = rgb("#4f6a2e")
     bsh = (sh[0] - 3.0 * S, sh[1] + 1.5 * S)
-    if P["atk"] == 0:
-        ua, fa = 2.7, 2.9
-    elif P["atk"] == 1:
-        ua, fa = 1.2, 1.0
-    elif P["hurt"]:
-        ua, fa = 2.0, 2.5
-    else:
-        ua, fa = 0.1 - P["arms"] * 0.6, 0.3 - P["arms"] * 0.4
+    ua, fa = key(P, (2.7, 2.9), (1.2, 1.0), (2.0, 2.5),
+                 (0.1 - P["arms"] * 0.6, 0.3 - P["arms"] * 0.4))
     arm(c, bsh, ua, fa, S, dskin, dskin, dskin, L=8.4, w=4.6)
     leg(c, (hip[0] - 2.0 * S, hip[1]), -P["legs"] * 0.7, S, dskin, dskin, dskin, L=6.4, w=5.4, big=True)
     leg(c, (hip[0] + 1.8 * S, hip[1]), P["legs"] * 0.7, S, skin, skin, skin, L=6.4, w=5.4, big=True)
@@ -651,14 +801,8 @@ def draw_troll(frame):
         x = hx - r * 0.9 + k * r * 0.3
         c.line([(x, hy - r * 0.8), (x - r * 0.6, hy + r * 0.8)], rgb("#3a4a2a"), 0.5 * S)
     fsh = (sh[0] + 2.8 * S, sh[1] + 1.5 * S)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.8, 3.0, -0.4
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.5, 1.3, 2.3
-    elif P["hurt"]:
-        ua, fa, wa = 2.2, 2.7, -0.2
-    else:
-        ua, fa, wa = 0.2 + P["arms"] * 0.5, 0.4 + P["arms"] * 0.4, 2.6 + P["arms"] * 0.2
+    ua, fa, wa = key(P, (2.8, 3.0, -0.4), (1.5, 1.3, 2.3), (2.2, 2.7, -0.2),
+                     (0.2 + P["arms"] * 0.5, 0.4 + P["arms"] * 0.4, 2.6 + P["arms"] * 0.2))
     _, hand = arm(c, fsh, ua, fa, S, skin, skin, skin, L=8.4, w=4.8)
     # a torn-up sapling as a club
     dx, dy = _dir(wa)
@@ -688,14 +832,8 @@ def draw_giant(frame):
     chain = rgb("#5d636b")
     bsh = (sh[0] - 3.2 * S, sh[1] + 1.5 * S)
     # back arm carries the boulder overhead on wind-up
-    if P["atk"] == 0:
-        ua, fa = 3.0, 3.1
-    elif P["atk"] == 1:
-        ua, fa = 1.6, 1.4
-    elif P["hurt"]:
-        ua, fa = 2.0, 2.5
-    else:
-        ua, fa = 0.3 - P["arms"] * 0.5, 0.6 - P["arms"] * 0.3
+    ua, fa = key(P, (3.0, 3.1), (1.6, 1.4), (2.0, 2.5),
+                 (0.3 - P["arms"] * 0.5, 0.6 - P["arms"] * 0.3))
     _, bhand = arm(c, bsh, ua, fa, S, dskin, dskin, dskin, L=7.2, w=6.0, bracer=shade(chain, 0.7))
     leg(c, (hip[0] - 2.2 * S, hip[1]), -P["legs"] * 0.6, S, dskin, dskin, shade(hide, 0.7), L=7.0, w=6.4, big=True)
     leg(c, (hip[0] + 1.8 * S, hip[1]), P["legs"] * 0.6, S, skin, skin, hide, L=7.0, w=6.4, big=True)
@@ -726,31 +864,31 @@ def draw_giant(frame):
     head(c, "giant", (hx, hy), S, 3.3 * S, {"skin": skin})
     # boulder: held aloft on wind-up, otherwise slung at the hip in the back hand
     bx, by = (bhand[0], bhand[1] - 3.5 * S) if P["atk"] == 0 else (bhand[0] + 1.0 * S, bhand[1] + 1.5 * S)
-    if P["atk"] != 1:
+    if P["atk"] < 1:
         r_ = random.Random(5)
         rp = [(bx + math.cos(a) * 4.6 * S * r_.uniform(0.85, 1.05), by + math.sin(a) * 4.2 * S * r_.uniform(0.85, 1.05))
               for a in np.linspace(0, 2 * math.pi, 10, endpoint=False)]
-        tex_poly(c, rp, "stone", rgb("#8d887e"), 4, dark=0.4, light=1.3)
+        c.shaded_poly(rp, rgb("#857f74"), dark=0.42, light=1.35, ew=0.5)
+        for k in range(4):      # cracks and chipped facets
+            a = r_.uniform(0, 2 * math.pi)
+            p = (bx + math.cos(a) * 1.2 * S, by + math.sin(a) * 1.2 * S)
+            q = (bx + math.cos(a + 0.4) * 3.4 * S, by + math.sin(a + 0.4) * 3.2 * S)
+            c.line([p, ((p[0] + q[0]) / 2 + 0.5 * S, (p[1] + q[1]) / 2), q], rgba(rgb("#3a352e"), 190), 0.35 * S)
     fsh = (sh[0] + 2.5 * S, sh[1] + 1.5 * S)
-    if P["atk"] == 0:
-        ua, fa = 2.4, 2.7
-    elif P["atk"] == 1:
-        ua, fa = 1.3, 1.0
-    elif P["hurt"]:
-        ua, fa = 2.2, 2.7
-    else:
-        ua, fa = 0.25 + P["arms"] * 0.5, 0.55 + P["arms"] * 0.4
+    ua, fa = key(P, (2.4, 2.7), (1.3, 1.0), (2.2, 2.7),
+                 (0.25 + P["arms"] * 0.5, 0.55 + P["arms"] * 0.4))
     arm(c, fsh, ua, fa, S, skin, skin, skin, L=7.2, w=6.2, bracer=chain)
     return c.result(), anchor
 
 
 def draw_beetle(frame, S=1.0, seed=3, shell=rgb("#2b2a33"), sheen=rgb("#4f6a8a"), horn=True):
     c = Canvas(74, 46, (37, 40), out_scale=2 * UK, ss=4)
+    c.soft = True
     hurt = frame == "h"
-    ph = int(frame[1]) / 4.0 if frame.startswith("w") else (0.1 if frame == "a0" else 0.6)
-    lunge = 3.0 * S if frame == "a1" else (-1.5 * S if frame == "a0" or hurt else 0.0)
+    ph = int(frame[1:]) / 8.0 if frame.startswith("w") else (0.1 if frame == "a0" else 0.6)
+    lunge = 3.0 * S if frame in ("a1", "a2") else (-1.5 * S if frame == "a0" or hurt else 0.0)
     by = -9 * S - (0.6 * S if hurt else 0.0)
-    tilt = 0.12 if hurt else (-0.08 if frame == "a1" else 0.0)
+    tilt = 0.12 if hurt else (-0.08 if frame in ("a1", "a2") else 0.0)
     O = (0, by)
 
     def R(x, y):
@@ -775,7 +913,7 @@ def draw_beetle(frame, S=1.0, seed=3, shell=rgb("#2b2a33"), sheen=rgb("#4f6a8a")
         c.ellipse(p[0], p[1], 1.1 * S, 0.7 * S, rgba(sheen, 120))
     hx, hy = R(14, -3)
     c.shaded_ellipse(hx, hy, 4.2 * S, 3.6 * S, shade(shell, 0.85), dark=0.5, light=1.25, ew=0.4)
-    jaw = 1.5 if frame == "a1" else 0.6
+    jaw = 1.5 if frame in ("a1", "a2") else 0.6
     for sgn in (-1, 1):
         c.line([(hx + 3 * S, hy + sgn * 0.6 * S), (hx + 6.5 * S, hy + sgn * jaw * S), (hx + 7.5 * S, hy - sgn * 0.6 * S)],
                rgb("#6a4a2a"), 0.8 * S)
@@ -791,15 +929,16 @@ def draw_mite(frame):
 
 
 def draw_wyvern(frame):
-    c = Canvas(100, 70, (50, 56), out_scale=2.2 * UK, ss=4)
+    c = Canvas(104, 84, (50, 68), out_scale=2.2 * UK, ss=4)
+    c.soft = True
     scale = rgb("#4a5a3a")
     belly = rgb("#a09a6a")
     membrane = rgb("#6a3a2e")
     hurt = frame == "h"
-    ph = int(frame[1]) / 4.0 if frame.startswith("w") else (0.25 if frame == "a0" else 0.75)
+    ph = int(frame[1:]) / 8.0 if frame.startswith("w") else (0.25 if frame == "a0" else 0.75)
     up = math.cos(ph * 2 * math.pi)
     y = -30
-    tilt = (0.15 if hurt else 0.0) + (0.12 if frame == "a1" else 0.0)
+    tilt = (0.15 if hurt else 0.0) + (0.12 if frame in ("a1", "a2") else 0.0)
     O = (0, y)
 
     def R(x, yy):
@@ -839,7 +978,7 @@ def draw_wyvern(frame):
             c.line([foot, (foot[0] + 1.5 + t * 0.6, foot[1] + 1.8)], rgb("#d8cdb0"), 0.5)
     # head: long jaw, horns
     hx, hy = R(19, -12)
-    jaw = 2.4 if frame == "a1" or hurt else 0.6
+    jaw = 2.4 if frame in ("a1", "a2") or hurt else 0.6
     c.shaded_poly([(hx - 3, hy - 2), (hx + 2, hy - 3.5), (hx + 9, hy - 1.5), (hx + 10, hy + 0.5), (hx + 4, hy + 1.5),
                    (hx - 2, hy + 2.5)], scale, dark=0.45, light=1.35)
     c.shaded_poly([(hx, hy + 1.6), (hx + 8, hy + 0.8), (hx + 7, hy + 1.8 + jaw), (hx, hy + 3 + jaw)], shade(scale, 0.8),
@@ -851,15 +990,15 @@ def draw_wyvern(frame):
                       rgb("#d8cdb0") if sgn else shade(rgb("#d8cdb0"), 0.75), dark=0.5, ew=0.25)
     eyes(c, (hx + 2.5, hy - 1.8), 1.0, 1.2, col=(255, 200, 70), glow_a=190)
     wing(True)
-    return c.result(), (50 * 2.2 * UK, 56 * 2.2 * UK)
+    return c.result(), (50 * 2.2 * UK, 68 * 2.2 * UK)
 
 
 def draw_ram(frame):
     S = 1.4
-    c = Canvas(84, 56, (42, 50), out_scale=2 * UK, ss=4)
+    c = Canvas(104, 60, (42, 54), out_scale=2 * UK, ss=4)
     hurt = frame == "h"
-    ph = int(frame[1]) / 4.0 if frame.startswith("w") else 0.0
-    sway = math.sin(ph * 2 * math.pi) * 1.2 + (-2.0 if frame == "a0" else (3.0 if frame == "a1" else 0.0))
+    ph = int(frame[1:]) / 8.0 if frame.startswith("w") else 0.0
+    sway = math.sin(ph * 2 * math.pi) * 1.2 + (-2.0 if frame == "a0" else (3.0 if frame in ("a1", "a2") else 0.0))
     rock = (0.04 if hurt else 0.0) + math.sin(ph * 4 * math.pi) * 0.01
     O = (0, -12)
 
@@ -905,7 +1044,7 @@ def draw_ram(frame):
     sp = R(-2, -15)
     c.shaded_ellipse(sp[0], sp[1], 3.4 * S, 3.4 * S, rgb("#7a2a20"), dark=0.45, light=1.4, ew=0.4)
     c.ellipse(sp[0], sp[1], 1.0 * S, 1.0 * S, IRON)
-    return c.result(), (42 * 2 * UK, 50 * 2 * UK)
+    return c.result(), (42 * 2 * UK, 54 * 2 * UK)
 
 
 def draw_mound(frame):
@@ -920,7 +1059,7 @@ def draw_mound(frame):
     return c.result(outline=0.6), (20 * 2 * UK, 18 * 2 * UK)
 
 
-FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1", "h"]
+FRAMES = ["w%d" % k for k in range(8)] + ["i0", "a0", "a1", "a2", "h"]
 CREATURES = {"troll": draw_troll, "giant": draw_giant, "beetle": draw_beetle, "mite": draw_mite,
              "wyvern": draw_wyvern, "ram": draw_ram}
 NAMES = list(SPECS) + list(CREATURES)
@@ -932,15 +1071,18 @@ def draw(name, frame):
     return hum(frame, SPECS[name])
 
 
-def all_enemies():
+def _job(a):
+    return draw(*a)
+
+
+def all_enemies(pmap=map):
     out = {}
+    jobs = [(n, f) for n in NAMES for f in FRAMES]
+    for (n, f), r in zip(jobs, pmap(_job, jobs)):
+        out["%s_%s" % (n, f)] = r
     for n in NAMES:
-        for f in FRAMES:
-            out["%s_%s" % (n, f)] = draw(n, f)
-        if n in ("beetle", "mite", "wyvern", "ram"):
-            out["%s_dead" % n] = flat_dead(out["%s_w0" % n][0])
-        else:
-            out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
+        flat = n in ("beetle", "mite", "wyvern", "ram")
+        out["%s_dead" % n] = flat_dead(out["%s_i0" % n][0]) if flat else dead_frame(*out["%s_i0" % n])
     for k in range(2):
         out["mound_%d" % k] = draw_mound("m%d" % k)
     return out

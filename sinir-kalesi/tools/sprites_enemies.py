@@ -30,23 +30,82 @@ EYE_GLOW = (255, 196, 90)
 
 
 # ---------------------------------------------------------------- pose
+WALK_N = 8          # frames in a walk cycle
+STEP = 7.6          # a foot travels from +STEP to -STEP (x S) while it is planted
+DUTY = 0.58         # share of the cycle a foot stays on the ground
+
+
+def _foot(ph):
+    """(x, lift, pitch) of one foot at phase ph: planted and sliding back under
+    the body, then peeled off the toe, swung through with a bent knee and set
+    down on the heel."""
+    ph %= 1.0
+    if ph < DUTY:
+        u = ph / DUTY
+        pitch = -0.35 * max(0.0, 1 - u * 6) + 0.55 * max(0.0, (u - 0.72) / 0.28)
+        return (STEP * (1 - 2 * u), 1.1 * max(0.0, (u - 0.72) / 0.28), pitch)
+    u = (ph - DUTY) / (1 - DUTY)
+    e = u * u * (3 - 2 * u)
+    return (-STEP + 2 * STEP * e, 1.1 * (1 - u) + 4.4 * math.sin(math.pi * u) ** 1.2, 0.75 * (1 - u) ** 1.5 - 0.35 * u ** 3)
+
+
+class Gait:
+    """Both feet of a pose. -g gives the other leg, g * k scales the stride,
+    float(g) is the old swing value (-1..1) used to sway cloth."""
+
+    def __init__(self, near, far, k=1.0):
+        self.near, self.far, self.k = near, far, k
+
+    def __neg__(self):
+        return Gait(self.far, self.near, self.k)
+
+    def __mul__(self, k):
+        return Gait(self.near, self.far, self.k * k)
+
+    def __float__(self):
+        return self.near[0] / STEP * 0.6
+
+
 def pose(frame):
-    """Returns a dict of pose parameters for a frame name."""
-    p = dict(legs=0.0, arms=0.0, bob=0.0, lean=0.08, atk=-1, hurt=False, stride=1.0)
+    """Returns a dict of pose parameters for a frame name.
+
+    w0..w7 walk, i0 stand ready, a0 wind-up, a1 blow lands, a2 follow-through,
+    h flinch. Attack poses blend: k = atk key pose, see key()."""
+    p = dict(arms=0.0, bob=0.0, lean=0.06, atk=-1, hurt=False, ph=0.0, idle=False, rec=0.0, sway=0.0)
     if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
-        s = math.sin(ph * 2 * math.pi)
-        p["legs"] = s * 0.62
+        ph = int(frame[1:]) / float(WALK_N)
+        p["legs"] = Gait(_foot(ph), _foot(ph + 0.5))
+        s = math.cos(ph * 2 * math.pi)
         p["arms"] = -s * 0.5
-        p["bob"] = (1.0 - abs(s)) * 1.1  # body highest when the legs pass
+        p["bob"] = -1.0 - 0.95 * math.cos(ph * 4 * math.pi)   # lowest at heel strike, highest as the legs pass
+        p["lean"] = 0.09 + 0.02 * math.cos(ph * 4 * math.pi)
         p["ph"] = ph
+        p["sway"] = math.sin(ph * 2 * math.pi - 0.8)
+    elif frame == "i0":
+        p.update(legs=Gait((3.4, 0, 0), (-3.4, 0, 0)), bob=-0.5, lean=0.04, idle=True, arms=0.08)
     elif frame == "a0":
-        p.update(legs=-0.25, lean=-0.06, atk=0, bob=0.3)
+        p.update(legs=Gait((3.0, 0, -0.1), (-5.5, 0, 0)), lean=-0.10, atk=0, bob=-0.7, sway=-0.6)
     elif frame == "a1":
-        p.update(legs=0.45, lean=0.26, atk=1, bob=-0.4)
+        p.update(legs=Gait((9.0, 0, 0), (-7.5, 0.9, 0.4)), lean=0.26, atk=1, bob=-2.4, sway=1.0)
+    elif frame == "a2":
+        p.update(legs=Gait((8.0, 0, 0), (-6.5, 0.4, 0.2)), lean=0.20, atk=2, bob=-1.9, sway=0.5)
     elif frame == "h":
-        p.update(legs=-0.2, lean=-0.3, hurt=True, bob=0.2)
+        p.update(legs=Gait((4.0, 0, -0.3), (-5.0, 0, 0)), lean=-0.24, hurt=True, bob=-0.9, sway=-0.8)
+    else:
+        p["legs"] = Gait((3.0, 0, 0), (-3.0, 0, 0))
     return p
+
+
+def key(P, a0, a1, hurt, idle, a2=None):
+    """Picks the joint angles for the pose; the follow-through is the blow
+    carried a little further, already on its way back to the guard."""
+    if P["atk"] == 0:
+        return a0
+    if P["atk"] == 1:
+        return a1
+    if P["atk"] == 2:
+        return a2 if a2 is not None else tuple(x + (x - y) * 0.12 + (z - x) * 0.22 for x, y, z in zip(a1, a0, idle))
+    return hurt if P["hurt"] else idle
 
 
 def rot(pt, about, ang):
@@ -127,25 +186,38 @@ def mass(c, shapes, base, dark=0.45, light=1.25, fur=0.0, fur_dir=(-1.0, 0.25), 
 
 
 # ---------------------------------------------------------------- body parts
-def boot(c, foot, S, col, cuff=None, big=False):
+def boot(c, foot, S, col, cuff=None, big=False, pitch=0.0):
     fx, fy = foot
     k = 1.35 if big else 1.0
-    c.shaded_poly([(fx - 2.0 * S * k, fy - 3.0 * S), (fx + 1.2 * S * k, fy - 3.2 * S), (fx + 3.6 * S * k, fy - 1.3 * S),
-                   (fx + 3.8 * S * k, fy + 0.3), (fx - 2.2 * S * k, fy + 0.3)], col, dark=0.5, light=1.25)
+
+    def T(x, y):      # rotate about the ankle
+        return rot((fx + x * S * k, fy + y * S), (fx, fy - 2.0 * S), pitch)
+    c.shaded_poly([T(-1.9, -3.4), T(1.3, -3.6), T(2.0, -2.0), T(3.9, -1.2), T(4.1, 0.1), T(-2.0, 0.1), T(-2.2, -1.2)],
+                  col, dark=0.5, light=1.3)
+    c.line([T(-1.9, 0.0), T(4.0, 0.0)], shade(col, 0.45), 0.55 * S)
     if cuff:
-        c.shaded_poly([(fx - 2.4 * S * k, fy - 4.6 * S), (fx + 1.6 * S * k, fy - 4.8 * S), (fx + 1.5 * S * k, fy - 2.9 * S),
-                       (fx - 2.3 * S * k, fy - 2.8 * S)], cuff, dark=0.5, ew=0.3)
+        c.shaded_poly([T(-2.3, -5.0), T(1.8, -5.2), T(1.7, -3.2), T(-2.2, -3.1)], cuff, dark=0.5, ew=0.3)
 
 
-def leg(c, hip, ang, S, thigh_col, shin_col, boot_col, cuff=None, L=7.4, w=4.3, big=False, knee_cap=None):
-    knee = at(hip, ang, L * S)
-    bend = max(0.0, -ang) * 0.85 + 0.1
-    foot = at(knee, ang - bend, L * S)
-    limb(c, hip, knee, w * S, thigh_col, dark=0.55)
-    limb(c, knee, foot, w * 0.82 * S, shin_col, dark=0.55)
+def leg(c, hip, gait, S, thigh_col, shin_col, boot_col, cuff=None, L=7.4, w=4.3, big=False, knee_cap=None):
+    """Two-bone leg solved from the foot: planted feet stay put, knees bend forward."""
+    x, lift, pitch = gait.near
+    L = max(L, 7.4) * S
+    ankle = (hip[0] + x * gait.k * S, -2.2 * S - lift * min(1.0, gait.k + 0.15) * S)
+    dx, dy = ankle[0] - hip[0], ankle[1] - hip[1]
+    d = math.hypot(dx, dy)
+    m = 2 * L * 0.985
+    if d > m:             # out of reach: the heel lifts instead of the leg stretching
+        ankle = (hip[0] + dx * m / d, hip[1] + dy * m / d)
+        dx, dy, d = dx * m / d, dy * m / d, m
+    h = math.sqrt(max(0.0, L * L - d * d / 4))
+    knee = (hip[0] + dx / 2 + dy / d * h, hip[1] + dy / 2 - dx / d * h)
+    limb(c, hip, knee, w * 1.08 * S, thigh_col, dark=0.55)
+    limb(c, knee, ankle, w * 0.84 * S, shin_col, dark=0.55)
     if knee_cap:
-        c.shaded_ellipse(knee[0] + 0.5 * S, knee[1], 1.9 * S, 1.6 * S, knee_cap, dark=0.4, light=1.4, ew=0.3)
-    boot(c, (foot[0], foot[1]), S, boot_col, cuff, big)
+        c.shaded_ellipse(knee[0] + 0.5 * S, knee[1], 1.9 * S, 1.7 * S, knee_cap, dark=0.4, light=1.4, ew=0.3)
+    foot = (ankle[0], ankle[1] + 2.2 * S)
+    boot(c, foot, S, boot_col, cuff, big, pitch * gait.k)
     return knee, foot
 
 
@@ -159,9 +231,12 @@ def arm(c, sh, ua, fa, S, upper_col, fore_col, hand_col, L=6.2, w=3.8, pauldron=
         limb(c, at(mid, fa + math.pi, 1.6 * S), at(mid, fa, 1.6 * S), w * 0.98 * S, bracer, dark=0.5)
     c.shaded_ellipse(hand[0], hand[1], 1.5 * S, 1.5 * S, hand_col, dark=0.55, ew=0.3)
     if pauldron:
-        c.shaded_poly([(sh[0] - 3.0 * S, sh[1] + 1.0 * S), (sh[0] - 2.6 * S, sh[1] - 2.2 * S), (sh[0] + 0.5 * S, sh[1] - 3.2 * S),
-                       (sh[0] + 3.2 * S, sh[1] - 1.6 * S), (sh[0] + 3.3 * S, sh[1] + 1.6 * S), (sh[0], sh[1] + 2.8 * S)],
-                      pauldron, dark=0.4, light=1.4)
+        # two lames that follow the upper arm
+        for k, w_ in ((1.0, 2.7), (0.0, 3.2)):
+            p = at((sh[0] - 0.7 * S, sh[1] + 0.9 * S), ua * 0.5, k * 2.0 * S)
+            c.shaded_poly([(p[0] - w_ * S, p[1] + 1.0 * S), (p[0] - w_ * 0.85 * S, p[1] - 1.2 * S), (p[0], p[1] - 2.1 * S),
+                           (p[0] + w_ * 0.9 * S, p[1] - 1.1 * S), (p[0] + w_ * S, p[1] + 1.1 * S), (p[0], p[1] + 1.9 * S)],
+                          pauldron if k == 0 else shade(pauldron, 0.85), dark=0.42, light=1.45, ew=0.35)
     return elbow, hand
 
 
@@ -199,9 +274,37 @@ def eyes(c, hc, S, r, col=EYE_GLOW, glow_a=150, two=False, dy=0.0):
         c.ellipse(ex - 1.6 * S, ey, 0.6 * S, 0.45 * S, mix(col, (255, 255, 255), 0.3))
 
 
+def face(c, hc, S, r, skin, beard=None, brow=None, stern=True, eye=(40, 28, 24), ear=True, lip=None):
+    """A side-on human head on a neck: brow, nose, jaw, a real eye and an ear.
+    Helmets, hoods and hair are drawn over it."""
+    hx, hy = hc
+    brow = brow or shade(skin, 0.34)
+    c.shaded_poly([(hx - r * 0.72, hy + r * 0.35), (hx + r * 0.42, hy + r * 0.55), (hx + r * 0.5, hy + r * 1.75),
+                   (hx - r * 0.95, hy + r * 1.75)], shade(skin, 0.74), dark=0.5, ew=0.25)
+    c.shaded_poly([(hx - r * 0.95, hy - r * 0.35), (hx - r * 0.55, hy - r * 0.98), (hx + r * 0.25, hy - r * 1.05),
+                   (hx + r * 0.80, hy - r * 0.62), (hx + r * 0.86, hy - r * 0.18), (hx + r * 1.13, hy + r * 0.26),
+                   (hx + r * 0.86, hy + r * 0.38), (hx + r * 0.88, hy + r * 0.72), (hx + r * 0.62, hy + r * 1.02),
+                   (hx + r * 0.05, hy + r * 0.96), (hx - r * 0.55, hy + r * 0.42), (hx - r * 0.92, hy + r * 0.15)],
+                  skin, dark=0.74, light=1.42, ew=0.35)
+    # eye socket, eye, brow
+    c.ellipse(hx + r * 0.52, hy - r * 0.10, r * 0.30, r * 0.19, rgba(shade(skin, 0.5), 130))
+    c.ellipse(hx + r * 0.56, hy - r * 0.07, r * 0.17, r * 0.10, rgb("#efe6d6"))
+    c.ellipse(hx + r * 0.62, hy - r * 0.07, r * 0.085, r * 0.105, eye)
+    c.line([(hx + r * 0.26, hy - r * (0.30 if stern else 0.36)), (hx + r * 0.84, hy - r * (0.20 if stern else 0.32))], brow, 0.15 * r)
+    c.line([(hx + r * 0.52, hy + r * 0.66), (hx + r * 0.86, hy + r * 0.62)], lip or shade(skin, 0.42), 0.11 * r)
+    c.ellipse(hx + r * 0.32, hy + r * 0.38, r * 0.24, r * 0.17, rgba((200, 90, 70), 46))
+    if ear:
+        c.shaded_ellipse(hx - r * 0.28, hy + r * 0.06, r * 0.19, r * 0.27, shade(skin, 0.92), dark=0.5, ew=0.22)
+    if beard:
+        c.shaded_poly([(hx - r * 0.34, hy + r * 0.12), (hx + r * 0.10, hy + r * 0.46), (hx + r * 0.62, hy + r * 0.44),
+                       (hx + r * 0.94, hy + r * 0.52), (hx + r * 0.92, hy + r * 0.95), (hx + r * 0.52, hy + r * 1.42),
+                       (hx - r * 0.02, hy + r * 1.16), (hx - r * 0.44, hy + r * 0.62)], beard, dark=0.45, light=1.25, ew=0.28)
+        c.line([(hx + r * 0.52, hy + r * 0.68), (hx + r * 0.84, hy + r * 0.66)], shade(beard, 0.4), 0.10 * r)
+
+
 def cape(c, top_l, top_r, hip, S, col, sw, length=13.0, ragged=True, trim=None, seed=3):
     """Cloak hanging from the shoulders, behind the body, swaying with sw."""
-    fl = sw * 2.2 * S
+    fl = sw * 2.6 * S
     bot = hip[1] + length * 0.45 * S
     pts = [top_l, top_r, (hip[0] - 1.0 * S, hip[1] + 2 * S), (hip[0] - 3.5 * S - fl, bot)]
     if ragged:
@@ -346,7 +449,7 @@ def tower_shield(c, center, S, col, emblem, boss_col=IRON):
 # ---------------------------------------------------------------- humanoid rig
 def rig(S, P, hunch=0.0, hip_h=15.0, torso_h=14.0):
     """Joint positions for a pose (body leaning about the hip)."""
-    hip = (0.0, -hip_h * S - P["bob"] * S)
+    hip = (0.0, -(hip_h + 1.4) * S - P["bob"] * S)
     lean = P["lean"] + hunch
     sh = rot((hip[0], hip[1] - torso_h * S), hip, lean)
     neck = rot((hip[0] + 0.6 * S, hip[1] - (torso_h + 2.2) * S), hip, lean)
@@ -354,8 +457,13 @@ def rig(S, P, hunch=0.0, hip_h=15.0, torso_h=14.0):
 
 
 def humanoid_canvas(S, w=62, h=66, ax=0.45, ay=0.86):
+    # roomy on every side (raised axes, levelled pikes); the atlas crops it
+    foot = h * (1.0 - ay) + 4.0
+    w, h = w + 44.0, h + 26.0
+    ax, ay = (w * 0.40) / w, 1.0 - foot / h
     W_, H_ = w * S, h * S
     c = Canvas(W_, H_, (W_ * ax, H_ * ay), out_scale=2 * UK, ss=4)
+    c.soft = True
     return c, (W_ * ax * 2 * UK, H_ * ay * 2 * UK)
 
 
@@ -372,14 +480,8 @@ def draw_bandit(frame):
     trou = rgb("#4b4038")
     # back arm (knife held low, or slashing)
     bsh = rot((sh[0] - 2.5 * S, sh[1] + 1.2 * S), sh, 0)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.5, 2.9, -0.5
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.2, 1.6, 1.7
-    elif P["hurt"]:
-        ua, fa, wa = 2.2, 2.7, -0.8
-    else:
-        ua, fa, wa = 0.3 - P["arms"] * 0.8, 0.8 - P["arms"] * 0.6, 1.2
+    ua, fa, wa = key(P, (2.5, 2.9, -0.5), (1.2, 1.6, 1.7), (2.2, 2.7, -0.8),
+                     (0.3 - P["arms"] * 0.8, 0.8 - P["arms"] * 0.6, 1.2))
     _, hand = arm(c, bsh, ua, fa, S, shade(jerk, 0.7), shade(tunic, 0.7), shade(SKIN, 0.7), bracer=shade(LEATHER, 0.6))
     w_dagger(c, hand, wa, S, curved=True)
     # ragged scarf tail behind
@@ -415,14 +517,8 @@ def draw_bandit(frame):
     eyes(c, (hx, hy - r * 0.2), S, r, col=(240, 215, 160), glow_a=90)
     # front arm
     fsh = rot((sh[0] + 1.8 * S, sh[1] + 1.0 * S), sh, 0)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.0, 2.6, -1.0
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.4, 1.75, 1.9
-    elif P["hurt"]:
-        ua, fa, wa = 2.6, 3.0, -0.3
-    else:
-        ua, fa, wa = 0.35 + P["arms"] * 0.8, 1.0 + P["arms"] * 0.6, 1.3
+    ua, fa, wa = key(P, (2.0, 2.6, -1.0), (1.4, 1.75, 1.9), (2.6, 3.0, -0.3),
+                     (0.35 + P["arms"] * 0.8, 1.0 + P["arms"] * 0.6, 1.3))
     _, hand = arm(c, fsh, ua, fa, S, jerk, tunic, SKIN, bracer=LEATHER)
     w_dagger(c, hand, wa, S)
     return c.result(), anchor
@@ -440,16 +536,12 @@ def draw_shield(frame):
     trou = rgb("#3d342e")
     # spear arm behind the shield
     bsh = (sh[0] - 1.5 * S, sh[1] + 1.0 * S)
+    ua, fa, wa = key(P, (2.3, 2.6, 1.45), (1.7, 1.65, 1.5), (2.0, 2.4, 0.6),
+                     (0.5 - P["arms"] * 0.3, 1.9, 0.25))
     if P["atk"] == 0:
-        ua, fa, wa = 2.3, 2.6, 1.45
         bsh = (bsh[0] - 2.5 * S, bsh[1])
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.7, 1.65, 1.5
+    elif P["atk"] >= 1:
         bsh = (bsh[0] + 2.5 * S, bsh[1])
-    elif P["hurt"]:
-        ua, fa, wa = 2.0, 2.4, 0.6
-    else:
-        ua, fa, wa = 0.5 - P["arms"] * 0.3, 1.9, 0.25
     _, hand = arm(c, bsh, ua, fa, S, shade(mail, 0.7), shade(mail, 0.7), shade(DLEATHER, 0.8))
     w_spear(c, hand, wa, S)
     leg(c, (hip[0] - 1.2 * S, hip[1]), -P["legs"] * 0.8, S, shade(trou, 0.72), shade(DIRON, 0.8), shade(DLEATHER, 0.75),
@@ -467,16 +559,14 @@ def draw_shield(frame):
     r = 3.6 * S
     tex_poly(c, [(hx - r * 1.2, hy - r * 0.2), (hx + r * 0.2, hy - r * 0.3), (hx + r * 0.4, hy + r * 1.4),
                  (hx - r * 1.3, hy + r * 1.5)], "mail", mail, dark=0.45)
-    c.shaded_ellipse(hx + r * 0.1, hy + r * 0.1, r * 0.95, r * 0.95, SKIN, dark=0.55)
-    c.line([(hx + r * 0.3, hy + r * 0.75), (hx + r * 0.95, hy + r * 0.7)], rgb("#3a2a20"), 0.5 * S)
+    face(c, (hx + r * 0.05, hy + r * 0.05), S, r * 0.98, SKIN, beard=rgb("#3a2a20"), ear=False)
     c.shaded_poly([(hx - r * 1.1, hy - r * 0.15), (hx + r * 1.15, hy - r * 0.15), (hx + r * 0.75, hy - r * 1.1),
                    (hx + r * 0.05, hy - r * 2.0), (hx - r * 0.7, hy - r * 1.1)], IRON, dark=0.38, light=1.45)
     c.line([(hx - r * 1.1, hy - r * 0.2), (hx + r * 1.15, hy - r * 0.2)], BRASS, 0.7 * S)
     c.line([(hx + r * 0.85, hy - r * 0.2), (hx + r * 0.85, hy + r * 0.6)], DIRON, 0.9 * S)
-    c.ellipse(hx + r * 0.45, hy + r * 0.05, 0.55 * S, 0.4 * S, rgb("#1e1612"))
     # shield arm: big tower shield carried in front
     fsh = (sh[0] + 1.5 * S, sh[1] + 1.2 * S)
-    sx = 6.5 * S + (2.5 * S if P["atk"] == 1 else 0) + (-1.5 * S if P["hurt"] else 0)
+    sx = 6.5 * S + (2.5 * S if P["atk"] >= 1 else 0) + (-1.5 * S if P["hurt"] else 0)
     arm(c, fsh, 0.9, 1.6, S, mail, mail, DLEATHER, L=4.5)
     tower_shield(c, (fsh[0] + sx, fsh[1] + 7.5 * S), S, rgb("#7a2a20"), rgb("#2a2420"))
     return c.result(), anchor
@@ -502,7 +592,7 @@ def draw_shaman(frame):
     _, hand = arm(c, bsh, ua, fa, S, shade(robe, 0.65), shade(skin, 0.7), shade(skin, 0.7), w=3.2)
     for k in (-0.5, 0.0, 0.5):
         c.line([hand, at(hand, fa + k, 2.0 * S)], shade(BONE, 0.7), 0.5 * S)
-    if P["atk"] == 1:
+    if P["atk"] >= 1:
         glow(c, hand[0] + 2 * S, hand[1], 5 * S, (120, 230, 110), 200)
     leg(c, (hip[0] - 1.0 * S, hip[1]), -P["legs"] * 0.7, S, shade(robe, 0.6), shade(skin, 0.6), shade(DLEATHER, 0.7),
         w=3.6, cuff=shade(fur, 0.7))
@@ -513,7 +603,7 @@ def draw_shaman(frame):
     skirt = [(hip[0] - 5.2 * S, hip[1] - 2.0 * S), (hip[0] + 5.0 * S, hip[1] - 2.0 * S), (hip[0] + 6.4 * S, hip[1] + 9.0 * S)]
     for k in range(5):
         t = k / 4
-        skirt.append((hip[0] + 6.0 * S - t * 12.5 * S, hip[1] + (9.0 + (1.8 if k % 2 else 0.0)) * S - P["legs"] * 2 * S * (t - 0.5)))
+        skirt.append((hip[0] + 6.0 * S - t * 12.5 * S, hip[1] + (9.0 + (1.8 if k % 2 else 0.0)) * S - float(P["legs"]) * 2 * S * (t - 0.5)))
     tex_poly(c, skirt, "cloth", shade(robe, 0.9), dark=0.42, seed=8)
     belt(c, hip, S, 5.0, col=rgb("#3b2c1e"), buckle=BONE)
     # bone necklace and fur mantle
@@ -542,14 +632,8 @@ def draw_shaman(frame):
     eyes(c, (hx + r * 0.15, hy - r * 0.2), S, r, col=(130, 240, 110), glow_a=200)
     # staff arm in front
     fsh = (sh[0] + 1.6 * S, sh[1] + 1.0 * S)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.3, 2.7, 0.0
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.6, 1.8, 1.0
-    elif P["hurt"]:
-        ua, fa, wa = 2.4, 2.8, -0.4
-    else:
-        ua, fa, wa = 0.6 + sw * 0.3, 1.3, 0.12 + sw * 0.1
+    ua, fa, wa = key(P, (2.3, 2.7, 0.0), (1.6, 1.8, 1.0), (2.4, 2.8, -0.4),
+                     (0.6 + sw * 0.3, 1.3, 0.12 + sw * 0.1))
     _, hand = arm(c, fsh, ua, fa, S, robe, skin, skin, w=3.2, bracer=fur)
     w_staff(c, hand, wa, S)
     return c.result(), anchor
@@ -567,14 +651,8 @@ def draw_ogre(frame):
     hide = rgb("#6b4a2e")
     # back arm (club in two-handed swing uses the front arm; back arm braces)
     bsh = (sh[0] - 3.0 * S, sh[1] + 1.5 * S)
-    if P["atk"] == 0:
-        ua, fa = 2.7, 2.9
-    elif P["atk"] == 1:
-        ua, fa = 1.3, 1.1
-    elif P["hurt"]:
-        ua, fa = 2.0, 2.5
-    else:
-        ua, fa = 0.2 - P["arms"] * 0.6, 0.45 - P["arms"] * 0.4
+    ua, fa = key(P, (2.7, 2.9), (1.3, 1.1), (2.0, 2.5),
+                 (0.2 - P["arms"] * 0.6, 0.45 - P["arms"] * 0.4))
     arm(c, bsh, ua, fa, S, dskin, dskin, dskin, L=7.0, w=5.6, bracer=shade(hide, 0.65))
     leg(c, (hip[0] - 2.2 * S, hip[1]), -P["legs"] * 0.7, S, dskin, dskin, shade(hide, 0.7), L=6.8, w=6.2, big=True)
     leg(c, (hip[0] + 1.8 * S, hip[1]), P["legs"] * 0.7, S, skin, skin, hide, L=6.8, w=6.2, big=True)
@@ -616,14 +694,8 @@ def draw_ogre(frame):
     c.shaded_ellipse(hx - r * 0.75, hy + r * 0.0, r * 0.3, r * 0.42, dskin, edge=False)  # ear
     # front arm with the spiked club
     fsh = (sh[0] + 2.5 * S, sh[1] + 1.5 * S)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.8, 3.0, -0.4
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.5, 1.4, 2.2
-    elif P["hurt"]:
-        ua, fa, wa = 2.2, 2.7, -0.2
-    else:
-        ua, fa, wa = 0.25 + P["arms"] * 0.5, 0.55 + P["arms"] * 0.4, 2.35 + P["arms"] * 0.2
+    ua, fa, wa = key(P, (2.8, 3.0, -0.4), (1.5, 1.4, 2.2), (2.2, 2.7, -0.2),
+                     (0.25 + P["arms"] * 0.5, 0.55 + P["arms"] * 0.4, 2.35 + P["arms"] * 0.2))
     _, hand = arm(c, fsh, ua, fa, S, skin, skin, skin, L=7.0, w=5.8, bracer=hide)
     w_club(c, hand, wa, S)
     return c.result(), anchor
@@ -643,14 +715,8 @@ def draw_warlord(frame):
          trim=BRASS, seed=17)
     # back arm: grips the haft lower down
     bsh = (sh[0] - 3.0 * S, sh[1] + 1.2 * S)
-    if P["atk"] == 0:
-        ua, fa = 2.9, 2.7
-    elif P["atk"] == 1:
-        ua, fa = 1.5, 1.6
-    elif P["hurt"]:
-        ua, fa = 2.1, 2.5
-    else:
-        ua, fa = 0.6 - P["arms"] * 0.3, 1.5
+    ua, fa = key(P, (2.9, 2.7), (1.5, 1.6), (2.1, 2.5),
+                 (0.6 - P["arms"] * 0.3, 1.5))
     arm(c, bsh, ua, fa, S, shade(plate, 0.7), shade(plate, 0.7), shade(plate, 0.6), w=4.4,
         pauldron=shade(plate, 0.7))
     leg(c, (hip[0] - 1.6 * S, hip[1]), -P["legs"] * 0.7, S, shade(plate, 0.7), shade(plate, 0.7), shade(plate, 0.6),
@@ -696,14 +762,8 @@ def draw_warlord(frame):
         c.ellipse(hx + r * 0.75, hy + r * (0.35 + k * 0.2), 0.2 * S, 0.2 * S, rgb("#120d0c"))
     # front arm with greataxe and a spiked pauldron
     fsh = (sh[0] + 2.2 * S, sh[1] + 1.4 * S)
-    if P["atk"] == 0:
-        ua, fa, wa = 2.9, 3.0, -0.6
-    elif P["atk"] == 1:
-        ua, fa, wa = 1.4, 1.3, 2.25
-    elif P["hurt"]:
-        ua, fa, wa = 2.3, 2.6, -0.3
-    else:
-        ua, fa, wa = 0.5 + P["arms"] * 0.3, 1.3, 0.75
+    ua, fa, wa = key(P, (2.9, 3.0, -0.6), (1.4, 1.3, 2.25), (2.3, 2.6, -0.3),
+                     (0.5 + P["arms"] * 0.3, 1.3, 0.75))
     _, hand = arm(c, fsh, ua, fa, S, plate, plate, shade(plate, 0.8), w=4.6, bracer=lplate)
     w_greataxe(c, hand, wa, S)
     ps = (fsh[0] - 0.5 * S, fsh[1] - 0.6 * S)
@@ -720,37 +780,41 @@ def draw_warlord(frame):
 # ---- wolf: dire wolf with a bristling mane and glowing eyes
 def draw_wolf(frame):
     S = 1.0
-    c = Canvas(80, 52, (40, 46), out_scale=2 * UK, ss=4)
+    c = Canvas(92, 58, (44, 52), out_scale=2 * UK, ss=4)
+    c.soft = True
     fur = rgb("#6c6560")
     dark = rgb("#3a3532")
     belly = rgb("#9c9284")
     hurt = frame == "h"
     if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
+        ph = int(frame[1:]) / 8.0
     elif frame == "a0":
         ph = 0.1
     else:
         ph = 0.6
     s = math.sin(ph * 2 * math.pi)
-    gallop = math.cos(ph * 2 * math.pi)
-    lunge = 5.0 if frame == "a1" else (-2.0 if frame == "a0" else (-3.0 if hurt else 0.0))
+    gallop = math.cos(ph * 2 * math.pi) if frame.startswith("w") else 0.0
+    lunge = 5.0 if frame in ("a1", "a2") else (-2.0 if frame == "a0" else (-3.0 if hurt else 0.0))
     crouch = 3.0 if frame == "a0" else 0.0
     by = -18 - abs(gallop) * 1.6 + crouch
-    tilt = (-0.1 if frame == "a1" else 0.0) + (0.14 if hurt else 0.0) + gallop * 0.06
+    tilt = (-0.1 if frame in ("a1", "a2") else 0.0) + (0.14 if hurt else 0.0) + gallop * 0.06
     O = (lunge, by)
 
     def R(x, y):
         return rot((x + lunge, y + by), O, tilt)
 
-    def leg_(hip, sw, front, near):
+    def leg_(hip, a, front, near):
+        # a = phase angle: the paw is on the ground while it travels back, lifted while it swings forward
+        sw = math.sin(a) * 1.15
+        up = max(0.0, math.cos(a)) * 3.4 if frame.startswith("w") else 0.0
         col = fur if near else shade(fur, 0.62)
         if front:
             knee = (hip[0] + sw * 5.0, hip[1] + 8.0)
-            paw = (knee[0] + sw * 2.5 + 1.0, -0.6)
+            paw = (knee[0] + sw * 2.5 + 1.0 - up * 0.7, -0.6 - up)
         else:
-            knee = (hip[0] - 3.5 - sw * 4.0, hip[1] + 6.5)   # hock bends backwards
-            paw = (knee[0] + 2.5 - sw * 2.0, -0.6)
-        if frame == "a1" and front and near:
+            knee = (hip[0] - 3.5 + sw * 4.0, hip[1] + 6.5 - up * 0.4)   # hock bends backwards
+            paw = (knee[0] + 2.5 + sw * 3.0, -0.6 - up)
+        if frame in ("a1", "a2") and front and near:
             knee = (hip[0] + 7, hip[1] + 4)
             paw = (hip[0] + 11, hip[1] + 7)
         c.shaded_ellipse(hip[0], hip[1] + 1.5, 4.4 if not front else 3.6, 5.2, col, edge=False, dark=0.5)
@@ -760,8 +824,9 @@ def draw_wolf(frame):
         for k in range(3):
             c.ellipse(paw[0] + 2.0 + k * 0.7, paw[1] - 0.1, 0.25, 0.25, rgb("#d9d2c2"))
 
-    leg_(R(-11, 0), -math.sin((ph + 0.5) * 2 * math.pi), False, False)
-    leg_(R(9, 1), math.sin((ph + 0.5) * 2 * math.pi), True, False)
+    A = ph * 2 * math.pi   # gallop: hind pair, then fore pair, near leg slightly behind the far one
+    leg_(R(-11, 0), A, False, False)
+    leg_(R(9, 1), A + math.pi * 0.95, True, False)
     # tail: bushy, streaming behind
     tail = [R(-15, -4), R(-21, -5 + s), R(-28, -3 + s * 2.5), R(-31, 1 + s * 3), R(-27, 2 + s * 2), R(-21, 1 + s),
             R(-15, 1)]
@@ -782,7 +847,7 @@ def draw_wolf(frame):
     mass(c, [("poly", mane)], dark, dark=0.5, light=1.35, fur=1.4, fur_dir=(-0.9, -0.5), seed=9)
     # head and neck
     hx, hy = R(16, -10)
-    snarl = frame in ("a0", "a1") or hurt
+    snarl = frame in ("a0", "a1", "a2") or hurt
     c.shaded_poly([(hx - 5, hy + 4), (hx - 4, hy - 3.5), (hx + 1, hy - 4.6), (hx + 5.5, hy - 2.6), (hx + 11, hy - 0.8),
                    (hx + 12, hy + 1.4), (hx + 6.5, hy + 3.4), (hx + 1.5, hy + 5.5)], fur, dark=0.42, light=1.25)
     c.shaded_poly([(hx - 3.0, hy - 3.0), (hx - 1.8, hy - 9.0), (hx + 1.6, hy - 3.8)], dark, dark=0.5, ew=0.35)
@@ -791,7 +856,7 @@ def draw_wolf(frame):
                   edge=False)  # cheek ruff
     c.ellipse(hx + 11.4, hy + 0.2, 1.1, 0.85, rgb("#141110"))
     if snarl:
-        jaw = 3.0 if frame == "a1" else 1.4
+        jaw = 3.0 if frame in ("a1", "a2") else 1.4
         c.shaded_poly([(hx + 3, hy + 2.6), (hx + 11, hy + 1.8), (hx + 10, hy + 2.8 + jaw), (hx + 3, hy + 4.2 + jaw)],
                       rgb("#5a1a16"), edge=False)
         for k in range(4):
@@ -803,24 +868,25 @@ def draw_wolf(frame):
     else:
         c.line([(hx + 4, hy + 2.8), (hx + 11, hy + 1.9)], rgb("#1c1614"), 0.6)
     eyes(c, (hx + 1.8, hy - 1.7), S, 1.6, col=(255, 205, 70), glow_a=180)
-    leg_(R(-10, 1), math.sin(ph * 2 * math.pi), False, True)
-    leg_(R(10, 2), -math.sin(ph * 2 * math.pi), True, True)
-    return c.result(), (40 * 2 * UK, 46 * 2 * UK)
+    leg_(R(-10, 1), A - 0.9, False, True)
+    leg_(R(10, 2), A + math.pi * 0.95 - 0.9, True, True)
+    return c.result(), (44 * 2 * UK, 52 * 2 * UK)
 
 
 # ---- crow: giant carrion raven with ragged wings and red eyes
 def draw_crow(frame):
-    c = Canvas(84, 56, (42, 46), out_scale=2.5 * UK, ss=4)
+    c = Canvas(92, 64, (44, 50), out_scale=2.5 * UK, ss=4)
+    c.soft = True
     black = rgb("#262a36")
     sheen = rgb("#3b4660")
     hurt = frame == "h"
     if frame.startswith("w"):
-        ph = int(frame[1]) / 4.0
+        ph = int(frame[1:]) / 8.0
     else:
-        ph = 0.25 if frame == "a0" else (0.75 if frame == "a1" else 0.5)
+        ph = 0.25 if frame == "a0" else (0.75 if frame in ("a1", "a2") else 0.5)
     up = math.cos(ph * 2 * math.pi)
     y = -24
-    dive = 0.25 if frame == "a1" else (-0.3 if hurt else 0.0)
+    dive = 0.25 if frame in ("a1", "a2") else (-0.3 if hurt else 0.0)
     O = (0, y)
 
     def R(x, yy):
@@ -855,7 +921,7 @@ def draw_crow(frame):
     c.line([R(-6, -2.5), R(6, -3.2)], sheen, 0.7)
     for k in range(3):
         c.shaded_poly([R(6 + k * 1.5, 1), R(7 + k * 1.5, 3.5), R(8 + k * 1.5, 1)], black, edge=False)
-    beak_open = frame == "a1" or hurt
+    beak_open = frame in ("a1", "a2") or hurt
     c.shaded_poly([R(13.5, -4), R(20, -2.2), R(13.5, -1.4)], rgb("#33302c"), dark=0.5, light=1.6, ew=0.3)
     if beak_open:
         c.shaded_poly([R(13.5, -1.2), R(18.5, 0.6), R(13.5, 0.4)], rgb("#2a2724"), ew=0.3)
@@ -865,23 +931,25 @@ def draw_crow(frame):
     for k in (-1, 1):
         f = R(1 + k * 1.5, 4.5)
         c.line([f, (f[0] + 1.5, f[1] + 2.4)], rgb("#5a5246"), 0.7)
-    return c.result(), (42 * 2.5 * UK, 46 * 2.5 * UK)
+    return c.result(), (44 * 2.5 * UK, 50 * 2.5 * UK)
 
 
 ENEMIES = {"bandit": draw_bandit, "shield": draw_shield, "shaman": draw_shaman, "ogre": draw_ogre,
            "warlord": draw_warlord, "wolf": draw_wolf, "crow": draw_crow}
-FRAMES = ["w0", "w1", "w2", "w3", "a0", "a1", "h"]
+FRAMES = ["w%d" % k for k in range(8)] + ["i0", "a0", "a1", "a2", "h"]
 
 
-def all_enemies():
+def _job(a):
+    return ENEMIES[a[0]](a[1])
+
+
+def all_enemies(pmap=map):
     out = {}
-    for n, fn in ENEMIES.items():
-        for f in FRAMES:
-            out["%s_%s" % (n, f)] = fn(f)
-        if n in ("wolf", "crow"):
-            out["%s_dead" % n] = flat_dead(out["%s_w0" % n][0])
-        else:
-            out["%s_dead" % n] = dead_frame(*out["%s_w0" % n])
+    jobs = [(n, f) for n in ENEMIES for f in FRAMES]
+    for (n, f), r in zip(jobs, pmap(_job, jobs)):
+        out["%s_%s" % (n, f)] = r
+    for n in ENEMIES:
+        out["%s_dead" % n] = flat_dead(out["%s_i0" % n][0]) if n in ("wolf", "crow") else dead_frame(*out["%s_i0" % n])
     return out
 
 
