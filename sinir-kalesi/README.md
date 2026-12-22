@@ -101,6 +101,10 @@ godot --headless --path . --script res://tests/run_tests.gd
 godot --path . -- --selftest | --capture=KLASÖR | --perf
 python3 tools/make_maps.py && python3 tools/make_atlas.py
 python3 tools/make_audio.py && python3 tools/import_cc0_audio.py && python3 tools/master_audio.py   # sentez + CC0 kayıtlar
+# ElevenLabs sesleri ve komutan replikleri: tools/elevenlabs_src/ -> assets/audio_el/ (kredi harcar).
+# Depo herkese açık olduğu için bu iki klasör git'te YOK; yayın paketinden önce yerinde olmalı.
+# Klasör yoksa oyun assets/audio/ (CC0) seslerine döner ve komutanlar konuşmaz.
+ELEVENLABS_API_KEY=... python3 tools/gen_elevenlabs.py && python3 tools/master_elevenlabs.py
 godot --path . -- --fxshots=KLASÖR                       # mermi/bayrak/dondurma yakın plan
 godot --headless --path . --script res://tools/diag_balance.gd -- --diff=easy,normal,hard   # sefer denge raporu
 python3 tools/make_levels.py && python3 tools/make_maps.py   # bölüm verisi + haritalar

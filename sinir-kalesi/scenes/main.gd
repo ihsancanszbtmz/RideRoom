@@ -1899,6 +1899,7 @@ func show_heroes(id := "", back: Callable = Callable()) -> void:
 		var choose := _button(row, "Bu komutanı seç", func():
 			Profile.choose_hero(hero_view)
 			Sfx.play("upgrade")
+			Sfx.voice(hero_view, "hi")
 			show_heroes(hero_view), 245)
 		choose.name = "ChooseHero"
 		choose.add_theme_color_override("font_color", UiTheme.GOLD)
@@ -2095,21 +2096,21 @@ func show_settings() -> void:
 	var t := UiTheme.outlined(UiTheme.title("AYARLAR", 54), 10)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var mus := _button(v, "", func(): pass, 520)
-	var snd := _button(v, "", func(): pass, 520)
-	var upd := func():
-		mus.text = "Müzik: " + ("Açık" if Profile.music_on else "Kapalı")
-		snd.text = "Ses efektleri: " + ("Açık" if Profile.sfx_on else "Kapalı")
-	upd.call()
-	mus.pressed.connect(func():
-		Profile.music_on = not Profile.music_on
-		Profile.save()
-		Sfx.refresh_music()
-		upd.call())
-	snd.pressed.connect(func():
-		Profile.sfx_on = not Profile.sfx_on
-		Profile.save()
-		upd.call())
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	for it in [["Müzik", "music_on"], ["Ses efektleri", "sfx_on"], ["Komutan sesleri", "voice_on"]]:
+		var b := _button(row, "", func(): pass, 256)
+		b.name = "Toggle_" + it[1]
+		b.add_theme_font_size_override("font_size", 22)
+		var upd := func(): b.text = "%s: %s" % [it[0], "Açık" if Profile.get(it[1]) else "Kapalı"]
+		upd.call()
+		b.pressed.connect(func():
+			Profile.set(it[1], not Profile.get(it[1]))
+			Profile.save()
+			Sfx.refresh_music()
+			upd.call())
 	_button(v, "Komutan adı: " + Profile.player_name, func(): show_rename(show_settings), 520).name = "RenameBtn"
 	if Profile.account:
 		_button(v, "Başka hesapla giriş yap", func(): show_account(show_settings, false, true), 520).name = "SwitchAccount"
@@ -2133,7 +2134,9 @@ func show_credits() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	var p := PanelContainer.new()
-	var l := UiTheme.label("Oyun, harita, karakter çizimleri, ses efektleri ve müzik bu proje için özgün olarak üretildi.\n\n"
+	var l := UiTheme.label("Oyun, harita ve karakter çizimleri bu proje için özgün olarak üretildi.\n\n"
+			+ "Ses efektleri ve komutan sesleri: ElevenLabs ile üretildi\n"
+			+ "Müzik (CC0): Emma_MA - Determined Pursuit, RandomMind - The Bard's Tale\n"
 			+ "Motor: Godot Engine (MIT lisansı) - godotengine.org\n"
 			+ "Yazı tipleri: Cinzel ve Alegreya Sans (SIL Open Font License 1.1)\n"
 			+ "Reklam eklentisi: Poing Studios Godot AdMob (MIT lisansı)", 22)
@@ -2207,6 +2210,9 @@ func show_hero_unlock(hid: String, then: Callable) -> void:
 	var col := Color(String(hd.get("color", "#e0bb57")))
 	var root := _ui()
 	root.name = "HeroUnlock"
+	var line := root.create_tween()
+	line.tween_interval(2.0)   # after the fanfare's first hit
+	line.tween_callback(Sfx.voice.bind(hid, "hi"))
 	_bg.modulate = Color(0.16, 0.14, 0.13)
 	var stage := Control.new()
 	stage.set_anchors_preset(Control.PRESET_CENTER)

@@ -10,3 +10,8 @@ addons/admob/downloads/
 *.jks
 export_credentials.cfg
 __pycache__/
+
+# ElevenLabs sesleri: depo herkese açık, şartlar tek tek ses dosyası paylaşmayı yasaklıyor.
+# Yalnızca oyunun içinde (APK / web) dağıtılır. Üretim: tools/gen_elevenlabs.py, tools/master_elevenlabs.py
+assets/audio_el/
+tools/elevenlabs_src/

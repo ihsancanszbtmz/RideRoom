@@ -37,6 +37,7 @@ var seen := {}             # enemy kinds already introduced
 var owned := {}            # upgrade id -> true
 var music_on := true
 var sfx_on := true
+var voice_on := true
 var ads := {"day": "", "counts": {}}
 var battles := 0
 # ---- online identity and leaderboard
@@ -62,7 +63,7 @@ func _ready() -> void:
 
 
 func to_dict() -> Dictionary:
-	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on,
+	return {"v": VERSION, "stars": stars, "owned": owned, "music_on": music_on, "sfx_on": sfx_on, "voice_on": voice_on,
 		"ads": ads, "battles": battles, "heroic": heroic, "hero": hero, "hero_xps": hero_xps,
 		"difficulty": difficulty, "seen": seen, "adfree_until": adfree_until, "adfree_progress": adfree_progress,
 		"tutorial_done": tutorial_done, "tutorial_full": tutorial_full, "tutorial_forced": tutorial_forced, "sub_tier": sub_tier, "sub_seen": sub_seen,
@@ -105,6 +106,7 @@ func from_dict(d: Dictionary) -> void:
 			owned.erase(k)
 	music_on = d.get("music_on", true)
 	sfx_on = d.get("sfx_on", true)
+	voice_on = d.get("voice_on", true)
 	ads = d.get("ads", {"day": "", "counts": {}})
 	battles = int(d.get("battles", 0))
 	player_name = String(d.get("player_name", ""))
@@ -132,7 +134,7 @@ static func _rand_id() -> String:
 
 ## Keys that belong to this device, not to the commander: never sent to the
 ## cloud, never overwritten by it (the subscription is restored by the store).
-const DEVICE_KEYS := ["music_on", "sfx_on", "ads", "sub_tier", "sub_seen", "adfree_until", "adfree_progress",
+const DEVICE_KEYS := ["music_on", "sfx_on", "voice_on", "ads", "sub_tier", "sub_seen", "adfree_until", "adfree_progress",
 		"player_id", "player_token", "account", "last_ranks"]
 
 

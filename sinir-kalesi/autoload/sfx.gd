@@ -31,6 +31,10 @@ const MIN_GAP := {"bow": 0.06, "bow_draw": 0.2, "arrow_hit": 0.05, "arrow_armor"
 const MAX_VOICES := {"bow": 3, "arrow_hit": 3, "arrow_armor": 2, "clash": 3, "hurt": 2, "die": 3, "coin": 2,
 	"explosion": 2, "thunder": 2, "fire_hit": 2, "ice_hit": 2, "step_heavy": 1, "bow_draw": 1}
 const MUSIC_DB := -11.0
+## Commander lines: assets/audio_el/v_HERO_KEY.wav (see tools/gen_elevenlabs.py).
+const VOICE_DB := -5.0
+const VOICE_KEYS := ["sel0", "sel1", "s0", "s1", "die", "win", "hi"]
+const VOICE_GAP := {"sel": 5.0, "s0": 9.0, "s1": 9.0}   # seconds since the last line; others always speak
 const AMB_DB := -17.0
 
 var _players: Array[AudioStreamPlayer] = []
@@ -43,6 +47,10 @@ var _amb: AudioStreamPlayer
 var _music_name := ""
 var _amb_name := ""
 var played := 0           # for tests
+var spoken: Array[String] = []   # for tests
+var _voice: AudioStreamPlayer
+var _voice_at := -100.0
+var _sel_i := 0
 
 
 func _ready() -> void:
@@ -61,13 +69,24 @@ func _ready() -> void:
 	_amb = AudioStreamPlayer.new()
 	_amb.bus = "Ambience"
 	add_child(_amb)
+	_voice = AudioStreamPlayer.new()
+	_voice.bus = "Voice"
+	_voice.volume_db = VOICE_DB
+	add_child(_voice)
 	for n in VOL:
 		var count := int(VARIANTS.get(n, 0))
 		var names: Array = [n] if count == 0 else range(count).map(func(i): return "%s%d" % [n, i])
 		for nm in names:
-			var path := "res://assets/audio/%s.wav" % nm
-			if ResourceLoader.exists(path):
-				_streams[nm] = load(path)
+			for dir in ["audio_el", "audio"]:   # the CC0 set is the fallback
+				var path := "res://assets/%s/%s.wav" % [dir, nm]
+				if ResourceLoader.exists(path):
+					_streams[nm] = load(path)
+					break
+	for h in GameData.defs()["heroes"]:
+		for k in VOICE_KEYS:
+			var vp := "res://assets/audio_el/v_%s_%s.wav" % [h, k]
+			if ResourceLoader.exists(vp):
+				_streams["v_%s_%s" % [h, k]] = load(vp)
 
 
 func _setup_buses() -> void:
@@ -77,7 +96,7 @@ func _setup_buses() -> void:
 	var lim := AudioEffectHardLimiter.new()
 	lim.ceiling_db = -0.5
 	AudioServer.add_bus_effect(master, lim)
-	for bus in ["SFX", "Music", "Ambience"]:
+	for bus in ["SFX", "Music", "Ambience", "Voice"]:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, bus)
@@ -133,6 +152,26 @@ func play(name: String, pitch_var := 0.05, vol_add := 0.0) -> void:
 	_started[best] = now
 	_key[best] = key
 	played += 1
+
+
+## A commander speaks: "sel" (alternates two lines), "s0"/"s1" (skills), "die",
+## "win", "hi". Small talk keeps a distance so nobody chatters through a battle.
+func voice(hero: String, key: String) -> void:
+	if not Profile.voice_on or world_muted:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if VOICE_GAP.has(key) and (_voice.playing or now - _voice_at < float(VOICE_GAP[key])):
+		return
+	if key == "sel":
+		_sel_i = 1 - _sel_i
+		key = "sel%d" % _sel_i
+	var id := "v_%s_%s" % [hero, key]
+	if not _streams.has(id):
+		return
+	_voice.stream = _streams[id]
+	_voice.play()
+	_voice_at = now
+	spoken.append(id)
 
 
 func music(name: String) -> void:

@@ -99,6 +99,9 @@ func _capture(dir: String) -> void:
 	Profile.stars = {"1": 3, "2": 2}
 	await _wait(0.6)
 	await _shot(dir, "01_menu")
+	main.show_settings()
+	await _wait(0.5)
+	await _shot(dir, "01b_settings")
 	main.show_campaign()
 	await _wait(0.6)
 	await _shot(dir, "02_campaign")
@@ -600,6 +603,24 @@ func _selftest() -> void:
 	await _wait(0.3)
 	var bs: BattleScreen = main.battle()
 	check(bs != null, "battle started")
+	if ResourceLoader.exists("res://assets/audio_el/v_alp_hi.wav"):
+		Sfx.spoken.clear()
+		bs._select_hero(true)
+		bs._select_hero(false)
+		bs._select_hero(true)
+		check(Sfx.spoken.size() == 1 and Sfx.spoken[0].begins_with("v_alp_sel"), "commander answers once, no chatter")
+		bs._select_hero(false)
+		bs._speak("win")
+		check(Sfx.spoken.back() == "v_alp_win", "important lines always play")
+		Profile.voice_on = false
+		bs._speak("win")
+		check(Sfx.spoken.size() == 2, "commander voices can be turned off")
+		Profile.voice_on = true
+		var all := true
+		for hv in GameData.defs()["heroes"]:
+			for kv in Sfx.VOICE_KEYS:
+				all = all and Sfx._streams.has("v_%s_%s" % [hv, kv])
+		check(all, "every commander has every line")
 	await _wait(0.3)
 	# first battle: the tutorial stops the game until it is read
 	check(bs.card_open and get_tree().paused, "tutorial card pauses the first battle")

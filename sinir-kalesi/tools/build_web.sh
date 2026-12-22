@@ -6,6 +6,7 @@
 set -euo pipefail
 GODOT=${GODOT:-godot}
 cd "$(dirname "$0")/.."
+ls assets/audio_el/v_alp_hi.wav > /dev/null || { echo "assets/audio_el is missing: see tools/master_elevenlabs.py" >&2; exit 1; }
 STAGE=$(mktemp -d)
 "$GODOT" --headless --path . --export-release "Web" "$STAGE/index.html"
 python3 tools/web_rotate_patch.py "$STAGE/index.js"

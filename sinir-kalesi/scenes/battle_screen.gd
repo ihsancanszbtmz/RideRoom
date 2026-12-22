@@ -31,6 +31,7 @@ var _ring_btns: Array[MedalButton] = []
 var _sel_spot := -1
 var _preview := ""
 var _hero_sel := false
+var _hero_up := true             # was my commander standing last frame
 var _aim := ""
 var _rally_tower: Battle.Tower = null
 var _wave_btns: Array[MedalButton] = []
@@ -325,6 +326,8 @@ func _handle_events() -> void:
 				_introduce(e["k"])
 			"level_up":
 				_flash_announce("KOMUTAN %d. SEVİYE!" % e["n"], Color("#c9a0ff"))
+			"hero_skill":
+				_speak("s%d" % maxi(0, (battle.hd["skills"] as Dictionary).keys().find(e["id"])))
 			"want_wave":
 				if is_coop():
 					Online.send({"t": "wave", "n": int(e["n"]), "early": bool(e.get("early", false))})
@@ -1128,12 +1131,19 @@ const RECORD_KEYS := {"burn": "yakma %s", "poison": "zehir %s", "bleed": "kanama
 		"casts": "%s kez kullanıldı", "spent": "%s altın harcandı"}
 
 
+## My commander says a line; a watched battle stays silent.
+func _speak(key: String) -> void:
+	if not spectating:
+		Sfx.voice(battle.hero_id, key)
+
+
 func _select_hero(on: bool) -> void:
 	_hero_sel = on and battle.hero.alive
 	view.hero_selected = _hero_sel
 	if _hero_sel:
 		_close_menus()
 		Sfx.play("click")
+		_speak("sel")
 		var hd: Dictionary = battle.hd
 		var txt := "Seviye %d  ·  can %d  ·  hasar %d-%d. Gitmesini istediğin yere dokun." % [battle.hero_level,
 				_x(battle.hero.max_hp), _x(battle.hero.dmg.x), _x(battle.hero.dmg.y)]
@@ -1338,6 +1348,10 @@ func _refresh_hud() -> void:
 	btn_freeze.set_usable(battle.can_freeze() and AdService.can_show("freeze"))
 	_refresh_gold_spells()
 	var h := battle.hero
+	if h.alive != _hero_up:
+		_hero_up = h.alive
+		if not h.alive and not finished:
+			_speak("die")
 	if h.alive:
 		btn_hero.cooldown.value = 0.0
 		btn_hero.caption.text = "Sv. %d" % battle.hero_level
@@ -1876,6 +1890,7 @@ func _on_won() -> void:
 	Sfx.music("")
 	Sfx.play("victory")
 	await get_tree().create_timer(1.2).timeout
+	_speak("win")
 	var v := _panel("KAHRAMANLIK ZAFERİ" if heroic else ("SEFER TAMAM" if level_n == GameData.LEVEL_COUNT else "ZAFER"))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2735,6 +2750,8 @@ func _coop_end(won: bool, lives: int, max_lives: int, quit := false) -> void:
 	Sfx.music("")
 	Sfx.play("victory" if won else "defeat")
 	await get_tree().create_timer(1.0).timeout
+	if won:
+		_speak("win")
 	var v := _panel(("HARİTAN TEMİZ" if quit else "ORTAK ZAFER") if won else "KALE DÜŞTÜ", UiTheme.GOLD if won else Color("#e0554a"))
 	if won and not spectating:
 		var row := HBoxContainer.new()
