@@ -33,6 +33,7 @@ const MAX_VOICES := {"bow": 3, "arrow_hit": 3, "arrow_armor": 2, "clash": 3, "hu
 const MUSIC_DB := -11.0
 ## Commander lines: assets/audio_el/v_HERO_KEY.wav (see tools/gen_elevenlabs.py).
 const VOICE_DB := -5.0
+const VOICE_DUCK := -7.0   # music under a commander's line
 const VOICE_KEYS := ["sel0", "sel1", "s0", "s1", "die", "win", "hi"]
 const VOICE_GAP := {"sel": 5.0, "s0": 9.0, "s1": 9.0}   # seconds since the last line; others always speak
 const AMB_DB := -17.0
@@ -45,6 +46,7 @@ var _last := {}
 var _music: AudioStreamPlayer
 var _amb: AudioStreamPlayer
 var _music_name := ""
+var _music_tw: Tween
 var _amb_name := ""
 var played := 0           # for tests
 var spoken: Array[String] = []   # for tests
@@ -107,6 +109,14 @@ func _setup_buses() -> void:
 	comp.attack_us = 2000.0
 	comp.release_ms = 180.0
 	AudioServer.add_bus_effect(AudioServer.get_bus_index("SFX"), comp)
+	# the music steps back by itself while the battle is loud
+	var duck := AudioEffectCompressor.new()
+	duck.sidechain = "SFX"
+	duck.threshold = -24.0
+	duck.ratio = 1.7
+	duck.attack_us = 8000.0
+	duck.release_ms = 400.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("Music"), duck)
 
 
 ## Online, while I look at another player's map my own battle stays quiet;
@@ -172,6 +182,16 @@ func voice(hero: String, key: String) -> void:
 	_voice.play()
 	_voice_at = now
 	spoken.append(id)
+	if _music.playing:
+		_fade_music([[MUSIC_DB + VOICE_DUCK, 0.12], [MUSIC_DB + VOICE_DUCK, _voice.stream.get_length()], [MUSIC_DB, 0.6]])
+
+
+func _fade_music(steps: Array) -> void:
+	if _music_tw != null:
+		_music_tw.kill()
+	_music_tw = create_tween()
+	for s in steps:
+		_music_tw.tween_property(_music, "volume_db", s[0], s[1])
 
 
 func music(name: String) -> void:
@@ -181,13 +201,15 @@ func music(name: String) -> void:
 	if not Profile.music_on or name == "":
 		_music.stop()
 		return
-	var s: AudioStreamOggVorbis = load("res://assets/audio/%s.ogg" % name)
+	var path := "res://assets/audio_el/%s.ogg" % name
+	if not ResourceLoader.exists(path):
+		path = "res://assets/audio/%s.ogg" % name
+	var s: AudioStreamOggVorbis = load(path)
 	s.loop = true
 	_music.stream = s
 	_music.volume_db = -40.0
 	_music.play()
-	var tw := create_tween()
-	tw.tween_property(_music, "volume_db", MUSIC_DB, 1.2)
+	_fade_music([[MUSIC_DB, 1.2]])
 
 
 ## Looping background ambience for a map theme ("" stops it).

@@ -90,6 +90,12 @@ SFX = {   # name: (prompt, seconds)
     "hero_unlock": ("Epic hero reveal: rising drums, bright brass hit, golden shimmer", 3.5),
 }
 
+MUSIC = {   # name: (prompt, milliseconds)
+    "music_battle": ("Instrumental battle music for a dark medieval fantasy tower defense game set on a Turkic steppe frontier. "
+                     "Deep war drums (davul), frame drum pulse, low strings ostinato, solemn brass, a few phrases of kopuz lute and ney flute. "
+                     "Tense, heroic, steady 100 BPM, consistent energy with no long intro or ending so it can loop. No vocals.", 60000),
+}
+
 VOICES = {   # commander: ElevenLabs voice
     "alp": "j9K9HnBcmgA6xNWqjlX0",     # Emin
     "sena": "973ByT3y0FasCLLTLBAL",    # Aslihan Murat
@@ -130,6 +136,8 @@ def make(name):
     if name in SFX:
         text, sec = SFX[name]
         d = post("/sound-generation" + fmt, {"text": text, "duration_seconds": max(0.5, sec), "prompt_influence": 0.5})
+    elif name in MUSIC:
+        d = post("/music" + fmt, {"prompt": MUSIC[name][0], "music_length_ms": MUSIC[name][1], "force_instrumental": True})
     else:
         _, who, key = name.split("_")
         d = post("/text-to-speech/" + VOICES[who] + fmt, {"text": LINES[who][key], "model_id": "eleven_v3", "language_code": "tr"})
@@ -138,7 +146,7 @@ def make(name):
 
 
 if __name__ == "__main__":
-    names = list(SFX) + ["v_%s_%s" % (w, k) for w in LINES for k in LINES[w]]
+    names = list(SFX) + list(MUSIC) + ["v_%s_%s" % (w, k) for w in LINES for k in LINES[w]]
     want = sys.argv[1:] or [n for n in names if not os.path.exists(os.path.join(OUT, n + ".mp3"))]
     with cf.ThreadPoolExecutor(3) as ex:
         jobs = {ex.submit(make, n): n for n in want}

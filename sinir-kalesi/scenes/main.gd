@@ -2135,8 +2135,8 @@ func show_credits() -> void:
 	v.add_child(t)
 	var p := PanelContainer.new()
 	var l := UiTheme.label("Oyun, harita ve karakter çizimleri bu proje için özgün olarak üretildi.\n\n"
-			+ "Ses efektleri ve komutan sesleri: ElevenLabs ile üretildi\n"
-			+ "Müzik (CC0): Emma_MA - Determined Pursuit, RandomMind - The Bard's Tale\n"
+			+ "Ses efektleri, komutan sesleri ve savaş müziği: ElevenLabs ile üretildi\n"
+			+ "Menü müziği (CC0): RandomMind - The Bard's Tale\n"
 			+ "Motor: Godot Engine (MIT lisansı) - godotengine.org\n"
 			+ "Yazı tipleri: Cinzel ve Alegreya Sans (SIL Open Font License 1.1)\n"
 			+ "Reklam eklentisi: Poing Studios Godot AdMob (MIT lisansı)", 22)
